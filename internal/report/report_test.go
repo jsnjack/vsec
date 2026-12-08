@@ -207,15 +207,18 @@ func TestTerminalSourceScan(t *testing.T) {
 		"Scanned 3 files, 1 base image · 1,755 packages",
 		"1,612 packages  pins package.json",
 		"! ci/requirements.txt",
-		"→ 7.1.0", "npm · package-lock.json and 2 more",
-		"CVE-2026-56851    not affected", "go · go.mod",
-		"CVE-2005-2541 +1", "no fix yet · 1 won't fix", "rpm · almalinux:10",
-		"Fix first", "cross-spawn 7.0.6 → 7.1.1  fixes 1 critical, 1 high  npm · package-lock.json and 2 more",
+		"Package", "Vulnerability", "Status", "Found in",
+		"fixed in 7.1.0", "npm · docs/package-lock.json and 2 other files",
+		"CVE-2026-56851         not affected              go · go.mod",
+		"CVE-2005-2541 +1 more", "no fix yet · 1 won't fix", "rpm · almalinux:10",
 		"4 open findings · 2 with a fix · 1 not affected (vulnerable code not used)",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
+	}
+	if strings.Contains(out, "Fix first") {
+		t.Errorf("the Fix first section is back:\n%s", out)
 	}
 	// Languages first, then ecosystems secscan does not name, then base images
 	// and container files.
@@ -251,7 +254,7 @@ func TestTerminalOneImage(t *testing.T) {
 	if strings.Contains(out, "· almalinux") {
 		t.Errorf("rows repeat the only image:\n%s", out)
 	}
-	for _, w := range []string{"rpm · ALSA-2026:100685\n", "no fix yet         rpm\n", "fixes 1 high  rpm\n"} {
+	for _, w := range []string{"fixed in 8.12.1-9.el10_3  rpm · ALSA-2026:100685\n", "no fix yet                rpm\n"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
@@ -308,6 +311,26 @@ func visible(s string) string {
 	return b.String()
 }
 
+func TestUnreleasedGoFix(t *testing.T) {
+	f := findings.Finding{Location: "source", Ecosystem: "go", Package: "github.com/gorilla/websocket", Version: "v1.5.3", ID: "GO-2026-6278",
+		Severity: findings.Unknown, Shipped: true, FixState: findings.FixAvailable, FixedIn: "v1.5.4-0.20240701034020-0a1b2c3d4e5f", Paths: []string{"/go.mod"}}
+	if got := fixText(f); got != "fix not released yet" {
+		t.Errorf("fixText = %q, want fix not released yet", got)
+	}
+	if c := Count([]findings.Finding{f}); c.Fixable != 0 {
+		t.Errorf("an unreleased fix counts as a fix: %+v", c)
+	}
+	f.FixedIn = "v1.5.4-0.20240701034020-0a1b2c3d4e5f, v1.6.0"
+	if got := fixText(f); got != "fixed in v1.6.0" {
+		t.Errorf("fixText = %q, want fixed in v1.6.0", got)
+	}
+	// Only Go has pseudo-versions; RPM releases can look alike.
+	rpm := findings.Finding{Ecosystem: "rpm", Shipped: true, FixState: findings.FixAvailable, FixedIn: "1.0-20240701034020-0a1b2c3d4e5f"}
+	if got := fixText(rpm); got != "fixed in 1.0-20240701034020-0a1b2c3d4e5f" {
+		t.Errorf("fixText(rpm) = %q", got)
+	}
+}
+
 func TestURL(t *testing.T) {
 	for id, want := range map[string]string{
 		"CVE-2026-1":             "https://nvd.nist.gov/vuln/detail/CVE-2026-1",
@@ -320,25 +343,6 @@ func TestURL(t *testing.T) {
 	} {
 		if got := URL(id); got != want {
 			t.Errorf("URL(%q) = %q, want %q", id, got, want)
-		}
-	}
-}
-
-func TestCompareVersions(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want int
-	}{
-		{"7.1.1", "7.1.0", 1},
-		{"2.10.0", "2.9.9", 1},
-		{"v1.5.4", "v1.5.4", 0},
-		{"1:1.0-1.fc44", "2.0-1.fc44", 1},
-		{"2.39-113.el10", "2.39-58.el10_1.7", 1},
-		{"46.0.5", "50.0.0", -1},
-	}
-	for _, c := range cases {
-		if got := compareVersions(c.a, c.b); got != c.want {
-			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -79,7 +80,7 @@ func Count(list []findings.Finding) Counts {
 			if f.KEV {
 				c.KEV++
 			}
-			if f.FixState == findings.FixAvailable && f.FixedIn != "" {
+			if f.FixState == findings.FixAvailable && releasedFix(f) != "" {
 				c.Fixable++
 			}
 		}
@@ -102,6 +103,8 @@ type row struct {
 	advisory  string
 	nvd       bool
 	locations []string
+	inFiles   bool // found in files of a source scan
+	inImages  bool // found in images
 	open      bool
 	kev       bool
 }
@@ -146,6 +149,11 @@ func rows(list []findings.Finding) []row {
 		for _, l := range locate(f) {
 			locs[i][l] = true
 		}
+		if f.Location == "source" {
+			r.inFiles = true
+		} else {
+			r.inImages = true
+		}
 		r.severity = max(r.severity, f.Severity)
 		r.open = r.open || f.Open()
 		r.kev = r.kev || f.KEV
@@ -181,7 +189,7 @@ func rows(list []findings.Finding) []row {
 		if out[i].open != out[j].open {
 			return out[i].open
 		}
-		if fi, fj := strings.HasPrefix(out[i].fix, "→"), strings.HasPrefix(out[j].fix, "→"); fi != fj {
+		if fi, fj := strings.HasPrefix(out[i].fix, "fixed in"), strings.HasPrefix(out[j].fix, "fixed in"); fi != fj {
 			return fi
 		}
 		if out[i].pkg != out[j].pkg {
@@ -248,7 +256,10 @@ func fixText(f findings.Finding) string {
 	case f.Reachability == findings.ReachNotPresent:
 		return "not affected"
 	case f.FixedIn != "" && f.FixState != findings.FixWontFix:
-		return "→ " + displayVersion(f.FixedIn)
+		if v := releasedFix(f); v != "" {
+			return "fixed in " + v
+		}
+		return "fix not released yet"
 	case f.FixState == findings.FixWontFix:
 		return "won't fix"
 	case f.FixState == findings.FixNone:
@@ -260,6 +271,24 @@ func fixText(f findings.Finding) string {
 
 // displayVersion drops the zero epoch Grype writes before RPM versions:
 // 0:2.39-113.el10 → 2.39-113.el10.
+// pseudoVersion matches a Go pseudo-version, which names a commit, not a release:
+// v1.5.4-0.20240701034020-0a1b2c3d4e5f.
+var pseudoVersion = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}$`)
+
+// releasedFix returns the released versions that fix f, without the epoch 0, or
+// "" when the only fix is a Go commit that no release contains yet.
+func releasedFix(f findings.Finding) string {
+	var out []string
+	for _, v := range strings.Split(f.FixedIn, ",") {
+		v = strings.TrimSpace(v)
+		if v == "" || (f.Ecosystem == "go" && pseudoVersion.MatchString(v)) {
+			continue
+		}
+		out = append(out, v)
+	}
+	return displayVersion(strings.Join(out, ", "))
+}
+
 func displayVersion(v string) string {
 	parts := strings.Split(v, ", ")
 	for i, p := range parts {
@@ -349,6 +378,10 @@ func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Find
 		fixW = max(fixW, utf8.RuneCountInString(r.fix))
 	}
 	pkgW, idW, fixW = min(pkgW, 44), min(idW, 30), min(fixW, 26)
+	pkgW, idW, fixW = max(pkgW, len("Package")), max(idW, len("Vulnerability")), max(fixW, len("Status"))
+	if len(rs) > 0 {
+		b.WriteString("\n" + p.paint(ansiDim, "    "+pad("Package", pkgW)+"  "+pad("Vulnerability", idW)+"  "+pad("Status", fixW)+"  Found in") + "\n")
+	}
 	sections := map[findings.Severity][]row{}
 	for _, r := range rs {
 		sections[r.severity] = append(sections[r.severity], r)
@@ -369,7 +402,6 @@ func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Find
 			b.WriteString(line + "\n")
 		}
 	}
-	writeFixFirst(&b, p, list)
 	b.WriteString("\n" + resultLine(p, h, Count(list)) + "\n")
 	out := b.String()
 	if width > 0 {
@@ -542,172 +574,10 @@ func packagesText(f File) string {
 	return display.Plural(f.Packages, "packages")
 }
 
-// upgrade is one package upgrade and the open findings it fixes.
-type upgrade struct {
-	ecosystem string
-	pkg       string
-	version   string
-	target    string
-	where     []string // locations, the same for every finding of the upgrade
-	counts    map[findings.Severity]int
-	total     int
-	top       findings.Severity
-}
-
-// maxUpgrades bounds the Fix first section.
-const maxUpgrades = 10
-
-// upgrades groups the open findings with a fixed version by package version and
-// location, and picks the lowest version that fixes them all: the highest of
-// their fixed versions.
-func upgrades(list []findings.Finding) []*upgrade {
-	locate := locator(list)
-	byKey := map[string]*upgrade{}
-	var out []*upgrade
-	for _, f := range list {
-		if !f.Open() || f.FixState != findings.FixAvailable || f.FixedIn == "" {
-			continue
-		}
-		where := locate(f)
-		key := f.Ecosystem + "\x00" + f.Package + "\x00" + f.Version + "\x00" + strings.Join(where, "\x00")
-		u := byKey[key]
-		if u == nil {
-			u = &upgrade{ecosystem: f.Ecosystem, pkg: f.Package, version: f.Version, where: where, counts: map[findings.Severity]int{}}
-			byKey[key] = u
-			out = append(out, u)
-		}
-		for _, v := range strings.Split(f.FixedIn, ",") {
-			v = displayVersion(strings.TrimSpace(v))
-			if u.target == "" || compareVersions(v, u.target) > 0 {
-				u.target = v
-			}
-		}
-		u.counts[f.Severity]++
-		u.total++
-		u.top = max(u.top, f.Severity)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].top != out[j].top {
-			return out[i].top > out[j].top
-		}
-		if out[i].total != out[j].total {
-			return out[i].total > out[j].total
-		}
-		return out[i].pkg < out[j].pkg
-	})
-	return out
-}
-
-// writeFixFirst prints the upgrades that fix the most severe findings.
-func writeFixFirst(b *strings.Builder, p painter, list []findings.Finding) {
-	ups := upgrades(list)
-	if len(ups) == 0 {
-		return
-	}
-	shown := ups[:min(len(ups), maxUpgrades)]
-	upW, fixW := 0, 0
-	for _, u := range shown {
-		upW = max(upW, utf8.RuneCountInString(upgradeText(u)))
-		fixW = max(fixW, utf8.RuneCountInString(fixesText(u)))
-	}
-	upW = min(upW, 60)
-	b.WriteString("\n  " + p.paint(ansiBold, "Fix first") + "\n")
-	for _, u := range shown {
-		b.WriteString("    " + pad(upgradeText(u), upW) + "  " + pad(fixesText(u), fixW) + "  " + p.paint(ansiDim, upgradeWhere(u)) + "\n")
-	}
-	if n := len(ups) - len(shown); n > 0 {
-		b.WriteString(p.paint(ansiDim, fmt.Sprintf("    and %d more upgrades\n", n)))
-	}
-}
-
-// upgradeWhere names the ecosystem and the locations of an upgrade.
-func upgradeWhere(u *upgrade) string {
-	if len(u.where) == 0 {
-		return u.ecosystem
-	}
-	return u.ecosystem + " · " + locationText(u.where)
-}
-
-func upgradeText(u *upgrade) string {
-	return u.pkg + " " + u.version + " → " + u.target
-}
-
-func fixesText(u *upgrade) string {
-	var parts []string
-	for s := findings.Critical; s >= findings.Unknown; s-- {
-		if n := u.counts[s]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ToLower(s.String())))
-		}
-	}
-	return "fixes " + strings.Join(parts, ", ")
-}
-
-// compareVersions compares two versions part by part, numbers as numbers, with an
-// RPM epoch first: good enough to pick the highest of several fixed versions of
-// one package.
-func compareVersions(a, b string) int {
-	ea, ra := splitEpoch(a)
-	eb, rb := splitEpoch(b)
-	if ea != eb {
-		return cmpInt(ea, eb)
-	}
-	pa, pb := versionParts(ra), versionParts(rb)
-	for i := 0; i < len(pa) && i < len(pb); i++ {
-		x, y := pa[i], pb[i]
-		nx, errX := strconv.Atoi(x)
-		ny, errY := strconv.Atoi(y)
-		switch {
-		case errX == nil && errY == nil:
-			if nx != ny {
-				return cmpInt(nx, ny)
-			}
-		case x != y:
-			return strings.Compare(x, y)
-		}
-	}
-	return cmpInt(len(pa), len(pb))
-}
-
-func splitEpoch(v string) (int, string) {
-	v = strings.TrimPrefix(v, "v")
-	if e, rest, ok := strings.Cut(v, ":"); ok {
-		if n, err := strconv.Atoi(e); err == nil {
-			return n, rest
-		}
-	}
-	return 0, v
-}
-
-func versionParts(v string) []string {
-	var parts []string
-	start := 0
-	for i := 1; i <= len(v); i++ {
-		if i == len(v) || isDigit(v[i]) != isDigit(v[i-1]) {
-			if part := strings.Trim(v[start:i], ".-_+~"); part != "" {
-				parts = append(parts, part)
-			}
-			start = i
-		}
-	}
-	return parts
-}
-
-func isDigit(c byte) bool { return c >= '0' && c <= '9' }
-
-func cmpInt(a, b int) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
-}
-
 func idText(r row) string {
 	s := r.id
 	if r.others > 0 {
-		s += " +" + strconv.Itoa(r.others)
+		s += " +" + strconv.Itoa(r.others) + " more"
 	}
 	if r.kev {
 		s += " KEV"
@@ -726,17 +596,25 @@ func where(p painter, r row) string {
 		parts = append(parts, "NVD")
 	}
 	if len(r.locations) > 0 {
-		parts = append(parts, locationText(r.locations))
+		parts = append(parts, locationText(r))
 	}
 	return strings.Join(parts, " · ")
 }
 
-// locationText names two locations, or the first and how many more there are.
-func locationText(locations []string) string {
-	if len(locations) > 2 {
-		return locations[0] + fmt.Sprintf(" and %d more", len(locations)-1)
+// locationText names two locations, or the first and how many other files or
+// images the finding was also found in.
+func locationText(r row) string {
+	if len(r.locations) <= 2 {
+		return strings.Join(r.locations, ", ")
 	}
-	return strings.Join(locations, ", ")
+	noun := "places"
+	switch {
+	case r.inFiles && !r.inImages:
+		noun = "files"
+	case r.inImages && !r.inFiles:
+		noun = "images"
+	}
+	return r.locations[0] + " and " + display.Count(len(r.locations)-1) + " other " + noun
 }
 
 func resultLine(p painter, h Header, c Counts) string {
@@ -866,14 +744,6 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 		b.WriteString("\n</details>\n\n")
 	}
-	if ups := upgrades(list); len(ups) > 0 {
-		fmt.Fprintf(&b, "<details><summary>Fix first (%d upgrades)</summary>\n\n", len(ups))
-		b.WriteString("| Upgrade | Fixes | Where |\n|---|---|---|\n")
-		for _, u := range ups[:min(len(ups), maxSummaryRows)] {
-			fmt.Fprintf(&b, "| %s | %s | %s |\n", mdEscape(upgradeText(u)), fixesText(u), mdEscape(upgradeWhere(u)))
-		}
-		b.WriteString("\n</details>\n\n")
-	}
 	var top []row
 	for _, r := range rows(list) {
 		if r.open && r.severity >= findings.High {
@@ -882,7 +752,7 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	}
 	if len(top) > 0 {
 		fmt.Fprintf(&b, "<details><summary>Critical and high findings (%d)</summary>\n\n", len(top))
-		b.WriteString("| Severity | Package | Id | Fix | Where |\n|---|---|---|---|---|\n")
+		b.WriteString("| Severity | Package | Vulnerability | Status | Found in |\n|---|---|---|---|---|\n")
 		for i, r := range top {
 			if i == maxSummaryRows {
 				fmt.Fprintf(&b, "\n%d more in the full output.\n", len(top)-maxSummaryRows)
