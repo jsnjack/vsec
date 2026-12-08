@@ -65,6 +65,35 @@ func Files(ctx context.Context, dir string) ([]string, error) {
 	return splitZ(out), nil
 }
 
+// Nested lists the repositories inside dir that git does not descend into,
+// relative to dir: work trees and clones that are not tracked, such as
+// .claude/worktrees/x, and submodules. git lists none of their files, so none of
+// the files they ignore either.
+func Nested(ctx context.Context, dir string) ([]string, error) {
+	others, err := run(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range splitZ(others) {
+		// Without --directory, git names only nested repositories by a directory.
+		if d, ok := strings.CutSuffix(p, "/"); ok {
+			out = append(out, d)
+		}
+	}
+	staged, err := run(ctx, dir, "ls-files", "--stage", "-z")
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range splitZ(staged) {
+		meta, p, ok := strings.Cut(line, "\t")
+		if ok && strings.HasPrefix(meta, "160000 ") {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 // IsIgnored reports whether git ignores path.
 func IsIgnored(ctx context.Context, path string) (bool, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", filepath.Dir(path), "check-ignore", "-q", filepath.Base(path))

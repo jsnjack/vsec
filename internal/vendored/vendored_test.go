@@ -34,7 +34,7 @@ func TestCheck(t *testing.T) {
 			if err := os.WriteFile(path, []byte(c.containerfile), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			res, err := Check(root, c.entries)
+			res, err := Check(root, []string{"containers/static/Containerfile", "README.md"}, c.entries)
 			if c.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 					t.Fatalf("error = %v, want %q", err, c.wantErr)

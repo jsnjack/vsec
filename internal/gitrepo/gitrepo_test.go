@@ -42,6 +42,35 @@ func repo(t *testing.T) string {
 	return dir
 }
 
+func TestNested(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t)
+	// A worktree inside the repository, as Claude Code makes them, with files
+	// its own branch ignores.
+	git(t, dir, "worktree", "add", "-q", "-b", "x", filepath.Join(dir, ".claude", "worktrees", "x"))
+	write(t, filepath.Join(dir, ".claude", "worktrees", "x", "node_modules", "a", "package.json"), "{}\n")
+	// A clone or scratch repository.
+	git(t, dir, "init", "-q", filepath.Join(dir, "vendor", "lib"))
+	write(t, filepath.Join(dir, "vendor", "lib", "go.mod"), "module lib\n")
+	// A submodule: a gitlink in the index.
+	head, err := Head(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+head+",mods/lib")
+	// An untracked directory that is not a repository is not nested.
+	write(t, filepath.Join(dir, "new", "requirements.txt"), "x==1\n")
+
+	got, err := Nested(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(got)
+	if want := []string{".claude/worktrees/x", "mods/lib", "vendor/lib"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Nested = %v, want %v", got, want)
+	}
+}
+
 func TestRepository(t *testing.T) {
 	ctx := context.Background()
 	dir := repo(t)

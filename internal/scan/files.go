@@ -4,46 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/jsnjack/secscan/internal/discover"
 	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/gitrepo"
 	"github.com/jsnjack/secscan/internal/inventory"
 	"github.com/jsnjack/secscan/internal/registry"
 	"github.com/jsnjack/secscan/internal/report"
 )
-
-// skipDirs are not searched outside git, as defaultExcludes for Syft.
-var skipDirs = []string{".git", "node_modules", ".venv", "venv", "__pycache__", ".tox"}
-
-// findFiles lists the dependency, lock and container files under dir: in a git
-// work tree the files git tracks or would track, elsewhere every file outside
-// skipDirs.
-func findFiles(ctx context.Context, dir string, inGit bool) ([]discover.File, error) {
-	var paths []string
-	var err error
-	if inGit {
-		paths, err = gitrepo.Files(ctx, dir)
-		existing := paths[:0]
-		for _, p := range paths {
-			if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err == nil && info.Mode().IsRegular() {
-				existing = append(existing, p)
-			}
-		}
-		paths = existing
-	} else {
-		paths, err = discover.Walk(dir, skipDirs)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("list files in %s: %w", dir, err)
-	}
-	return discover.Find(dir, paths), nil
-}
 
 // baseImage is an image that Containerfiles or compose files pull.
 type baseImage struct {

@@ -4,9 +4,9 @@ package vendored
 
 import (
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -23,15 +23,12 @@ type Result struct {
 
 var urlPattern = regexp.MustCompile(`https?://[^\s"'\\<>()\[\]{}]+`)
 
-// skipDirs are never searched for Containerfiles.
-var skipDirs = map[string]bool{".git": true, "node_modules": true, ".venv": true, "venv": true, "__pycache__": true}
-
 // Check reads every Containerfile and Dockerfile under root. It fails when a
 // download matches an entry's url_pattern with another version, or when an entry
 // names a source file that does not exist. Downloads from hosts that no entry
 // covers are warnings: most are package managers and toolchains, not vendored
 // files.
-func Check(root string, entries []config.Vendored) (Result, error) {
+func Check(root string, files []string, entries []config.Vendored) (Result, error) {
 	var res Result
 	if len(entries) == 0 {
 		return res, nil
@@ -51,10 +48,7 @@ func Check(root string, entries []config.Vendored) (Result, error) {
 			}
 		}
 	}
-	files, err := containerfiles(root)
-	if err != nil {
-		return res, err
-	}
+	containers := containerfiles(root, files)
 	patterns := make([]*regexp.Regexp, len(entries))
 	for i, e := range entries {
 		if e.URLPattern != "" {
@@ -62,7 +56,7 @@ func Check(root string, entries []config.Vendored) (Result, error) {
 		}
 	}
 	uncovered := map[string]bool{}
-	for _, f := range files {
+	for _, f := range containers {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			return res, fmt.Errorf("read %s: %w", f, err)
@@ -119,29 +113,18 @@ func compile(pattern string) *regexp.Regexp {
 	return regexp.MustCompile(expr)
 }
 
-func containerfiles(root string) ([]string, error) {
+// containerfiles picks the Containerfiles and Dockerfiles among the scanned
+// files, relative to root, and returns their paths.
+func containerfiles(root string, files []string) []string {
 	var out []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if skipDirs[d.Name()] && path != root {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		name := strings.ToLower(d.Name())
+	for _, f := range files {
+		name := strings.ToLower(path.Base(f))
 		if strings.HasPrefix(name, "containerfile") || strings.HasPrefix(name, "dockerfile") ||
 			strings.HasSuffix(name, ".containerfile") || strings.HasSuffix(name, ".dockerfile") {
-			out = append(out, path)
+			out = append(out, filepath.Join(root, filepath.FromSlash(f)))
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("find Containerfiles in %s: %w", root, err)
 	}
-	return out, nil
+	return out
 }
 
 // Packages turns the entries into packages; their paths name where they enter

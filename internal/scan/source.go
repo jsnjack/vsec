@@ -30,11 +30,11 @@ type sourceInventory struct {
 	warnings []string
 }
 
-// takeSource catalogues a source tree: its lockfiles through Syft, each Go module
-// through govulncheck's source mode, and the vendored entries.
-func takeSource(ctx context.Context, env *Env, d *Data, root string, exclude []string, product config.Product, task *display.Task) (*sourceInventory, error) {
+// takeSource catalogues the files of a source tree: its lockfiles through Syft,
+// each Go module through govulncheck's source mode, and the vendored entries.
+func takeSource(ctx context.Context, env *Env, d *Data, root string, t tree, product config.Product, task *display.Task) (*sourceInventory, error) {
 	task.Status("cataloguing")
-	s, err := engine.CatalogDir(ctx, root, exclude, env.Version)
+	s, err := engine.CatalogDir(ctx, root, t.exclude, env.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func takeSource(ctx context.Context, env *Env, d *Data, root string, exclude []s
 	}
 	modules = uniq(modules)
 	src.lockfile, src.modules = len(lockfiles), len(modules)
-	res, err := vendored.Check(root, product.Vendored)
+	res, err := vendored.Check(root, t.files, product.Vendored)
 	if err != nil {
 		return nil, err
 	}

@@ -318,7 +318,12 @@ func releaseSource(ctx context.Context, env *Env, d *Data, p *releasePlan, out *
 		task.Fail(err, "")
 		return nil, err
 	}
-	src, err := takeSource(ctx, env, d, dir, []string{"./.git"}, p.product, task)
+	t, err := exportTree(dir)
+	if err != nil {
+		task.Fail(err, "")
+		return nil, err
+	}
+	src, err := takeSource(ctx, env, d, dir, t, p.product, task)
 	if err != nil {
 		task.Fail(err, fixOf(err))
 		return nil, err

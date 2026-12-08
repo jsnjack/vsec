@@ -71,10 +71,20 @@ socket or Docker API access is needed. Local images are never saved.
     Scanned section says it was probably built locally.
   - A base image from a variable without a default (`FROM ${BASE_IMAGE}`) is
     reported, not guessed.
+- Repositories nested in the directory are skipped: git worktrees such as
+  `.claude/worktrees/x`, clones, and checked-out submodules. They hold other
+  branches or other projects, git lists none of their files (so none of their
+  ignored `node_modules` either), and `git archive` leaves submodules out of a
+  release scan, so a directory scan of a commit saves the same inventory.
 - When the target directory is itself ignored by git, such as `bin/` or
   `.venv/`, it is walked in full: pointing at it means it should be scanned.
-- Outside git, secscan excludes `.git`, `node_modules`, `.venv`, `venv`,
-  `__pycache__` and `.tox`.
+- Outside git, secscan skips `.git`, `node_modules`, `.venv`, `venv`,
+  `__pycache__` and `.tox`. A repository it finds there, such as a project in a
+  folder of projects, is listed through git from its own top, so its
+  `.gitignore` files and its nested repositories are handled as above.
+- Syft, the search for dependency files and the vendored-file check read the
+  same list of files, so they agree on what was scanned. git applies the
+  `.gitignore` files of every directory.
 - A directory scan reads the product settings in the repository's
   `.secscan.toml` ([config.md](config.md)) for the shipped labels and the
   vendored entries.

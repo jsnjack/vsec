@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"github.com/jsnjack/secscan/internal/config"
 	"github.com/jsnjack/secscan/internal/datasync"
 	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/secscan/internal/discover"
 	"github.com/jsnjack/secscan/internal/display"
 	"github.com/jsnjack/secscan/internal/engine"
 	"github.com/jsnjack/secscan/internal/findings"
@@ -200,51 +200,17 @@ func parallel(ctx context.Context, n int, fn func(int) error) error {
 	return errors.Join(errs...)
 }
 
-// defaultExcludes are skipped in directories outside git.
-var defaultExcludes = []string{"**/.git", "**/node_modules", "**/.venv", "**/venv", "**/__pycache__", "**/.tox"}
-
-var globMeta = regexp.MustCompile(`[*?\[\]{}\\]`)
-
-// excludes returns Syft exclusions for dir: what git ignores inside a work tree,
-// unless git ignores dir itself, and fixed names elsewhere.
-func excludes(ctx context.Context, dir string) (top string, list []string, err error) {
-	top, err = gitrepo.Top(ctx, dir)
-	if errors.Is(err, gitrepo.ErrNotRepository) {
-		return "", defaultExcludes, nil
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	if dir != top {
-		ignored, err := gitrepo.IsIgnored(ctx, dir)
-		if err != nil {
-			return "", nil, err
-		}
-		if ignored {
-			return "", defaultExcludes, nil
-		}
-	}
-	paths, err := gitrepo.Ignored(ctx, dir)
-	if err != nil {
-		return "", nil, err
-	}
-	list = []string{"./.git"}
-	for _, p := range paths {
-		list = append(list, "./"+globMeta.ReplaceAllString(strings.TrimSuffix(p, "/"), `\$0`))
-	}
-	return top, list, nil
-}
-
 // scanDirectory scans a directory. The top of a git work tree with nothing to
 // commit, of a known product, is saved as a commit's source inventory.
 func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome, error) {
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = resolved
 	}
-	top, exclude, err := excludes(ctx, dir)
+	t, err := listTree(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
+	top := t.top
 	out := &Outcome{Title: tildePath(dir)}
 	product := config.Product{}
 	var commit string
@@ -278,10 +244,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 	} else {
 		out.Details = append(out.Details, "not a git repository · not saved")
 	}
-	found, err := findFiles(ctx, dir, top != "")
-	if err != nil {
-		return nil, err
-	}
+	found := discover.Find(dir, t.files)
 	bases := baseImages(found)
 	// Base images download while the source is catalogued.
 	var images []*inventory.Manifest
@@ -290,7 +253,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 		defer close(imagesDone)
 		images = fetchBaseImages(ctx, env, bases, out)
 	}()
-	units, manifests, pkgs, err := sourceUnit(ctx, env, d, dir, exclude, product, commit, out)
+	units, manifests, pkgs, err := sourceUnit(ctx, env, d, dir, t, product, commit, out)
 	<-imagesDone
 	if err != nil {
 		return nil, err
@@ -310,7 +273,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 // sourceUnit takes the source inventory of dir, or finds it already stored, and
 // returns it as a unit to match when it is not saved or as a saved inventory,
 // with its packages.
-func sourceUnit(ctx context.Context, env *Env, d *Data, dir string, exclude []string, product config.Product, commit string, out *Outcome) ([]unit, []*inventory.Manifest, []inventory.Package, error) {
+func sourceUnit(ctx context.Context, env *Env, d *Data, dir string, t tree, product config.Product, commit string, out *Outcome) ([]unit, []*inventory.Manifest, []inventory.Package, error) {
 	task := env.Display.Task("source", filepath.Base(dir))
 	if out.Saved {
 		m, err := env.Archive.Source(product.Name, commit)
@@ -328,7 +291,7 @@ func sourceUnit(ctx context.Context, env *Env, d *Data, dir string, exclude []st
 			return nil, []*inventory.Manifest{m}, u.Packages, nil
 		}
 	}
-	src, err := takeSource(ctx, env, d, dir, exclude, product, task)
+	src, err := takeSource(ctx, env, d, dir, t, product, task)
 	if err != nil {
 		task.Fail(err, fixOf(err))
 		return nil, nil, nil, err

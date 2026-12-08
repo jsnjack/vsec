@@ -189,7 +189,9 @@ secscan reads the logins `podman login` and `docker login` already saved.
   (`scan.fedoraRelease`), never from os-release alone.
 - Never call Bodhi during a scan; only `update` talks to it.
 - Syft does not read `.gitignore`; pass git's ignored paths to it as
-  exclusions.
+  exclusions. `git ls-files` does not descend into nested repositories
+  (worktrees under `.claude/worktrees`, clones, submodules), so exclude those
+  too (`gitrepo.Nested`), or Syft walks their `node_modules`.
 - Grype's default for an image reference tries local daemons before the
   registry; secscan must not.
 - Grype's Fedora data is captured around 00:20 UTC, and Fedora pushes stable
