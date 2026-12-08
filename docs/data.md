@@ -1,0 +1,135 @@
+# Vulnerability data and the local store
+
+secscan matches inventories against four kinds of data. Grype's database covers
+most ecosystems; secscan keeps its own data where Grype's is incomplete or late.
+
+| Data | Source | Used for | Size and speed (measured 2026-12-08) |
+|---|---|---|---|
+| Grype database | Anchore, rebuilt daily | PyPI, npm, Go modules, Go standard library; Fedora as a cross-check | 3.6 GB on disk, 35 s download |
+| Fedora advisory store | Bodhi API | Fedora RPM matching | 1,553 F44 security updates; 100 rows per ~25 s |
+| Fedora open CVE trackers | Red Hat Bugzilla | CVEs with no Fedora fix yet | Not measured yet |
+| Go vulnerability database mirror | vuln.go.dev | govulncheck | Not measured yet |
+
+`secscan update` refreshes all of it in parallel ([update.md](update.md)) and
+ends by recording a data snapshot. Every finding refers to the snapshot that first and last produced it.
+
+## Why Fedora needs its own data
+
+Grype's database already includes Fedora 5 to 46, built by Anchore's vunnel
+from Bodhi. Measured on Fedora 44 and on one product image, it has four gaps
+that matter for answering customers:
+
+- It takes CVE ids only from bug titles of bugs flagged as security bugs, then
+  from the update title. For 706 of the 1,553 Fedora 44 security updates it
+  finds no CVE id; reading the update notes as well leaves 415. On one image this
+  meant about 15 missing (package, CVE) pairs.
+- It reads only updates of type "security". Some CVE fixes are shipped as
+  bugfix or enhancement updates.
+- It gives every CVE of an update to every package in it. One Fedora 44 update
+  contains 147 builds.
+- Its Fedora data is captured around 00:20 UTC, and Fedora pushes stable
+  updates around 01:00–01:30 UTC, so a new fix reaches Grype a day later.
+
+Fedora also publishes fixes, not open problems: a CVE without a Fedora fix
+appears nowhere in Bodhi. Red Hat Bugzilla has a tracker bug per CVE and
+Fedora component, which is the only source for that state.
+
+## Fedora advisory store
+
+### What is stored
+
+One row per Bodhi update and one row per build in it:
+
+- update: alias (`FEDORA-2026-…`), release, type, severity, pushed date,
+  notes, bug ids and titles, raw JSON;
+- build: source package name, epoch, version, release, and the CVE ids
+  attributed to this build.
+
+### CVE attribution
+
+1. CVE ids in a bug title belong to the component named after them
+   (`CVE-2026-11352 curl: …` belongs to `curl`).
+2. In an update with one build, CVE ids in the notes belong to that build.
+3. In an update with several builds, CVE ids in the notes that cannot be tied
+   to one build are attributed to the whole update and labelled as such.
+4. An update with no CVE id at all is reported by its `FEDORA-…` id.
+
+### Which updates are kept
+
+All stable updates of type security, plus any stable update of another type
+that names a CVE or has a security-flagged bug. Filtering on type alone misses
+fixes: 21 of 3,132 non-security entries in the Fedora 44 `updateinfo.xml`
+name a CVE.
+
+### Sync
+
+- Releases synced: the current Fedora releases, plus older releases that a
+  saved inventory or a scan needs ([update.md](update.md#sources)).
+- First sync of a release: every stable update, pages fetched in parallel and
+  resumable. Fedora 44 has 31,763 stable updates (318 pages), about 33 minutes
+  with 4 workers. Releases past end of life never change after that.
+- Daily sync: updates pushed since the previous sync, one request per release
+  (12–13 s measured), with `pushed_since`
+  set one day earlier to cover late writes. vunnel's audit of 22,077 updates
+  found `date_pushed` is never earlier than `date_modified`, so edits are
+  caught by the same query.
+- Requests retry with backoff on connection resets and 5xx answers; a sync
+  that fails keeps the previous data and does not advance the sync date.
+- Run the daily sync after 02:00 UTC, when Fedora's daily push is done. Fixes
+  then reach secscan the same day.
+
+`updateinfo.xml` from a Fedora mirror is not used for history, because it drops
+superseded updates (582 of 1,553 Fedora 44 security updates were present). It
+can serve later as a fast check that the store is complete for current builds.
+
+### Open CVE trackers (later milestone)
+
+Red Hat Bugzilla tracker bugs for Fedora components give "known CVE, no
+Fedora fix yet". The exact query and its reliability need to be worked out
+before this is promised in reports.
+
+## Grype database
+
+- `update` uses Grype's own database client (the code behind
+  `grype db update`): it checks Anchore's listing, downloads the archive,
+  verifies its SHA-256 checksum and installs it.
+- secscan installs into a new directory and switches only after checks pass:
+  the schema version is supported, the expected providers are present
+  (fedora, github, govulndb, nvd), and probe lookups return known records. The
+  previous database stays until the next successful update, for rollback.
+- The snapshot records the database build time, checksum and schema version.
+
+## Go vulnerability database mirror
+
+govulncheck runs in-process against a local copy of vuln.go.dev
+(`-db file://…`), so results are reproducible for a snapshot and scans need no
+network. How to mirror it (zip or file tree) is to be decided during
+implementation.
+
+## Freshness
+
+- `scan`, `rescan` and `report` refuse to work from data older than `max_age`
+  (default 36 hours; [config.md](config.md)). The error names the stale source and ends with
+  `Fix: run secscan update`. Grype's own default limit is 5 days; secscan's is
+  stricter.
+- `update` prints the age of every source in its result.
+- Reports print the snapshot they were built from.
+
+## The local store
+
+One SQLite file (`~/.local/share/secscan/secscan.db` by default). Downloaded data
+that can be fetched again (Grype database, Go database mirror) lives under
+`~/.cache/secscan/`.
+
+| Table | Content |
+|---|---|
+| `snapshots` | id, time, Grype database build time and checksum, Go database time, Bodhi sync time, secscan version |
+| `inventories` | id, kind (image or source), image digest and the references it was fetched by, or product and commit; Fedora release, archive paths and SHA-256 of each file, tool versions, time taken |
+| `releases` | product, release tag, commit, time of the scan, and per image name the image inventory; the source inventory |
+| `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version, matcher(s), data source label, reachability, shipped flag, first-seen snapshot, last-seen snapshot |
+| `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |
+| `fedora_trackers` | Open CVE trackers (later) |
+
+The store can be rebuilt from the archive and the data sources, except for the
+history of what was known when. Back it up with the archive. Where both live is
+still an open decision.

@@ -1,0 +1,93 @@
+# Matching
+
+`scan` and `rescan` run inventories through the matchers below and merge their
+output into findings. For saved inventories they also update the findings
+history; an unsaved scan only prints its findings.
+
+| Matcher | Ecosystems | Data | Notes |
+|---|---|---|---|
+| Grype (`internal/engine`) | PyPI, npm, Go modules and standard library, Fedora | Grype database | Fedora results are a cross-check only |
+| Fedora matcher (`internal/fedora`) | Fedora RPM | Fedora advisory store | Primary for Fedora |
+| govulncheck (`internal/govuln`) | Go | Go vulnerability database mirror | Decides whether vulnerable code is present |
+| Vendored (`internal/vendored`) | Whatever the `[[vendored]]` entries map to | Grype database | The mapped packages go through Grype |
+
+## Grype
+
+- The database is opened once per `scan` or `rescan` and shared by all
+  inventories, which are matched in parallel.
+- Grype's default settings, except that matches from NVD data are kept but
+  labelled (see [Labels](#labels)).
+- Measured with Grype 0.122.1: 1 to 4 seconds per image, binary or repository,
+  including cataloguing.
+
+## Fedora matcher
+
+1. Group the RPMs of an inventory by source package (`SOURCERPM`). The
+   installed epoch comes from the binary package's EPOCH tag, because source RPM
+   file names carry no epoch.
+2. For every build in the advisory store with the same source package and
+   Fedora release, compare versions with RPM's rules (epoch, version, release,
+   tilde, caret), using Grype's RPM version comparison.
+3. Every build newer than the installed one is a missed update. Its attributed
+   CVE ids become findings; an update without CVE ids becomes one finding with
+   its `FEDORA-…` id.
+4. CVEs fixed in an update that the installed build already contains are
+   recorded as "fixed in installed build". This is the evidence a customer
+   needs when their scanner compares upstream version numbers and misses a
+   backport.
+5. Later: open CVE trackers with no fixing build become "known, no Fedora fix
+   yet".
+
+Cross-check: Grype's Fedora matches for the same inventory are compared on every
+scan. A source package that only one of them flags is logged and counted in the
+scan's result line. On the first test both flagged the same 28 source packages.
+
+## govulncheck
+
+- Image inventories: binary mode on each stored extract.
+- Source inventories: the result stored at inventory time.
+- Output is read as OpenVEX and JSON. A vulnerability whose package or function
+  is not present becomes "not affected, vulnerable code not present"; one that
+  is present becomes "affected".
+- The Go result is the union of Grype and govulncheck, joined through the alias
+  graph. govulncheck's reachability state wins when both report the same
+  vulnerability.
+
+## Alias graph
+
+Advisories for one vulnerability carry different ids: CVE, GHSA, GO, PYSEC,
+FEDORA. `internal/advisory` joins them from the aliases in each source, so a
+finding is one vulnerability with all its ids, and the customer's CVE id always
+finds it.
+
+## Filters
+
+- Python packages whose files belong to an RPM (Syft's file ownership
+  relationship, or a path under `/usr/lib*/python3*/`) are dropped; the
+  Fedora matcher covers them.
+- Later: accepted risks are applied last; the finding stays, with state
+  "accepted" or "not affected" and a reference to the risk entry.
+
+## Deduplication
+
+One finding per inventory, package, version and vulnerability (after alias
+merging), listing every file and path where the package was found. A runtime
+and a test requirements file that pin the same package give one finding with
+two locations.
+
+## Labels
+
+| Label | Values |
+|---|---|
+| shipped | shipped, not shipped (test, dev, build-only) |
+| data | advisory, NVD (less precise), Fedora advisory store |
+| reachability | called, present, not present, unknown |
+| fix | fixed in version X, fixed in installed build, no fix yet |
+| priority | from severity, plus known-exploited (KEV) and EPSS from the Grype database |
+
+## Findings history
+
+Each saved scan and each rescan uses the newest data snapshot. A finding that appears for the first
+time gets that snapshot as first seen; every finding still present gets it as last seen.
+A finding that disappears keeps its last-seen snapshot, which with the release
+history gives "fixed in release" and time to fix.

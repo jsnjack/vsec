@@ -1,0 +1,32 @@
+# Later commands and flags
+
+Each of these waits for a real use before it is built. The designs in the other
+documents describe how they fit; this list keeps them in one place.
+
+| Command or flag | Purpose |
+|---|---|
+| `report --format json\|csv\|openvex` | Machine-readable output and VEX statements |
+| `report --as-of DATE` | What was known about a release on a date |
+| `report --shipped` | Only findings in what ships |
+| `explain <vuln-id>` | Every release with a vulnerability, all its ids, a timeline |
+| `diff <product> <a> <b>` | Vulnerabilities fixed and introduced between two releases |
+| `answer <product> <release> <scan-file>` | One answer with evidence per row of a customer's scanner report |
+| `drift <product> <release>` | Differences between images and lockfiles at the same commit |
+| `trend <product>` | Open findings per release over time |
+| `evidence <product>` | ISO 27001 bundle with SHA-256 manifest |
+| `site build` | Static report site; per-customer sites after that |
+| `status` | Data ages and expired accepted risks without updating |
+| Base image inventories | Daily scan of what the next release would ship |
+| Source inventories on every push | CI runs `secscan scan` in each clean checkout of the main branch, for fixes merged but not released; needs a shared store |
+| Back-fill | Inventories of every release still in the registry |
+| Accepted risks | Reviewed TOML file, applied during matching, exported as OpenVEX |
+| Red Hat Bugzilla trackers | Fedora CVEs with no Fedora fix yet |
+| npm bundle contents from webpack stats | Exact shipped/build-only labels for bundled packages |
+| `--fail-on SEVERITY` | Exit status 1 when findings reach a severity, for CI |
+| `--allow-stale` | Report from stale data, marked as stale |
+| `update --source NAME` | Refresh one source only |
+| `scan --format json\|csv\|cyclonedx` | Machine-readable findings or the SBOM of any target |
+| `rescan <product>` | Rescan one product only |
+| Release scans from outside the clone | Name a product and tag anywhere, using the `remote` from the config |
+| Other image platforms | Scan every platform of a multi-platform image, not only linux/amd64 |
+| Settings for the layer cache and workers | Cache age and parallel image count, once the defaults are measured |

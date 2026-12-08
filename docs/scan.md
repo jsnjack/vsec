@@ -1,0 +1,167 @@
+# secscan scan and rescan
+
+`secscan scan [TARGET]` finds the vulnerabilities in one target and prints them
+in the report layout ([reports.md](reports.md)). With no argument it scans the
+current directory. It works from the data `secscan update` stored and refuses
+stale data ([data.md](data.md#freshness)).
+
+`secscan rescan` matches every saved inventory again against the newest data
+and updates the findings history. A daily job runs
+`secscan update && secscan rescan`.
+
+## Targets
+
+secscan decides what TARGET is in this order, and the first match wins:
+
+| Order | TARGET | Detected as | What is scanned | Saved |
+|---|---|---|---|---|
+| 1 | `dir:path`, `registry:ref`, `podman:name`, … | The kind the prefix names | As below | As below |
+| 2 | An existing directory, or nothing | Directory | Lockfiles, installed Python packages, Go binaries, an RPM database, found by walking the directory | Only a clean repository, as a commit |
+| 3 | An existing file | Image archive, SBOM, binary or lockfile, from its content | That one file | No |
+| 4 | A tag in the current git repository | Release | Every image of the release from the registry, and the lockfiles at the tag's commit | Yes |
+| 5 | Anything else | Image reference | One image, fetched from its registry | Yes, by digest |
+
+Prefixes are Syft's (`dir:`, `file:`, `registry:`, `podman:`, `docker:`,
+`docker-archive:`, `oci-archive:`, `oci-dir:`) plus `sbom:` and `release:`.
+A prefix is needed only when detection would guess wrong, such as a directory
+named like a tag.
+
+An image reference always goes to the registry. Grype's default first asks a
+local Docker or Podman daemon, which is slower and may hold an image that was
+never pushed. Use `podman:name` to scan an image in local Podman storage.
+
+## Directory scans
+
+- Syft walks the directory and reads every file its directory catalogers know:
+  `*requirements*.txt`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pdm.lock`,
+  `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `go.mod`, `*.dist-info`
+  directories, Go binaries, and `var/lib/rpm` when the directory is a root
+  filesystem. `go.sum` is ignored, because it lists module versions
+  that are not linked.
+- Syft does not read `.gitignore`. Inside a git repository, secscan asks git
+  for the ignored paths (`git ls-files --others --ignored --exclude-standard
+  --directory`) and passes them to Syft as exclusions, so `node_modules`,
+  virtual environments and build output are skipped without configuration.
+- When the target directory is itself ignored by git, such as `bin/` or
+  `.venv/`, it is walked in full: pointing at it means it should be scanned.
+- Outside git, secscan excludes `.git`, `node_modules`, `.venv`, `venv`,
+  `__pycache__` and `.tox`.
+- A directory scan reads the product settings in the repository's
+  `.secscan.toml` ([config.md](config.md)) for the shipped labels and the
+  vendored entries.
+
+## Release scans
+
+`secscan scan v1.4.2`, run inside a clone of the product:
+
+1. The tag resolves to a commit in the local clone. secscan does not fetch; if
+   the tag is missing, `git fetch --tags` first.
+2. The product settings are read from `.secscan.toml` at that commit, merged
+   with the user config ([config.md](config.md)). Old releases therefore use
+   their own image list.
+3. The images file at that commit lists the image names. Each name becomes a
+   reference through the `image_ref` template, and each reference resolves to
+   a digest with one request to the registry. The digest is what is recorded,
+   because a tag can be pushed again.
+4. Images whose digest is already in the archive are not fetched again. The
+   others are fetched and catalogued, 4 at a time.
+5. The source inventory is taken from `git archive` of the commit, unless the
+   archive already holds that commit from an earlier directory scan.
+6. All inventories are matched, the findings history is updated, and the
+   release is printed in the report layout.
+
+An image that no longer exists in the registry is reported as missing; the
+release is saved with the images that remain.
+
+## Images from a registry
+
+- **Credentials.** secscan reads the logins Podman and Docker already store,
+  through go-containerregistry's default keychain: `$REGISTRY_AUTH_FILE`,
+  `$XDG_RUNTIME_DIR/containers/auth.json` (where `podman login` writes),
+  `~/.config/containers/auth.json`, and `$DOCKER_CONFIG` or
+  `~/.docker/config.json`. Run `podman login <registry>` once; in CI, use a
+  robot account that can only pull. secscan never stores credentials, and
+  only reads from registries.
+- **No daemon.** The image manifest and layers are downloaded over HTTPS
+  directly. Nothing is written to local Podman or Docker storage.
+- **Layer cache.** Every release image shares the same Fedora base layers, so
+  layers are cached in `~/.cache/secscan/layers`, keyed by digest
+  (go-containerregistry's `pkg/v1/cache`). The cached image is handed to
+  stereoscope with `image.New`, so Syft reads layers from the cache. A layer
+  that two images need at the same time is downloaded once. Layers unused for
+  14 days are removed at the end of a scan.
+- **Parallel.** 4 images are fetched and catalogued at a time, and the layers
+  of one image are downloaded in parallel.
+- **Platform.** From a multi-platform image index, secscan takes linux/amd64.
+- **Fetched once.** After an image's inventory is saved, rescans read the
+  inventory and never contact the registry again. A reference that already
+  names a stored digest (`@sha256:…`) needs no network at all.
+
+When the registry refuses access, the image's line fails with a fix, and the
+other images continue:
+
+```
+  ✗ gateway              401 unauthorized at registry.example.com             0.3s
+      Fix: run podman login registry.example.com
+```
+
+## What is saved
+
+Only scans of a fixed state are saved, so the history never mixes in work that
+was not committed or pushed:
+
+| Scan | Saved as |
+|---|---|
+| Release | The release, its image inventories and its source inventory |
+| The top directory of a git repository with nothing to commit (`git status` empty) and a known product | A source inventory of the product's commit |
+| An image from a registry | An image inventory, by digest |
+| Anything else: changed files, a subdirectory, a local image, an archive, an SBOM, a single file | Nothing; the findings are printed only |
+
+The report header says which applies, for example
+`commit aaa2dfb · saved` or `3 changed files · not saved`.
+
+When a scan meets a Fedora release that has no data yet, it prints
+`! Fedora 43: no data` with `Fix: run secscan update, then secscan rescan`;
+`update` then syncs that release too ([update.md](update.md#sources)).
+
+## Display
+
+The same live checklist as `update` ([update.md](update.md#display-on-a-terminal)).
+A release scan shows one line per image and one for the source:
+
+```
+  ✓ Release v1.4.2       commit aaa2dfb · 20 images · 6 already stored        0.8s
+  ✓ worker               214 MB · 412 packages · 6 Go binaries                 14s
+  ⠹ gateway              ━━━━━━━━━──────  58%  112/193 MB · 18 MB/s · ETA 4s
+  ⠼ static               cataloguing · 1,204 files
+  ✓ Source               38 lockfiles · 1,903 packages · 3 Go modules           9s
+    Layers 31 downloaded · 54 from cache · 1.2 GB · 4/4 images in parallel · 22s
+```
+
+Then one line for matching, and the report:
+
+```
+  ✓ Matched 21 inventories in 3.1s · snapshot 2026-12-08 12:40 UTC · saved
+```
+
+A directory scan needs only one spinner line while Syft walks, then the
+report.
+
+## rescan
+
+`secscan rescan` matches every saved inventory against the newest snapshot, in
+parallel, and updates the findings history
+([matching.md](matching.md#findings-history)). It reads only the archive and the
+local data: no registry, no git, no network. When no data source changed since
+the last rescan, it says so and stops.
+
+```
+  ✓ product-a            41 releases · 506 images · +3 findings · 1 gone       18s
+  ⠹ product-b            ━━━━━━━──────  44%  9/20 releases · ETA 6s
+  ✓ Images               12 images · no change                                  2s
+  ✓ Rescanned 61 releases and 12 images in 21s · snapshot 2026-12-08 12:40 UTC
+```
+
+Because inventories never change, a finding appears or goes away in a rescan
+only when the data changed: a new advisory, or an advisory that was corrected
+or withdrawn.

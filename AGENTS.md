@@ -1,0 +1,200 @@
+# AGENTS.md
+
+> See [AGENTS.universal.md](./AGENTS.universal.md) and [AGENTS.go.md](./AGENTS.go.md) for universal conventions.
+> Refresh: `make standards`
+
+---
+
+## Overview
+
+secscan finds known vulnerabilities in what a product ships and keeps the
+result for every release over time. `secscan scan` takes any target: the
+current directory, a release tag, an image in a registry, an SBOM. For a
+release it takes an inventory once: one SBOM per container image, a compact
+extract of every Go binary, and the lockfiles at the release commit.
+`secscan rescan` later matches the saved inventories against fresh
+vulnerability data, so old releases are rescanned without pulling their images
+again.
+
+Grype and Syft, used as Go libraries, catalogue packages and match the common
+ecosystems. secscan builds its own data and matching where they fall short:
+Fedora RPMs (from Bodhi), Go reachability (govulncheck), and vendored files.
+It is used by developers and support to answer customer scan reports and to
+produce ISO 27001 evidence.
+
+Status: design only. No code exists yet; the documents below describe the
+intended system and are the input for the first implementation.
+
+---
+
+## Where the details are
+
+| Working on | Read first |
+|---|---|
+| `secscan update`: data sources, parallel fetching, the live display | [docs/update.md](docs/update.md) |
+| `secscan scan` and `rescan`: targets, directory walks, release scans, registries, what is saved | [docs/scan.md](docs/scan.md) |
+| The user config and the product's `.secscan.toml` | [docs/config.md](docs/config.md) |
+| Vulnerability data, the Fedora advisory store, freshness, the local store | [docs/data.md](docs/data.md) |
+| Inventories: images, lockfiles, Go extracts, vendored files | [docs/inventory.md](docs/inventory.md) |
+| Matching: Grype, the Fedora matcher, govulncheck, filters, labels | [docs/matching.md](docs/matching.md) |
+| `secscan report` and the report formats | [docs/reports.md](docs/reports.md) |
+| Commands and flags planned for later | [docs/roadmap.md](docs/roadmap.md) |
+
+---
+
+## Architecture
+
+```
+main.go               Entry point; calls cmd.Execute.
+cmd/                  Cobra commands and flags; parsing and wiring only.
+internal/config/      Reads the user config and .secscan.toml, and merges them.
+internal/display/     Live terminal display and plain log output, shared by all commands.
+internal/target/      Decides what a scan target is: directory, file, release or image.
+internal/release/     Resolves a release tag to its commit, image references and digests.
+internal/registry/    Registry credentials, digest lookups, the shared layer cache.
+internal/inventory/   Image and source inventories, their manifests and the archive.
+internal/vendored/    Checks the [[vendored]] entries against Containerfiles.
+internal/engine/      The only package that imports Grype, Syft and stereoscope.
+internal/govuln/      govulncheck in-process: binary extracts, source mode, OpenVEX.
+internal/fedora/      Bodhi sync, Fedora advisory store, Fedora RPM matcher.
+internal/advisory/    Alias graph across CVE, GHSA, GO, PYSEC and FEDORA ids.
+internal/findings/    Merges matcher output: filters, deduplicates, labels.
+internal/datasync/    `update`: runs every data source in parallel and records a snapshot.
+internal/store/       SQLite: inventories index, data snapshots, findings history, Fedora data.
+internal/report/      Report tables and formats.
+```
+
+---
+
+## Key Flows
+
+1. `update` refreshes every vulnerability data source in parallel, shows a
+   live status line per source, and records a data snapshot.
+   See [docs/update.md](docs/update.md).
+2. `scan [TARGET]` decides what the target is, takes its inventories (only
+   those the archive lacks, for a release), matches them through all matchers
+   against the newest snapshot and prints the findings. A release, a clean
+   commit or a registry image is saved and updates the findings history; any
+   other target is printed only. See [docs/scan.md](docs/scan.md),
+   [docs/inventory.md](docs/inventory.md) and [docs/matching.md](docs/matching.md).
+3. `rescan` matches every saved inventory again against the newest snapshot
+   and updates the findings history.
+4. `report <product> <release>` prints the open findings of a saved release
+   from the store. See [docs/reports.md](docs/reports.md).
+
+---
+
+## Build & Run
+
+Standard targets from the standards Makefile template: `make check`,
+`make build`, `make test`, `make release` (via grm to jsnjack/secscan),
+`make standards`.
+
+Commands. Start with these; add commands and flags only when a real use needs
+them ([docs/roadmap.md](docs/roadmap.md)).
+
+```
+secscan update                       # refresh all vulnerability data, in parallel
+secscan scan [TARGET]                # directory (default .), release tag, image or SBOM
+secscan rescan                       # match every saved inventory against the newest data
+secscan report <product> <release>   # open findings of a saved release
+```
+
+Flags: only the standard ones on the root command, `--config`/`-c`,
+`--debug`/`-d`, `--trace` and `--version`.
+
+Exit status: 0 on success, 1 on any error, including stale data and a data
+source that failed to update.
+
+---
+
+## Configuration
+
+Two TOML files ([docs/config.md](docs/config.md)): the user config
+`~/.config/secscan/config.toml` holds machine settings and default product
+settings, and `.secscan.toml` in the product repository holds product settings
+and wins over the user config. Registry credentials are never stored there:
+secscan reads the logins `podman login` and `docker login` already saved.
+
+---
+
+## Design Decisions
+
+- Four commands and the standard flags to start with; every later command or
+  flag needs a real use first.
+- `scan` takes one target and detects its kind, as Grype and Syft do; with no
+  argument it scans the current directory.
+- `rescan` is its own command, so `update` only changes data. The daily job
+  runs `secscan update && secscan rescan`.
+- Only fixed states are saved: releases, clean commits, registry images by
+  digest. Other scans are printed only, so the history never mixes in work that
+  was not committed or pushed.
+- Directory scans skip what git ignores. Otherwise Syft would walk
+  `node_modules`, virtual environments and build output.
+- An image reference is fetched from its registry, never from a local Docker
+  or Podman daemon unless the target says `podman:` or `docker:`, so the scan
+  sees what was pushed.
+- Settings are TOML in two files. A product's `.secscan.toml` is read at the
+  scanned commit and wins; the user config supplies defaults and covers
+  releases tagged before the file existed.
+- `update` runs every data source in parallel and fetches pages within a source
+  in parallel; a daily run should take under a minute.
+- Terminal output follows grm and gh-mirror: plain ANSI with a live checklist,
+  the same symbols with the same meanings, plain lines without a terminal, and
+  `NO_COLOR` respected. No TUI framework.
+- Grype and Syft are linked as Go libraries, and only `internal/engine` imports
+  them, because their Go API is 0.x and an upgrade should touch one package.
+- secscan stores inventories, not images: release images never change, so a
+  rescan needs no registry access and survives registry cleanup. Image
+  inventories are stored by digest, so an image shared by releases is stored
+  once.
+- Downloaded layers are cached by digest and shared by all images, because
+  release images share their Fedora base layers.
+- Both lockfiles and images are scanned, because each sees packages the other
+  cannot ([docs/inventory.md](docs/inventory.md#what-each-side-sees)).
+- Fedora RPMs are matched by secscan's own Fedora matcher on its own Bodhi
+  data; Grype's Fedora matches are kept as a cross-check. Grype's Fedora data
+  misses CVE ids that appear only in update notes and lags Bodhi by a day.
+- secscan does not build its own copy of the whole Grype database. Anchore
+  rebuilds it daily from many sources; secscan owns only the data it can do
+  better.
+- Go dependencies come from binary build info, never from `go.sum`, which
+  lists module versions that are not linked.
+- Go findings are the union of Grype and govulncheck; govulncheck decides
+  whether vulnerable code is present.
+- The findings history stores first-seen and last-seen snapshots per finding,
+  not daily copies.
+- Company-specific settings (registries, products, customers) live in the
+  product repository's `.secscan.toml` or the user config, never in this
+  repository.
+- The store uses the pure-Go SQLite driver that Grype already depends on, so
+  there is one SQLite implementation and no cgo.
+
+---
+
+## Gotchas
+
+- Bodhi takes about 25 seconds for a page of 100 updates and sometimes drops the
+  connection, but parallel requests scale: 4 pages took 24.5 seconds together.
+  Keep the number of parallel requests bounded and back off on 429 and 5xx.
+- Never call Bodhi during a scan; only `update` talks to it.
+- Syft does not read `.gitignore`; pass git's ignored paths to it as
+  exclusions.
+- Grype's default for an image reference tries local daemons before the
+  registry; secscan must not.
+- Grype's Fedora data is captured around 00:20 UTC, and Fedora pushes stable
+  updates around 01:00–01:30 UTC, so Grype sees them a day later.
+- Fedora's `updateinfo.xml` drops superseded updates; it cannot provide
+  history.
+- Syft reports Fedora's own Python packages under `/usr/lib*/python3*/` as
+  PyPI packages. Drop them; the RPM findings cover them.
+- Grype leaves out Go advisories whose vulnerable package or function is not
+  linked, without listing them as ignored. Customers' scanners still report
+  them, so govulncheck must record them as "not affected".
+- Grype's database lacks some Go vulnerability database entries (for example
+  GO-2026-6278); the govulncheck run covers them.
+- Fedora's own Go toolchain reports versions such as `go1.27.4-X:nodwarf5`;
+  check that standard library matching handles them.
+- Test requirements files often repeat every runtime pin; deduplicate.
+- Findings from NVD data (`nvd:language:*`) are less precise than advisory
+  data; label them.
