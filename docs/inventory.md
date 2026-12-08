@@ -6,7 +6,7 @@ There are two kinds, and a release is a set of them:
 
 | Kind | Taken by | Input | Stored |
 |---|---|---|---|
-| Image | A release scan, or a scan of an image reference | One image from the registry, by digest | One Syft SBOM, one govulncheck extract per Go binary |
+| Image | A release scan, a scan of an image reference, or a directory scan's base images | One image from the registry, by digest | One Syft SBOM, one govulncheck extract per Go binary |
 | Source | A release scan, or a directory scan of a clean repository | The repository at one commit | One Syft SBOM of the lockfiles, govulncheck source results, the checked vendored entries |
 | Release | A release scan | A release tag | The tag, its commit, and the digest of every image it ships |
 | Base (later) | Daily | The product's base images | Image inventories; shows what the next release would ship |
@@ -52,7 +52,9 @@ How a release tag becomes a commit and a list of image digests is in
   directory; a directory scan of a clean repository reads the working tree,
   which is the same commit.
 - Syft catalogues the lockfiles in it ([scan.md](scan.md#directory-scans)).
-  `go.sum` is ignored.
+  `go.sum` is ignored. A directory scan also lists the files Syft cannot read,
+  such as unpinned requirements and manifests without a lockfile, and scans the
+  base images of its Containerfiles.
 - Each package gets a shipped label: lockfiles matching `not_shipped`
   ([config.md](config.md#product-settings)) and npm packages with
   `"dev": true` are not shipped.

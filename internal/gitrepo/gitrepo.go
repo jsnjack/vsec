@@ -55,6 +55,16 @@ func Ignored(ctx context.Context, dir string) ([]string, error) {
 	return splitZ(out), nil
 }
 
+// Files lists the files under dir that git tracks or would track, relative to
+// dir: what a directory scan reads.
+func Files(ctx context.Context, dir string) ([]string, error) {
+	out, err := run(ctx, dir, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	return splitZ(out), nil
+}
+
 // IsIgnored reports whether git ignores path.
 func IsIgnored(ctx context.Context, path string) (bool, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", filepath.Dir(path), "check-ignore", "-q", filepath.Base(path))

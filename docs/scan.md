@@ -45,6 +45,32 @@ socket or Docker API access is needed. Local images are never saved.
   for the ignored paths (`git ls-files --others --ignored --exclude-standard
   --directory`) and passes them to Syft as exclusions, so `node_modules`,
   virtual environments and build output are skipped without configuration.
+- Before Syft runs, secscan lists the repository's files (`git ls-files
+  --cached --others --exclude-standard`, or a walk outside git) and finds every
+  dependency, lock and container file by name, also those Syft cannot read.
+  The report's Scanned section lists each with its package count
+  ([reports.md](reports.md#the-scanned-section)):
+  - A manifest that a lockfile pins (`requirements_test.in` beside
+    `requirements_test.txt`, the `package.json` files of an npm workspace,
+    `go.sum`) is named on its lockfile's line.
+  - Requirements without a pinned version (`requests`, `boto3>=1.30`) are
+    flagged: Syft drops them, and pip chooses their version at install time.
+  - A manifest without a lockfile (`package.json`, `pyproject.toml`,
+    `setup.cfg`, `Cargo.toml`, `Gemfile`, `composer.json`, Gradle files) is
+    flagged with the number of dependencies it declares; their versions are not
+    checked.
+- Containerfiles (`Containerfile`, `Dockerfile`, `Containerfile.base`,
+  `api.dockerfile`) and compose files: secscan reads the `FROM` lines, with
+  `ARG` defaults and build stages resolved, and the `image:` keys of services
+  that are not built. Every base image is pulled from its registry, catalogued
+  and matched, in parallel with the source, and saved by digest like any
+  registry image ([What is saved](#what-is-saved)).
+  - A name without a registry or tag (`FROM app-base`) is taken to be built by
+    another Containerfile and skipped. A name with a tag but no registry
+    (`FROM app-base:1`) is looked up on Docker Hub; if it is not there, the
+    Scanned section says it was probably built locally.
+  - A base image from a variable without a default (`FROM ${BASE_IMAGE}`) is
+    reported, not guessed.
 - When the target directory is itself ignored by git, such as `bin/` or
   `.venv/`, it is walked in full: pointing at it means it should be scanned.
 - Outside git, secscan excludes `.git`, `node_modules`, `.venv`, `venv`,

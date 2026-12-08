@@ -39,6 +39,7 @@ type Outcome struct {
 	Saved       bool
 	Changes     store.Change
 	Inventories int
+	Files       []report.File // what a source scan read
 	mu          sync.Mutex
 }
 
@@ -48,7 +49,7 @@ func (o *Outcome) Header(snap *store.Snapshot) report.Header {
 	if snap != nil {
 		details = append(details, "snapshot "+snap.Time.UTC().Format("2006-01-02 15:04 UTC"))
 	}
-	return report.Header{Title: o.Title, Details: details, Unit: o.Unit}
+	return report.Header{Title: o.Title, Details: details, Unit: o.Unit, Files: o.Files}
 }
 
 func (o *Outcome) add(m matched, ch store.Change) {
@@ -108,46 +109,55 @@ func Run(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, err
 
 // matchSaved matches saved inventories in parallel and records their history.
 func matchSaved(ctx context.Context, env *Env, d *Data, manifests []*inventory.Manifest, out *Outcome) error {
+	return matchAll(ctx, env, d, nil, manifests, out)
+}
+
+// matchUnsaved matches one inventory that is not saved.
+func matchUnsaved(ctx context.Context, env *Env, d *Data, u unit, out *Outcome) error {
+	return matchAll(ctx, env, d, []unit{u}, nil, out)
+}
+
+// matchAll matches units that are not saved and saved inventories, in parallel,
+// and records the history of the saved ones.
+func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []*inventory.Manifest, out *Outcome) error {
 	task := env.Display.Task("matching", "Matching")
-	task.Progress(0, len(manifests), "inventories")
-	err := parallel(ctx, len(manifests), func(i int) error {
-		m := manifests[i]
-		u, err := unitFromManifest(m)
-		if err != nil {
-			return err
-		}
-		res, err := d.match(ctx, u)
-		if err != nil {
-			return fmt.Errorf("match %s: %w", m.ID, err)
-		}
-		ch, err := env.Store.RecordFindings(ctx, m.ID, d.Snapshot, res.Result.Findings)
-		if err != nil {
-			return err
+	total := len(units) + len(manifests)
+	if total > 1 {
+		task.Progress(0, total, "inventories")
+	}
+	err := parallel(ctx, total, func(i int) error {
+		var res matched
+		var ch store.Change
+		if i < len(units) {
+			var err error
+			if res, err = d.match(ctx, units[i]); err != nil {
+				return err
+			}
+		} else {
+			m := manifests[i-len(units)]
+			u, err := unitFromManifest(m)
+			if err != nil {
+				return err
+			}
+			if res, err = d.match(ctx, u); err != nil {
+				return fmt.Errorf("match %s: %w", m.ID, err)
+			}
+			if ch, err = env.Store.RecordFindings(ctx, m.ID, d.Snapshot, res.Result.Findings); err != nil {
+				return err
+			}
 		}
 		out.add(res, ch)
-		out.mu.Lock()
-		task.Progress(out.Inventories, len(manifests), "inventories")
-		out.mu.Unlock()
+		if total > 1 {
+			out.mu.Lock()
+			task.Progress(out.Inventories, total, "inventories")
+			out.mu.Unlock()
+		}
 		return nil
 	})
 	if err != nil {
 		task.Fail(err, fixOf(err))
 		return err
 	}
-	text, fields := matchText(out)
-	task.Done(text, fields...)
-	return nil
-}
-
-// matchUnsaved matches one inventory that is not saved.
-func matchUnsaved(ctx context.Context, env *Env, d *Data, u unit, out *Outcome) error {
-	task := env.Display.Task("matching", "Matching")
-	res, err := d.match(ctx, u)
-	if err != nil {
-		task.Fail(err, fixOf(err))
-		return err
-	}
-	out.add(res, store.Change{})
 	text, fields := matchText(out)
 	task.Done(text, fields...)
 	return nil
@@ -268,33 +278,72 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 	} else {
 		out.Details = append(out.Details, "not a git repository · not saved")
 	}
-	label := filepath.Base(dir)
-	task := env.Display.Task("source", label)
+	found, err := findFiles(ctx, dir, top != "")
+	if err != nil {
+		return nil, err
+	}
+	bases := baseImages(found)
+	// Base images download while the source is catalogued.
+	var images []*inventory.Manifest
+	imagesDone := make(chan struct{})
+	go func() {
+		defer close(imagesDone)
+		images = fetchBaseImages(ctx, env, bases, out)
+	}()
+	units, manifests, pkgs, err := sourceUnit(ctx, env, d, dir, exclude, product, commit, out)
+	<-imagesDone
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bases {
+		if b.Manifest == nil {
+			continue
+		}
+		if u, err := unitFromManifest(b.Manifest); err == nil {
+			b.Packages = len(u.Packages)
+		}
+	}
+	out.Files = describeFiles(found, pkgs, bases)
+	return out, matchAll(ctx, env, d, units, append(manifests, images...), out)
+}
+
+// sourceUnit takes the source inventory of dir, or finds it already stored, and
+// returns it as a unit to match when it is not saved or as a saved inventory,
+// with its packages.
+func sourceUnit(ctx context.Context, env *Env, d *Data, dir string, exclude []string, product config.Product, commit string, out *Outcome) ([]unit, []*inventory.Manifest, []inventory.Package, error) {
+	task := env.Display.Task("source", filepath.Base(dir))
 	if out.Saved {
-		if m, err := env.Archive.Source(product.Name, commit); err != nil {
+		m, err := env.Archive.Source(product.Name, commit)
+		if err != nil {
 			task.Fail(err, "")
-			return nil, err
-		} else if m != nil {
+			return nil, nil, nil, err
+		}
+		if m != nil {
+			u, err := unitFromManifest(m)
+			if err != nil {
+				task.Fail(err, "")
+				return nil, nil, nil, err
+			}
 			task.Done("already stored", "commit", commit, "stored", true)
-			return out, matchSaved(ctx, env, d, []*inventory.Manifest{m}, out)
+			return nil, []*inventory.Manifest{m}, u.Packages, nil
 		}
 	}
 	src, err := takeSource(ctx, env, d, dir, exclude, product, task)
 	if err != nil {
 		task.Fail(err, fixOf(err))
-		return nil, err
+		return nil, nil, nil, err
 	}
 	text, fields := sourceText(src)
 	task.Done(text, fields...)
 	out.warn(src.warnings...)
 	if !out.Saved {
-		return out, matchUnsaved(ctx, env, d, src.unit, out)
+		return []unit{src.unit}, nil, src.unit.Packages, nil
 	}
 	m, err := saveSource(ctx, env, product, commit, src)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	return out, matchSaved(ctx, env, d, []*inventory.Manifest{m}, out)
+	return nil, []*inventory.Manifest{m}, src.unit.Packages, nil
 }
 
 func saveSource(ctx context.Context, env *Env, product config.Product, commit string, src *sourceInventory) (*inventory.Manifest, error) {

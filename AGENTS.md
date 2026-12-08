@@ -225,6 +225,9 @@ secscan reads the logins `podman login` and `docker login` already saved.
   Keep the store on a persistent disk in CI.
 - Bodhi's `pushed_before` drops updates without `date_pushed` (11 of 36,509 in
   Fedora 43); do not use it to freeze a query.
+- Syft drops requirements without a version (`requests`, `boto3>=1.30`) and
+  reads no manifest without a lockfile; `internal/discover` finds and counts
+  them so the report can flag them.
 - Test requirements files often repeat every runtime pin; deduplicate.
 - Findings from NVD data (`nvd:language:*`) are less precise than advisory
   data; label them.

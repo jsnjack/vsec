@@ -7,7 +7,10 @@ data without pulling their images again.
 
 It uses Grype and Syft as Go libraries and adds what they lack: Fedora
 advisories straight from Bodhi, govulncheck for Go reachability, Fedora's Go
-version strings, and checks of files vendored without a package manager.
+version strings, and checks of files vendored without a package manager. A
+scan of a repository finds every lockfile, requirements file, manifest and
+Containerfile in it, scans the base images too, and flags dependencies whose
+versions are not pinned.
 
 ## Install
 
