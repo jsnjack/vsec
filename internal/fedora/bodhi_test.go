@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -31,7 +30,7 @@ func TestFetchPageRetries(t *testing.T) {
 			fake := &fakeBodhi{}
 			fake.add(fakeUpdate("FEDORA-2026-a", "security", "high", "2026-12-08 01:30:50", []string{"curl-8.18.0-9.fc44"}, ""))
 			failed := 0
-			fake.fail = func(url.Values) (int, string) {
+			fake.fail = func(fakeRequest) (int, string) {
 				if failed < c.failures {
 					failed++
 					return c.status, c.retryAfter
@@ -41,12 +40,12 @@ func TestFetchPageRetries(t *testing.T) {
 			srv := httptest.NewServer(fake)
 			defer srv.Close()
 			pool, waits := testPool(srv, 2)
-			updates, pages, err := pool.fetchPage(context.Background(), 44, 1, time.Time{})
+			updates, err := pool.fetchPage(context.Background(), 44, "", 1, time.Time{})
 			if (err != nil) != c.wantErr {
 				t.Fatalf("fetchPage error = %v, want error %v", err, c.wantErr)
 			}
-			if !c.wantErr && (len(updates) != 1 || pages != 1 || updates[0].Alias != "FEDORA-2026-a") {
-				t.Errorf("fetchPage = %d updates, %d pages; want 1 update FEDORA-2026-a on 1 page", len(updates), pages)
+			if !c.wantErr && (len(updates) != 1 || updates[0].Alias != "FEDORA-2026-a") {
+				t.Errorf("fetchPage = %d updates; want FEDORA-2026-a", len(updates))
 			}
 			if !reflect.DeepEqual(*waits, c.wantWaits) {
 				t.Errorf("waits = %v, want %v", *waits, c.wantWaits)
@@ -72,7 +71,7 @@ func TestFetchPageRetriesTruncatedBody(t *testing.T) {
 	}))
 	defer srv.Close()
 	pool, _ := testPool(srv, 1)
-	if _, _, err := pool.fetchPage(context.Background(), 44, 1, time.Time{}); err != nil {
+	if _, err := pool.fetchPage(context.Background(), 44, "", 1, time.Time{}); err != nil {
 		t.Fatalf("fetchPage: %v", err)
 	}
 	if calls != 2 {
@@ -82,12 +81,14 @@ func TestFetchPageRetriesTruncatedBody(t *testing.T) {
 
 func TestFetchPageQuery(t *testing.T) {
 	cases := []struct {
-		name  string
-		since time.Time
-		want  string
+		name      string
+		typ       string
+		since     time.Time
+		wantSince string
 	}{
-		{"full sync has no pushed_since", time.Time{}, ""},
-		{"incremental sync sends UTC pushed_since", time.Date(2026, 12, 7, 2, 0, 0, 0, time.FixedZone("CET", 3600)), "2026-12-07T01:00:00"},
+		{"full sync has no pushed_since", "", time.Time{}, ""},
+		{"security part filters on type", "security", time.Time{}, ""},
+		{"incremental sync sends UTC pushed_since", "", time.Date(2026, 12, 7, 2, 0, 0, 0, time.FixedZone("CET", 3600)), "2026-12-07T01:00:00"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -95,14 +96,56 @@ func TestFetchPageQuery(t *testing.T) {
 			srv := httptest.NewServer(fake)
 			defer srv.Close()
 			pool, _ := testPool(srv, 1)
-			if _, _, err := pool.fetchPage(context.Background(), 44, 3, c.since); err != nil {
+			if _, err := pool.fetchPage(context.Background(), 44, c.typ, 3, c.since); err != nil {
 				t.Fatalf("fetchPage: %v", err)
 			}
-			q := fake.requests[0]
-			if q.Get("pushed_since") != c.want || q.Get("releases") != "F44" || q.Get("status") != "stable" || q.Get("page") != "3" || q.Get("rows_per_page") != "100" {
+			q := fake.requests[0].q
+			if q.Get("pushed_since") != c.wantSince || q.Get("type") != c.typ || q.Get("releases") != "F44" || q.Get("status") != "stable" || q.Get("page") != "3" || q.Get("rows_per_page") != "100" {
 				t.Errorf("query = %v", q)
 			}
 		})
+	}
+}
+
+func TestFetchFeedPage(t *testing.T) {
+	fake := &fakeBodhi{}
+	fake.add(fakeUpdate("FEDORA-2026-a", "enhancement", "unspecified", "2026-12-08 01:30:50", []string{"glibc-2.43-7.fc44"}, "Auto-sync with upstream: fixes cve-2026-5435."))
+	fake.add(fakeUpdate("FEDORA-2026-b", "bugfix", "unspecified", "2026-12-08 01:30:50", []string{"kwin-6.6.3-2.fc43"}, "Fix a crash"))
+	fake.add(fakeUpdate("FEDORA-2026-c", "unspecified", "unspecified", "2026-12-08 01:30:50", []string{"perl-HTML-Parser-3.85-1.fc44"}, "<p>SECURITY FIX: CVE-2026-8829 & more</p>"))
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	pool, _ := testPool(srv, 1)
+	got, err := pool.fetchFeedPage(context.Background(), 44, 1)
+	if err != nil {
+		t.Fatalf("fetchFeedPage: %v", err)
+	}
+	if want := []string{"FEDORA-2026-c", "FEDORA-2026-a"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fetchFeedPage = %v, want %v", got, want)
+	}
+	r := fake.requests[0]
+	if r.path != "/rss/updates/" || r.q.Get("rows_per_page") != "1000" || r.q.Get("releases") != "F44" || r.q.Get("status") != "stable" {
+		t.Errorf("request = %s %v", r.path, r.q)
+	}
+}
+
+func TestFetchAliases(t *testing.T) {
+	fake := &fakeBodhi{}
+	for _, a := range []string{"FEDORA-2026-a", "FEDORA-2026-b", "FEDORA-2026-c"} {
+		fake.add(fakeUpdate(a, "bugfix", "unspecified", "2026-12-08 01:30:50", []string{"pkg-1-1.fc44"}, ""))
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	pool, _ := testPool(srv, 1)
+	updates, err := pool.fetchAliases(context.Background(), []string{"FEDORA-2026-a", "FEDORA-2026-c"})
+	if err != nil {
+		t.Fatalf("fetchAliases: %v", err)
+	}
+	var got []string
+	for _, u := range updates {
+		got = append(got, u.Alias)
+	}
+	if want := []string{"FEDORA-2026-c", "FEDORA-2026-a"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fetchAliases = %v, want %v", got, want)
 	}
 }
 
@@ -131,7 +174,7 @@ func TestSyncReleases(t *testing.T) {
 	if want := []int{46, 45, 44, 43}; !reflect.DeepEqual(got, want) {
 		t.Errorf("SyncReleases = %v, want %v", got, want)
 	}
-	if q := fake.requests[0]; q.Get("exclude_archived") != "false" {
+	if q := fake.requests[0].q; q.Get("exclude_archived") != "false" {
 		t.Errorf("query = %v, want archived releases included", q)
 	}
 }
@@ -171,7 +214,7 @@ func TestPoolBoundsParallelRequests(t *testing.T) {
 	errs := make(chan error, 5)
 	for page := 1; page <= 5; page++ {
 		go func() {
-			_, _, err := pool.fetchPage(context.Background(), 44, page, time.Time{})
+			_, err := pool.fetchPage(context.Background(), 44, "", page, time.Time{})
 			errs <- err
 		}()
 	}

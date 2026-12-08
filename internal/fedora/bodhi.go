@@ -3,6 +3,7 @@ package fedora
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,7 +30,13 @@ const DefaultURL = "https://bodhi.fedoraproject.org"
 const DefaultWorkers = 8
 
 const (
-	rowsPerPage    = 100
+	// jsonRows is the page size of the JSON API. Bodhi spends about 0.12 s on each
+	// update it returns there (100 in 12 s, 5 in 1.5 s; measured 2026-12-08), so a
+	// larger page saves nothing and nears requestTimeout.
+	jsonRows = 100
+	// feedRows is the largest page Bodhi serves (2000 is refused). Its RSS feed
+	// renders only titles and notes and takes 5 s for 1000 updates.
+	feedRows       = 1000
 	requestTimeout = 120 * time.Second
 	maxAttempts    = 5
 	maxBackoff     = time.Minute
@@ -112,6 +120,14 @@ func (e *retryableError) Unwrap() error { return e.err }
 
 // getJSON fetches path with query into out, holding one pool slot for all attempts.
 func (p *Pool) getJSON(ctx context.Context, path string, query url.Values, out any) error {
+	return p.get(ctx, path, query, "application/json", func(r io.Reader) error {
+		return json.NewDecoder(r).Decode(out)
+	})
+}
+
+// get fetches path with query and reads the body with decode, holding one pool
+// slot for all attempts.
+func (p *Pool) get(ctx context.Context, path string, query url.Values, accept string, decode func(io.Reader) error) error {
 	select {
 	case p.slots <- struct{}{}:
 	case <-ctx.Done():
@@ -126,10 +142,13 @@ func (p *Pool) getJSON(ctx context.Context, path string, query url.Values, out a
 		p.active--
 		p.mu.Unlock()
 	}()
-	target := p.base + path + "?" + query.Encode()
+	target := p.base + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
 	var last error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		err := p.attempt(ctx, target, out)
+		err := p.attempt(ctx, target, accept, decode)
 		if err == nil {
 			return nil
 		}
@@ -156,7 +175,7 @@ func (p *Pool) getJSON(ctx context.Context, path string, query url.Values, out a
 	return fmt.Errorf("GET %s: %w", target, last)
 }
 
-func (p *Pool) attempt(ctx context.Context, target string, out any) error {
+func (p *Pool) attempt(ctx context.Context, target, accept string, decode func(io.Reader) error) error {
 	p.mu.Lock()
 	p.requests++
 	p.mu.Unlock()
@@ -164,7 +183,7 @@ func (p *Pool) attempt(ctx context.Context, target string, out any) error {
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "secscan")
 	started := time.Now()
 	resp, err := p.client.Do(req)
@@ -189,7 +208,7 @@ func (p *Pool) attempt(ctx context.Context, target string, out any) error {
 		return fmt.Errorf("status %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 	// Bodhi sometimes drops the connection mid-body: retry a body that does not parse.
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := decode(resp.Body); err != nil {
 		return &retryableError{err: fmt.Errorf("decode response: %w", err)}
 	}
 	return nil
@@ -294,32 +313,153 @@ type updatesPage struct {
 	Total   int               `json:"total"`
 }
 
-// fetchPage returns one page of stable updates of release, pushed since since when
-// it is not zero.
-func (p *Pool) fetchPage(ctx context.Context, release, page int, since time.Time) ([]bodhiUpdate, int, error) {
+// releaseInfo is the part of a Bodhi release secscan reads.
+type releaseInfo struct {
+	State      string  `json:"state"`
+	ReleasedOn *string `json:"released_on"`
+	EOL        *string `json:"eol"`
+}
+
+// fullFrom returns the push date from which every update of release can matter to
+// an image built from its repositories, so a first sync reads all of them as JSON;
+// older updates were built before the release's GA compose, which has newer
+// builds. It is 60 days before the GA, ahead of the final freeze. Bodhi gives the
+// GA date only from Fedora 44 on; for an older release it is 15 months before the
+// end of life, as Fedora supports a release until four weeks after the release
+// two later, about 13 months after its own (Fedora 40 to 43: 1.5 to 2.5 months
+// before the GA). A release before its GA, such as Rawhide, gives zero: every
+// update matters.
+func (p *Pool) fullFrom(ctx context.Context, release int) (time.Time, error) {
+	var r releaseInfo
+	if err := p.getJSON(ctx, "/releases/F"+strconv.Itoa(release), nil, &r); err != nil {
+		return time.Time{}, fmt.Errorf("read Fedora %d release: %w", release, err)
+	}
+	return fullFromRelease(r), nil
+}
+
+func fullFromRelease(r releaseInfo) time.Time {
+	day := func(s *string) time.Time {
+		if s == nil {
+			return time.Time{}
+		}
+		t, err := time.Parse(time.DateOnly, *s)
+		if err != nil {
+			return time.Time{}
+		}
+		return t
+	}
+	if ga := day(r.ReleasedOn); !ga.IsZero() {
+		return ga.AddDate(0, 0, -60)
+	}
+	if eol := day(r.EOL); !eol.IsZero() && (r.State == "archived" || r.State == "current") {
+		return eol.AddDate(0, -15, 0)
+	}
+	return time.Time{}
+}
+
+// updatesQuery selects the stable updates of release, of type typ when it is not
+// empty, pushed since since when it is not zero.
+func updatesQuery(release int, typ string, since time.Time) url.Values {
 	q := url.Values{
-		"releases":      {"F" + strconv.Itoa(release)},
-		"status":        {"stable"},
-		"rows_per_page": {strconv.Itoa(rowsPerPage)},
-		"page":          {strconv.Itoa(page)},
+		"releases": {"F" + strconv.Itoa(release)},
+		"status":   {"stable"},
+	}
+	if typ != "" {
+		q.Set("type", typ)
 	}
 	if !since.IsZero() {
 		q.Set("pushed_since", since.UTC().Format(pushedLayout))
 	}
+	return q
+}
+
+// countUpdates returns how many stable updates of release match typ and since.
+func (p *Pool) countUpdates(ctx context.Context, release int, typ string, since time.Time) (int, error) {
+	q := updatesQuery(release, typ, since)
+	q.Set("rows_per_page", "1")
+	q.Set("page", "1")
 	var resp updatesPage
 	if err := p.getJSON(ctx, "/updates/", q, &resp); err != nil {
-		return nil, 0, fmt.Errorf("page %d of Fedora %d: %w", page, release, err)
+		return 0, fmt.Errorf("count updates of Fedora %d: %w", release, err)
+	}
+	return resp.Total, nil
+}
+
+// fetchPage returns one page of jsonRows stable updates of release, of type typ
+// when it is not empty, pushed since since when it is not zero.
+func (p *Pool) fetchPage(ctx context.Context, release int, typ string, page int, since time.Time) ([]bodhiUpdate, error) {
+	q := updatesQuery(release, typ, since)
+	q.Set("rows_per_page", strconv.Itoa(jsonRows))
+	q.Set("page", strconv.Itoa(page))
+	updates, err := p.getUpdates(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("page %d of Fedora %d: %w", page, release, err)
+	}
+	return updates, nil
+}
+
+// fetchAliases returns the updates with the given aliases, at most jsonRows.
+func (p *Pool) fetchAliases(ctx context.Context, aliases []string) ([]bodhiUpdate, error) {
+	q := url.Values{"alias": aliases, "rows_per_page": {strconv.Itoa(jsonRows)}}
+	updates, err := p.getUpdates(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("%d updates by alias: %w", len(aliases), err)
+	}
+	return updates, nil
+}
+
+func (p *Pool) getUpdates(ctx context.Context, q url.Values) ([]bodhiUpdate, error) {
+	var resp updatesPage
+	if err := p.getJSON(ctx, "/updates/", q, &resp); err != nil {
+		return nil, err
 	}
 	updates := make([]bodhiUpdate, 0, len(resp.Updates))
 	for _, raw := range resp.Updates {
 		var u bodhiUpdate
 		if err := json.Unmarshal(raw, &u); err != nil {
-			return nil, 0, fmt.Errorf("page %d of Fedora %d: decode update: %w", page, release, err)
+			return nil, fmt.Errorf("decode update: %w", err)
 		}
 		u.Raw = raw
 		updates = append(updates, u)
 	}
-	return updates, resp.Pages, nil
+	return updates, nil
+}
+
+// rssFeed is the part of Bodhi's RSS feed secscan reads: the update's link, which
+// ends in its alias, its title, and its notes rendered as HTML. The feed has no
+// type, builds with epochs or bugs.
+type rssFeed struct {
+	Items []struct {
+		Title       string `xml:"title"`
+		Link        string `xml:"link"`
+		Description string `xml:"description"`
+	} `xml:"channel>item"`
+}
+
+// fetchFeedPage reads one page of feedRows stable updates of release from Bodhi's
+// RSS feed and returns the aliases of those whose title or notes name a CVE.
+func (p *Pool) fetchFeedPage(ctx context.Context, release, page int) ([]string, error) {
+	q := updatesQuery(release, "", time.Time{})
+	q.Set("rows_per_page", strconv.Itoa(feedRows))
+	q.Set("page", strconv.Itoa(page))
+	var feed rssFeed
+	err := p.get(ctx, "/rss/updates/", q, "application/rss+xml", func(r io.Reader) error {
+		return xml.NewDecoder(r).Decode(&feed)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("feed page %d of Fedora %d: %w", page, release, err)
+	}
+	var aliases []string
+	for _, it := range feed.Items {
+		alias := path.Base(strings.TrimRight(strings.TrimSpace(it.Link), "/"))
+		if !strings.HasPrefix(alias, "FEDORA-") {
+			return nil, fmt.Errorf("feed page %d of Fedora %d: no update alias in link %q", page, release, it.Link)
+		}
+		if cveRE.MatchString(it.Title) || cveRE.MatchString(it.Description) {
+			aliases = append(aliases, alias)
+		}
+	}
+	return aliases, nil
 }
 
 // parseBodhiTime reads Bodhi's "2026-12-08 01:30:50", which is UTC.

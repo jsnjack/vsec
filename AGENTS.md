@@ -178,9 +178,12 @@ secscan reads the logins `podman login` and `docker login` already saved.
 
 ## Gotchas
 
-- Bodhi takes 15–25 seconds for a page of 100 updates and sometimes drops the
-  connection, but parallel requests scale: 8 pages took 19.9 seconds together.
-  Keep the number of parallel requests bounded and back off on 429 and 5xx.
+- Bodhi's JSON API spends about 0.12 s on each update it returns (a page of
+  100 takes 12–25 s) and sometimes drops the connection, but parallel requests
+  scale: 8 pages took 19.9 seconds together. Keep the number of parallel
+  requests bounded and back off on 429 and 5xx. Its RSS feed
+  (`/rss/updates/`, same filters, up to 1,000 a page in 5 s) is 20 times faster
+  but has no type, epochs or bugs: use it only to find updates by their text.
 - ELN images claim Fedora 42 in `/etc/os-release` but ship `.eln` builds.
   Decide the Fedora release from os-release and the RPM release tags together
   (`scan.fedoraRelease`), never from os-release alone.
@@ -217,8 +220,11 @@ secscan reads the logins `podman login` and `docker login` already saved.
 - Grype's `curator.Status()` hashes the whole 3.6 GB database on every call.
   Scans open it with `v6.NewReader` and `v6.ReadDescription` instead; only
   `update` runs the installer, which verifies the checksum once.
-- The first Fedora sync fetches every Bodhi page: about 30 to 40 minutes for
-  the four default releases. Keep the store on a persistent disk in CI.
+- The first Fedora sync reads a release's whole history: about 10 minutes for
+  the four default releases ([docs/update.md](docs/update.md#the-first-fedora-sync)).
+  Keep the store on a persistent disk in CI.
+- Bodhi's `pushed_before` drops updates without `date_pushed` (11 of 36,509 in
+  Fedora 43); do not use it to freeze a query.
 - Test requirements files often repeat every runtime pin; deduplicate.
 - Findings from NVD data (`nvd:language:*`) are less precise than advisory
   data; label them.

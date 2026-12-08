@@ -3,11 +3,14 @@ package fedora
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,24 +18,30 @@ import (
 	"github.com/jsnjack/secscan/internal/store"
 )
 
-// fakeBodhi serves /updates/ and /releases/ like Bodhi: stable updates newest
-// first, filtered by pushed_since, 100 per page.
+// fakeBodhi serves /updates/, /rss/updates/ and /releases/ like Bodhi: stable
+// updates newest first, filtered by release, type, pushed_since and alias.
 type fakeBodhi struct {
 	mu       sync.Mutex
 	updates  []map[string]any
 	releases []map[string]any
-	requests []url.Values
+	requests []fakeRequest
 	// fail returns a status to answer instead of the page, or 0.
-	fail func(q url.Values) (int, string)
+	fail func(r fakeRequest) (int, string)
+}
+
+type fakeRequest struct {
+	path string
+	q    url.Values
 }
 
 func (f *fakeBodhi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	q := r.URL.Query()
-	f.requests = append(f.requests, q)
+	req := fakeRequest{path: r.URL.Path, q: r.URL.Query()}
+	q := req.q
+	f.requests = append(f.requests, req)
 	if f.fail != nil {
-		if status, retryAfter := f.fail(q); status != 0 {
+		if status, retryAfter := f.fail(req); status != 0 {
 			if retryAfter != "" {
 				w.Header().Set("Retry-After", retryAfter)
 			}
@@ -40,30 +49,81 @@ func (f *fakeBodhi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	switch r.URL.Path {
-	case "/releases/":
+	switch {
+	case r.URL.Path == "/releases/":
 		writeJSON(w, map[string]any{"releases": f.releases})
-	case "/updates/":
-		var since time.Time
-		if s := q.Get("pushed_since"); s != "" {
-			since, _ = time.Parse(pushedLayout, s)
-		}
-		var matching []map[string]any
-		for _, u := range f.updates {
-			pushed, _ := time.ParseInLocation(bodhiLayout, u["date_pushed"].(string), time.UTC)
-			if u["release"].(map[string]any)["name"] == q.Get("releases") && !pushed.Before(since) {
-				matching = append(matching, u)
+	case strings.HasPrefix(r.URL.Path, "/releases/"):
+		for _, rel := range f.releases {
+			if rel["name"] == strings.TrimPrefix(r.URL.Path, "/releases/") {
+				writeJSON(w, rel)
+				return
 			}
 		}
+		w.WriteHeader(http.StatusNotFound)
+	case r.URL.Path == "/updates/" || r.URL.Path == "/rss/updates/":
+		matching := f.match(q)
 		rpp, _ := strconv.Atoi(q.Get("rows_per_page"))
-		page, _ := strconv.Atoi(q.Get("page"))
+		page := max(1, atoi(q.Get("page")))
 		pages := max(1, (len(matching)+rpp-1)/rpp)
 		start := min((page-1)*rpp, len(matching))
 		end := min(start+rpp, len(matching))
-		writeJSON(w, map[string]any{"updates": matching[start:end], "page": page, "pages": pages, "rows_per_page": rpp, "total": len(matching)})
+		if r.URL.Path == "/updates/" {
+			writeJSON(w, map[string]any{"updates": matching[start:end], "page": page, "pages": pages, "rows_per_page": rpp, "total": len(matching)})
+			return
+		}
+		writeRSS(w, matching[start:end])
 	default:
 		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func atoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
+}
+
+func (f *fakeBodhi) match(q url.Values) []map[string]any {
+	var since time.Time
+	if s := q.Get("pushed_since"); s != "" {
+		since, _ = time.Parse(pushedLayout, s)
+	}
+	var out []map[string]any
+	for _, u := range f.updates {
+		pushed, _ := time.ParseInLocation(bodhiLayout, u["date_pushed"].(string), time.UTC)
+		switch {
+		case q.Has("alias") && !slices.Contains(q["alias"], u["alias"].(string)):
+		case q.Has("releases") && u["release"].(map[string]any)["name"] != q.Get("releases"):
+		case q.Has("type") && u["type"] != q.Get("type"):
+		case pushed.Before(since):
+		default:
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// writeRSS renders updates as Bodhi's feed does: the title, a link ending in the
+// alias, and the notes as HTML.
+func writeRSS(w http.ResponseWriter, updates []map[string]any) {
+	type item struct {
+		Title       string `xml:"title"`
+		Link        string `xml:"link"`
+		Description string `xml:"description"`
+	}
+	var feed struct {
+		XMLName xml.Name `xml:"rss"`
+		Items   []item   `xml:"channel>item"`
+	}
+	for _, u := range updates {
+		feed.Items = append(feed.Items, item{
+			Title:       u["title"].(string),
+			Link:        u["url"].(string),
+			Description: "<h1>" + u["alias"].(string) + "</h1><p>" + u["notes"].(string) + "</p>",
+		})
+	}
+	w.Header().Set("Content-Type", "application/rss+xml")
+	if err := xml.NewEncoder(w).Encode(feed); err != nil {
+		panic(err)
 	}
 }
 
@@ -73,15 +133,28 @@ func writeJSON(w http.ResponseWriter, v any) {
 	}
 }
 
-// pagesRequested lists the page numbers requested with the given pushed_since.
-func (f *fakeBodhi) pagesRequested(since string) []int {
+// pagesRequested lists the pages requested of path with the given type and
+// pushed_since, in the order they were requested.
+func (f *fakeBodhi) pagesRequested(path, typ, since string) []int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []int
-	for _, q := range f.requests {
-		if q.Get("page") != "" && q.Get("pushed_since") == since {
-			n, _ := strconv.Atoi(q.Get("page"))
-			out = append(out, n)
+	for _, r := range f.requests {
+		if r.path == path && r.q.Get("rows_per_page") != "1" && r.q.Get("page") != "" && r.q.Get("type") == typ && r.q.Get("pushed_since") == since {
+			out = append(out, atoi(r.q.Get("page")))
+		}
+	}
+	return out
+}
+
+// aliasRequests lists the alias lists requested.
+func (f *fakeBodhi) aliasRequests() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out [][]string
+	for _, r := range f.requests {
+		if r.q.Has("alias") {
+			out = append(out, r.q["alias"])
 		}
 	}
 	return out

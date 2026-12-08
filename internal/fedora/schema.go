@@ -50,14 +50,20 @@ CREATE TABLE IF NOT EXISTS fedora_sync (
 	release        INTEGER PRIMARY KEY,
 	synced_through TEXT NOT NULL,
 	run_started    TEXT NOT NULL,
-	run_since      TEXT NOT NULL,
-	run_pages      INTEGER NOT NULL
+	run_since      TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS fedora_sync_pages (
+CREATE TABLE IF NOT EXISTS fedora_sync_done (
 	release INTEGER NOT NULL,
+	part    TEXT NOT NULL,
 	page    INTEGER NOT NULL,
-	PRIMARY KEY (release, page)
+	PRIMARY KEY (release, part, page)
 );
+CREATE TABLE IF NOT EXISTS fedora_sync_candidates (
+	release INTEGER NOT NULL,
+	alias   TEXT NOT NULL,
+	PRIMARY KEY (release, alias)
+);
+DROP TABLE IF EXISTS fedora_sync_pages;
 `
 
 // Migrate creates the Fedora advisory store's tables in the shared database:
@@ -66,11 +72,24 @@ CREATE TABLE IF NOT EXISTS fedora_sync_pages (
 //   - fedora_builds: the builds of each update;
 //   - fedora_cves: the vulnerability ids attributed to each build, or to the whole
 //     update when build is empty;
-//   - fedora_sync and fedora_sync_pages: per release, the time the store is complete
-//     through and the pages of the run in progress, so a cancelled sync resumes.
+//   - fedora_sync, fedora_sync_done and fedora_sync_candidates: per release, the
+//     time the store is complete through, the pages the run in progress has read
+//     and the updates it still has to fetch, so a cancelled sync resumes.
+//
+// Version 0.3 kept the pages of a run in fedora_sync_pages and their count in
+// fedora_sync.run_pages; a run it left is resumed from its start.
 func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("create Fedora tables: %w", err)
+	}
+	var old int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('fedora_sync') WHERE name = 'run_pages'`).Scan(&old); err != nil {
+		return fmt.Errorf("read Fedora sync columns: %w", err)
+	}
+	if old > 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE fedora_sync DROP COLUMN run_pages`); err != nil {
+			return fmt.Errorf("drop fedora_sync.run_pages: %w", err)
+		}
 	}
 	return nil
 }
@@ -79,31 +98,37 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 type syncState struct {
 	SyncedThrough time.Time // zero until the first sync completed
 	RunStarted    time.Time // zero when no run is in progress
-	RunSince      time.Time // pushed_since of the run in progress; zero for a full sync
-	RunPages      int       // page count of the run in progress, 0 before page 1
+	RunSince      time.Time // pushed_since of the run in progress; zero for a first sync
 }
 
-func loadState(ctx context.Context, db *sql.DB, release int) (syncState, map[int]bool, error) {
+// fetchedPages holds the pages the run in progress has read, by part name.
+type fetchedPages map[string]map[int]bool
+
+func loadState(ctx context.Context, db *sql.DB, release int) (syncState, fetchedPages, error) {
 	var st syncState
 	var through, started, since string
-	err := db.QueryRowContext(ctx, `SELECT synced_through, run_started, run_since, run_pages FROM fedora_sync WHERE release = ?`, release).
-		Scan(&through, &started, &since, &st.RunPages)
+	err := db.QueryRowContext(ctx, `SELECT synced_through, run_started, run_since FROM fedora_sync WHERE release = ?`, release).
+		Scan(&through, &started, &since)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return st, nil, fmt.Errorf("read Fedora %d sync state: %w", release, err)
 	}
 	st.SyncedThrough, st.RunStarted, st.RunSince = parseStored(through), parseStored(started), parseStored(since)
-	done := map[int]bool{}
-	rows, err := db.QueryContext(ctx, `SELECT page FROM fedora_sync_pages WHERE release = ?`, release)
+	done := fetchedPages{}
+	rows, err := db.QueryContext(ctx, `SELECT part, page FROM fedora_sync_done WHERE release = ?`, release)
 	if err != nil {
 		return st, nil, fmt.Errorf("read Fedora %d fetched pages: %w", release, err)
 	}
 	defer closeRows(ctx, rows)
 	for rows.Next() {
+		var part string
 		var page int
-		if err := rows.Scan(&page); err != nil {
+		if err := rows.Scan(&part, &page); err != nil {
 			return st, nil, fmt.Errorf("scan Fedora %d page: %w", release, err)
 		}
-		done[page] = true
+		if done[part] == nil {
+			done[part] = map[int]bool{}
+		}
+		done[part][page] = true
 	}
 	if err := rows.Err(); err != nil {
 		return st, nil, fmt.Errorf("read Fedora %d fetched pages: %w", release, err)
@@ -112,14 +137,47 @@ func loadState(ctx context.Context, db *sql.DB, release int) (syncState, map[int
 }
 
 func saveState(ctx context.Context, tx *sql.Tx, release int, st syncState) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO fedora_sync(release, synced_through, run_started, run_since, run_pages) VALUES (?, ?, ?, ?, ?)
+	_, err := tx.ExecContext(ctx, `INSERT INTO fedora_sync(release, synced_through, run_started, run_since) VALUES (?, ?, ?, ?)
 		ON CONFLICT(release) DO UPDATE SET synced_through = excluded.synced_through, run_started = excluded.run_started,
-		run_since = excluded.run_since, run_pages = excluded.run_pages`,
-		release, formatStored(st.SyncedThrough), formatStored(st.RunStarted), formatStored(st.RunSince), st.RunPages)
+		run_since = excluded.run_since`,
+		release, formatStored(st.SyncedThrough), formatStored(st.RunStarted), formatStored(st.RunSince))
 	if err != nil {
 		return fmt.Errorf("save Fedora %d sync state: %w", release, err)
 	}
 	return nil
+}
+
+// clearRun removes what a run in progress has recorded: the pages it read and the
+// updates it still had to fetch.
+func clearRun(ctx context.Context, tx *sql.Tx, release int) error {
+	for _, table := range []string{"fedora_sync_done", "fedora_sync_candidates"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE release = ?`, release); err != nil {
+			return fmt.Errorf("clear %s of Fedora %d: %w", table, release, err)
+		}
+	}
+	return nil
+}
+
+// candidates returns the updates the feed found that are not stored yet.
+func candidates(ctx context.Context, db *sql.DB, release int) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT alias FROM fedora_sync_candidates c WHERE release = ?
+		AND NOT EXISTS (SELECT 1 FROM fedora_updates u WHERE u.alias = c.alias) ORDER BY alias`, release)
+	if err != nil {
+		return nil, fmt.Errorf("read Fedora %d updates to fetch: %w", release, err)
+	}
+	defer closeRows(ctx, rows)
+	var out []string
+	for rows.Next() {
+		var alias string
+		if err := rows.Scan(&alias); err != nil {
+			return nil, fmt.Errorf("scan Fedora %d update to fetch: %w", release, err)
+		}
+		out = append(out, alias)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read Fedora %d updates to fetch: %w", release, err)
+	}
+	return out, nil
 }
 
 // pageStats counts what one page changed in the store.

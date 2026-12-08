@@ -65,9 +65,14 @@ name a CVE.
 
 - Releases synced: the current Fedora releases, plus older releases that a
   saved inventory or a scan needs ([update.md](update.md#sources)).
-- First sync of a release: every stable update, pages fetched in parallel and
-  resumable. Fedora 44 has 31,763 stable updates (318 pages), about 33 minutes
-  with 4 workers. Releases past end of life never change after that.
+- First sync of a release: its whole history, pages fetched in parallel and
+  resumable. Security updates and every update pushed from 60 days before the
+  GA are read as JSON; the older updates are read from Bodhi's RSS feed, and
+  those whose notes name a CVE are fetched as JSON
+  ([update.md](update.md#the-first-fedora-sync)). An older non-security update
+  that names its CVEs only in a bug title is missed (1 of 1,098 kept Fedora 45
+  updates); it cannot match an image of the release, whose GA compose has newer
+  builds. Releases past end of life never change after that.
 - Daily sync: updates pushed since the previous sync, one request per release
   (12–13 s measured), with `pushed_since`
   set one day earlier to cover late writes. vunnel's audit of 22,077 updates

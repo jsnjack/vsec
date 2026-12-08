@@ -11,7 +11,7 @@ inventories ([scan.md](scan.md#rescan)).
 | Source | Work | First run | Daily run (measured 2026-12-08) |
 |---|---|---|---|
 | Grype database | Check Anchore's listing; download, verify and install when a newer build exists | 35 s download, 3.6 GB on disk | Under 1 s when unchanged; 35 s when Anchore published a new build (daily) |
-| Fedora, one per release | Bodhi updates pushed since the last sync | Every stable update: 318 pages of 100 for Fedora 44 | One request per release: 12–13 s for a day of updates (58 for F44, 62 for F45) |
+| Fedora, one per release | Bodhi updates pushed since the last sync | The release's whole history ([first sync](#the-first-fedora-sync)): 2 min 42 s for Fedora 45 | One request per release: 12–13 s for a day of updates (58 for F44, 62 for F45) |
 | Go vulnerability database | Index, then only entries modified since the last sync | Not measured yet | Not measured yet |
 
 Fedora releases synced, so that any Fedora image is matched on Bodhi data:
@@ -23,16 +23,43 @@ Fedora releases synced, so that any Fedora image is matched on Bodhi data:
   after its end of life (F43, end of life 2026-12-02);
 - every other release found in a saved inventory or met by a scan.
 
-Flatpak, container, EPEL and ELN releases are left out. First syncs measured
-on 2026-12-08: F44 318 pages, F43 366, F45 193, F46 Rawhide 101. The Fedora
-data itself is described in [data.md](data.md#fedora-advisory-store).
+Flatpak, container, EPEL and ELN releases are left out. The Fedora data itself
+is described in [data.md](data.md#fedora-advisory-store).
+
+### The first Fedora sync
+
+A release's whole history is large: on 2026-12-08 Fedora 43 had 36,509 stable
+updates, Fedora 44 31,763, Fedora 45 19,289 and Fedora 46 Rawhide 10,080. Bodhi's
+JSON API spends about 0.12 s on each update it returns (a page of 100 takes
+12 s, a page of 5 takes 1.5 s), so reading them all took 30 to 40 minutes. Most
+of them cannot matter: only 5% are security updates, and about three quarters
+are automatic Rawhide updates from before the release's GA, whose builds the GA
+compose replaced. A first sync therefore reads, in parallel through the shared
+pool:
+
+| Part | Query | Fedora 45 |
+|---|---|---|
+| Security updates | JSON, `type=security`, the whole history | 825 updates, 9 pages |
+| Every other update since the release could matter | JSON, one query per other type, `pushed_since` 60 days before the GA | 3,305 updates, 34 pages |
+| The older history | Bodhi's RSS feed, 1,000 updates a page in 5 s; only the updates whose title or notes name a CVE are then fetched as JSON by alias | 19,289 updates, 20 pages |
+
+Bodhi gives the GA date (`released_on`) only from Fedora 44 on; for an older
+release secscan takes 15 months before its end of life, 1.5 to 2.5 months before
+the GA for Fedora 40 to 43. A release before its GA, such as Rawhide, is read
+whole as JSON.
+
+Measured on 2026-12-08: Fedora 45 in 2 min 42 s with 85 requests, against about
+20 minutes for every page as JSON. The result differed from the full read in one
+update: a Rawhide-era update from June that names its CVEs only in a bug title,
+which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
 
 ## Parallelism
 
 - Every source runs in its own goroutine from the start. One slow or failing
   source does not delay or stop the others.
-- Bodhi pages are fetched by a shared pool of workers, 8 by default. The first
-  page gives the page count; the remaining pages are queued at once. Measured:
+- Bodhi pages are fetched by a shared pool of workers, 8 by default. A request
+  for one row gives each query's page count; then every page is queued at once,
+  in order. Measured:
   4 pages in parallel took 24.5 s and 8 pages 19.9 s, the same as one page
   alone, without errors. Raise the default only after measuring how Bodhi
   reacts.
@@ -46,8 +73,11 @@ data itself is described in [data.md](data.md#fedora-advisory-store).
 ## Writes
 
 - Each Fedora page is written in its own transaction as soon as it arrives, so
-  a cancelled first sync resumes from the missing pages. The sync date moves
-  forward only when every page of the run is in.
+  a cancelled first sync resumes from the missing pages. Bodhi lists the newest
+  submissions first, so updates pushed in between shift older ones to later
+  pages: a resumed run keeps only the pages read without a gap, and every run
+  counts the pages again at its end and reads the ones added. The sync date
+  moves forward only when every page of the run is in.
 - The Grype database is installed into a new directory and switched in only
   after its checksum, schema version, providers (fedora, github, govulndb, nvd)
   and probe lookups pass. The previous database is kept until the next
@@ -115,11 +145,10 @@ ok task=fedora-44 updates=58 security=9 cves=21 changed=true duration=12s
 result=ok sources=4 changed=3 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
 ```
 
-The first sync of a Fedora release fetches its whole Bodhi history. With 4
-workers, Fedora 44 and 45 took 29 minutes (measured 2026-12-08: 511 pages;
-1,775 updates for Fedora 44, 1,098 for Fedora 45). With 8 workers and Fedora
-43 and 46 added, expect about 30 to 40 minutes. Run it once on the machine or CI workspace
-that keeps the store; later runs fetch one page per release.
+The first sync of a Fedora release reads its whole Bodhi history
+([above](#the-first-fedora-sync)): about 10 minutes for Fedora 43 to 46. Run it
+once on the machine or CI workspace that keeps the store; later runs fetch one
+page per release.
 
 ## Code
 

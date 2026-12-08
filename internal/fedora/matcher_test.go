@@ -198,7 +198,7 @@ func TestHasData(t *testing.T) {
 				if through == "-" {
 					through = ""
 				}
-				if _, err := st.DB().Exec(`INSERT OR REPLACE INTO fedora_sync(release, synced_through, run_started, run_since, run_pages) VALUES (44, ?, '2026-12-08T11:00:00Z', '', 3)`, through); err != nil {
+				if _, err := st.DB().Exec(`INSERT OR REPLACE INTO fedora_sync(release, synced_through, run_started, run_since) VALUES (44, ?, '2026-12-08T11:00:00Z', '')`, through); err != nil {
 					t.Fatalf("seed sync state: %v", err)
 				}
 			}
