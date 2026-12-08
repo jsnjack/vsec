@@ -71,7 +71,7 @@ secscan update && secscan rescan.`,
 			}
 			if len(res.Added) > 0 && display.Interactive(stdout) {
 				closeDisplay(d)
-				if err := report.Terminal(stdout, display.ColorFor(stdout), header, res.Added); err != nil {
+				if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), header, res.Added); err != nil {
 					return err
 				}
 				writeStderr(mark, text)

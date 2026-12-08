@@ -110,6 +110,10 @@ func (d *Display) Color() bool { return d.color }
 // CI. Commands print tables to it, and TSV otherwise.
 func Interactive(w io.Writer) bool { return isTerminal(w) && !inCI() }
 
+// Width returns the column count of the terminal w writes to, or 100 when it
+// cannot tell.
+func Width(w io.Writer) int { return terminalWidth(w) }
+
 // ColorFor reports whether output to w may use colours.
 func ColorFor(w io.Writer) bool { return Interactive(w) && os.Getenv("NO_COLOR") == "" }
 

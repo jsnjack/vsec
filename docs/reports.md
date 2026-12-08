@@ -51,6 +51,8 @@ result line.
   for findings from NVD data, and the images or files: two by name, or the
   first and how many more. When every finding has the same one, as in a scan
   of one image, it is left out, because the header names it.
+- On a terminal, rows longer than its width are cut with `…` instead of
+  wrapping.
 - Fix first lists the 10 upgrades that fix the most severe findings: for each
   package version and location, the lowest version that fixes all its findings.
 - Without a terminal or in CI: one TSV row per finding with a header row on

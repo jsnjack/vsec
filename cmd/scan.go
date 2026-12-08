@@ -93,7 +93,7 @@ func runScan(ctx context.Context, input string) error {
 func printFindings(d *display.Display, h report.Header, list []findings.Finding, c report.Counts, fields []any, failed bool) error {
 	if display.Interactive(stdout) {
 		closeDisplay(d)
-		if err := report.Terminal(stdout, display.ColorFor(stdout), h, list); err != nil {
+		if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, list); err != nil {
 			return err
 		}
 		if failed {

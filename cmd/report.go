@@ -75,7 +75,7 @@ with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.`,
 			}
 			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations"}
 			if display.Interactive(stdout) {
-				if err := report.Terminal(stdout, display.ColorFor(stdout), h, list); err != nil {
+				if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, list); err != nil {
 					return err
 				}
 			} else {

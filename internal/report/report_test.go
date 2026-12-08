@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/jsnjack/secscan/internal/findings"
 )
@@ -60,7 +61,7 @@ func TestTerminal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var b bytes.Buffer
-			if err := Terminal(&b, false, tt.header, tt.list); err != nil {
+			if err := Terminal(&b, false, 0, tt.header, tt.list); err != nil {
 				t.Fatal(err)
 			}
 			out := b.String()
@@ -198,7 +199,7 @@ func TestTerminalSourceScan(t *testing.T) {
 		{Path: "ci/requirements.txt", Ecosystem: "python", Packages: 0, Note: "1 package not pinned: requests", Warn: true},
 	}}
 	var b bytes.Buffer
-	if err := Terminal(&b, false, h, list); err != nil {
+	if err := Terminal(&b, false, 0, h, list); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -227,7 +228,7 @@ func TestTerminalSourceScan(t *testing.T) {
 		last = i
 	}
 	var colored bytes.Buffer
-	if err := Terminal(&colored, true, h, list); err != nil {
+	if err := Terminal(&colored, true, 0, h, list); err != nil {
 		t.Fatal(err)
 	}
 	if link := "\x1b]8;;https://nvd.nist.gov/vuln/detail/CVE-2026-137199\x1b\\CVE-2026-137199\x1b]8;;\x1b\\"; !strings.Contains(colored.String(), link) {
@@ -242,7 +243,7 @@ func TestTerminalOneImage(t *testing.T) {
 		{Location: img, Ecosystem: "rpm", Package: "sed", Version: "4.9-5.el10", ID: "CVE-2026-5958", Severity: findings.Medium, Shipped: true, FixState: findings.FixNone},
 	}
 	var b bytes.Buffer
-	if err := Terminal(&b, false, Header{Title: "quay.io/almalinuxorg/almalinux:10", Unit: "images"}, list); err != nil {
+	if err := Terminal(&b, false, 0, Header{Title: "quay.io/almalinuxorg/almalinux:10", Unit: "images"}, list); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -255,6 +256,56 @@ func TestTerminalOneImage(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
+}
+
+func TestClip(t *testing.T) {
+	const link = "\x1b]8;;https://nvd.nist.gov/vuln/detail/CVE-1\x1b\\"
+	cases := []struct {
+		name, in, want string
+		width          int
+	}{
+		{"fits", "abc", "abc", 3},
+		{"cut", "abcdef", "ab…", 3},
+		{"escapes do not count", "\x1b[2mabc\x1b[0m", "\x1b[2mabc\x1b[0m", 3},
+		{"colour closed after the cut", "\x1b[2mabcdef\x1b[0m", "\x1b[2mab…\x1b[0m", 3},
+		{"link closed after the cut", "x " + link + "CVE-1" + linkEnd + " npm", "x " + link + "CV…" + linkEnd, 5},
+		{"multi-byte runes", "a → b · c", "a → b…", 6},
+	}
+	for _, c := range cases {
+		if got := clip(c.in, c.width); got != c.want {
+			t.Errorf("%s: clip(%q, %d) = %q, want %q", c.name, c.in, c.width, got, c.want)
+		}
+	}
+}
+
+func TestTerminalWidth(t *testing.T) {
+	list := []findings.Finding{
+		{Location: "source", Ecosystem: "npm", Package: "cross-spawn", Version: "7.0.6", ID: "CVE-2026-137199", Severity: findings.Critical, Shipped: true, FixedIn: "7.1.0", FixState: findings.FixAvailable,
+			Paths: []string{"/src/frontend/a-rather-long-directory-name/package-lock.json", "/x/package-lock.json"}},
+	}
+	var b bytes.Buffer
+	if err := Terminal(&b, true, 60, Header{Title: "~/src/app"}, list); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(b.String(), "\n") {
+		if n := utf8.RuneCountInString(visible(line)); n > 60 {
+			t.Errorf("line is %d columns wide, over 60: %q", n, visible(line))
+		}
+	}
+}
+
+// visible drops the escapes from s.
+func visible(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '\x1b' {
+			i = escapeEnd(s, i)
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
 }
 
 func TestURL(t *testing.T) {

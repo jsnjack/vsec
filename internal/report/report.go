@@ -313,7 +313,7 @@ func (p painter) link(url, text string) string {
 	if !p || url == "" {
 		return text
 	}
-	return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\"
+	return "\x1b]8;;" + url + "\x1b\\" + text + linkEnd
 }
 
 func severityColor(s findings.Severity) string {
@@ -331,8 +331,8 @@ func severityColor(s findings.Severity) string {
 
 // Terminal prints, in grm's style: the header, what a source scan read, the
 // findings grouped by severity, the upgrades that fix the most, and the result
-// line last.
-func Terminal(w io.Writer, color bool, h Header, list []findings.Finding) error {
+// line last. Lines longer than width columns are cut; 0 cuts none.
+func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Finding) error {
 	p := painter(color)
 	var b strings.Builder
 	b.WriteString("\n  " + p.paint(ansiBold, h.Title))
@@ -371,10 +371,99 @@ func Terminal(w io.Writer, color bool, h Header, list []findings.Finding) error 
 	}
 	writeFixFirst(&b, p, list)
 	b.WriteString("\n" + resultLine(p, h, Count(list)) + "\n")
-	if _, err := io.WriteString(w, b.String()); err != nil {
+	out := b.String()
+	if width > 0 {
+		lines := strings.Split(out, "\n")
+		for i, l := range lines {
+			lines[i] = clip(l, width)
+		}
+		out = strings.Join(lines, "\n")
+	}
+	if _, err := io.WriteString(w, out); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
 	return nil
+}
+
+// clip cuts a line to width visible columns, ending it with "…", and keeps its
+// colour and link escapes whole: a row longer than the terminal would wrap
+// onto the next line.
+func clip(s string, width int) string {
+	if utf8.RuneCountInString(s) <= width {
+		return s // no wider than width even with its escapes
+	}
+	var b strings.Builder
+	n := 0
+	inLink, inColor := false, false
+	for i := 0; i < len(s); {
+		if s[i] == '\x1b' {
+			j := escapeEnd(s, i)
+			seq := s[i:j]
+			switch {
+			case strings.HasPrefix(seq, "\x1b]8;;"):
+				inLink = seq != linkEnd
+			case seq == ansiReset:
+				inColor = false
+			case strings.HasPrefix(seq, "\x1b["):
+				inColor = true
+			}
+			b.WriteString(seq)
+			i = j
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		n++
+		if n == width && i+size < len(s) && visibleAfter(s[i+size:]) {
+			b.WriteString("…")
+			break
+		}
+		b.WriteRune(r)
+		i += size
+	}
+	if inLink {
+		b.WriteString(linkEnd)
+	}
+	if inColor {
+		b.WriteString(ansiReset)
+	}
+	return b.String()
+}
+
+// linkEnd closes an OSC 8 hyperlink.
+const linkEnd = "\x1b]8;;\x1b\\"
+
+// escapeEnd returns the index after the escape sequence that starts at s[i]: a
+// CSI sequence such as a colour, or an OSC sequence such as a link.
+func escapeEnd(s string, i int) int {
+	if i+1 >= len(s) {
+		return len(s)
+	}
+	switch s[i+1] {
+	case '[':
+		for j := i + 2; j < len(s); j++ {
+			if s[j] >= 0x40 && s[j] <= 0x7e {
+				return j + 1
+			}
+		}
+	case ']':
+		if j := strings.Index(s[i:], "\x1b\\"); j >= 0 {
+			return i + j + 2
+		}
+	default:
+		return i + 2
+	}
+	return len(s)
+}
+
+// visibleAfter reports whether s holds any visible text besides escapes.
+func visibleAfter(s string) bool {
+	for i := 0; i < len(s); {
+		if s[i] != '\x1b' {
+			return true
+		}
+		i = escapeEnd(s, i)
+	}
+	return false
 }
 
 // ecosystemOrder lists the Scanned section's groups in order. Ecosystems it does
