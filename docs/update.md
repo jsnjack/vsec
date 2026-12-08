@@ -94,16 +94,24 @@ Rules shared with the other commands:
 
 ## Display without a terminal
 
-In CI and pipes there are no redraws and no colours. Each source prints one line
-when it finishes, then the result line:
+In CI and pipes, and whenever `CI`, `WAKE_BUILD_ID` or `GITHUB_ACTIONS` is
+set, there are no redraws and no colours. Each source prints one logfmt line
+when it finishes, a `progress` line every 30 seconds while it runs, and the
+command ends with a `result=` line ([ci.md](ci.md)):
 
 ```
-ok      Grype database       build 2026-12-08 06:21, unchanged (0.4s)
-ok      Fedora 45            +62 updates, 14 security, 37 CVEs (13s)
-ok      Go vulnerability db  +4 entries (2.1s)
-ok      Fedora 44            +58 updates, 9 security, 21 CVEs (12s)
-updated in 13s, snapshot 2026-12-08 12:40 UTC, 3 of 4 sources changed
+ok task=fedora-releases releases=45,44 duration=0.3s
+ok task=grype-db built=2026-12-08T06:21:00Z changed=false duration=0.4s
+progress task=fedora-44 done=12 total=318 unit=pages elapsed=30s
+ok task=govulndb entries=4890 changed=true duration=2.1s
+ok task=fedora-44 updates=58 security=9 cves=21 changed=true duration=12s
+result=ok sources=4 changed=3 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
 ```
+
+The first sync of a Fedora release fetches its whole Bodhi history: about 30
+minutes for Fedora 44 and 45 together with 4 workers (measured 2026-12-08: 511
+pages in 29 minutes; 1,775 updates for Fedora 44, 1,098 for Fedora 45). Run it once on the machine or CI workspace
+that keeps the store; later runs fetch one page per release.
 
 ## Code
 

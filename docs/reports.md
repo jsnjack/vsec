@@ -3,8 +3,10 @@
 ## secscan report
 
 `secscan report <product> <release>` prints the open findings of one saved
-release from the store. It reads nothing from the network and refuses stale
-data ([data.md](data.md#freshness)). `secscan scan` prints the same layout for
+release from the findings history in the store. It reads nothing from the
+network and needs no vulnerability data: it shows the findings as of the last
+scan or rescan, and the header says when that was (`matched 2026-12-08 12:40
+UTC`). Run `secscan update && secscan rescan` first for current findings. `secscan scan` prints the same layout for
 any target ([scan.md](scan.md)), with a header that names the target and
 whether it was saved.
 
@@ -32,8 +34,9 @@ section per severity with its count, then the result line.
   not-affected result, shown but not counted as open.
 - Where a finding comes from: ecosystem, the Fedora update id for RPMs, and the
   images or files it was found in.
-- Without a terminal: the same rows, tab-separated, no colours, so they can be
-  piped.
+- Without a terminal or in CI: one TSV row per finding with a header row on
+  stdout, a `result=` logfmt line on stderr, and a Markdown summary appended to
+  `$WAKE_SUMMARY` and `$GITHUB_STEP_SUMMARY` ([ci.md](ci.md)).
 
 Other formats (JSON, CSV, OpenVEX) and filters come later
 ([roadmap.md](roadmap.md)).

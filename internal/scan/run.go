@@ -1,0 +1,431 @@
+package scan
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/jsnjack/secscan/internal/config"
+	"github.com/jsnjack/secscan/internal/datasync"
+	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/secscan/internal/display"
+	"github.com/jsnjack/secscan/internal/engine"
+	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/secscan/internal/gitrepo"
+	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/secscan/internal/report"
+	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/secscan/internal/target"
+)
+
+// Outcome is the result of one scan.
+type Outcome struct {
+	Title       string
+	Details     []string
+	Unit        string // what locations are, for the result line; "" leaves it out
+	Findings    []findings.Finding
+	Cross       findings.CrossCheck
+	OwnedByRPM  int
+	Warnings    []string
+	Failures    []string // parts that could not be read; the command exits 1
+	Saved       bool
+	Changes     store.Change
+	Inventories int
+	mu          sync.Mutex
+}
+
+// Header returns the report header, with the snapshot the scan used.
+func (o *Outcome) Header(snap *store.Snapshot) report.Header {
+	details := append([]string{}, o.Details...)
+	if snap != nil {
+		details = append(details, "snapshot "+snap.Time.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	return report.Header{Title: o.Title, Details: details, Unit: o.Unit}
+}
+
+func (o *Outcome) add(m matched, ch store.Change) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.Findings = append(o.Findings, m.Result.Findings...)
+	o.Cross.Both += m.Result.CrossCheck.Both
+	o.Cross.GrypeOnly += m.Result.CrossCheck.GrypeOnly
+	o.Cross.FedoraOnly += m.Result.CrossCheck.FedoraOnly
+	o.OwnedByRPM += m.Result.OwnedByRPM
+	o.Warnings = append(o.Warnings, m.Warnings...)
+	o.Changes.New += ch.New
+	o.Changes.Gone += ch.Gone
+	o.Changes.Kept += ch.Kept
+	o.Inventories++
+}
+
+func (o *Outcome) warn(w ...string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.Warnings = append(o.Warnings, w...)
+}
+
+// Run scans one target.
+func Run(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, error) {
+	var out *Outcome
+	var err error
+	switch t.Kind {
+	case target.Directory:
+		out, err = scanDirectory(ctx, env, d, t.Input)
+	case target.Release:
+		out, err = scanRelease(ctx, env, d, t.Input)
+	case target.Image:
+		out, err = scanImage(ctx, env, d, t.Input)
+	case target.File:
+		out, err = scanInput(ctx, env, d, "file:"+t.Input, filepath.Base(t.Input))
+	case target.Local:
+		out, err = scanInput(ctx, env, d, t.Input, t.Input)
+	case target.SBOM:
+		out, err = scanSBOM(ctx, env, d, t.Input)
+	default:
+		return nil, fmt.Errorf("cannot scan a %s", t.Kind)
+	}
+	if err != nil {
+		return nil, err
+	}
+	report.Sort(out.Findings)
+	sort.Strings(out.Warnings)
+	out.Warnings = uniq(out.Warnings)
+	if env.Registry != nil {
+		if _, err := env.Registry.Cache().Prune(LayerCacheAge); err != nil {
+			out.warn("prune layer cache: " + err.Error())
+		}
+	}
+	return out, nil
+}
+
+// matchSaved matches saved inventories in parallel and records their history.
+func matchSaved(ctx context.Context, env *Env, d *Data, manifests []*inventory.Manifest, out *Outcome) error {
+	task := env.Display.Task("matching", "Matching")
+	task.Progress(0, len(manifests), "inventories")
+	err := parallel(ctx, len(manifests), func(i int) error {
+		m := manifests[i]
+		u, err := unitFromManifest(m)
+		if err != nil {
+			return err
+		}
+		res, err := d.match(ctx, u)
+		if err != nil {
+			return fmt.Errorf("match %s: %w", m.ID, err)
+		}
+		ch, err := env.Store.RecordFindings(ctx, m.ID, d.Snapshot, res.Result.Findings)
+		if err != nil {
+			return err
+		}
+		out.add(res, ch)
+		out.mu.Lock()
+		task.Progress(out.Inventories, len(manifests), "inventories")
+		out.mu.Unlock()
+		return nil
+	})
+	if err != nil {
+		task.Fail(err, fixOf(err))
+		return err
+	}
+	text, fields := matchText(out)
+	task.Done(text, fields...)
+	return nil
+}
+
+// matchUnsaved matches one inventory that is not saved.
+func matchUnsaved(ctx context.Context, env *Env, d *Data, u unit, out *Outcome) error {
+	task := env.Display.Task("matching", "Matching")
+	res, err := d.match(ctx, u)
+	if err != nil {
+		task.Fail(err, fixOf(err))
+		return err
+	}
+	out.add(res, store.Change{})
+	text, fields := matchText(out)
+	task.Done(text, fields...)
+	return nil
+}
+
+func matchText(out *Outcome) (string, []any) {
+	text := display.Plural(len(out.Findings), "findings")
+	fields := []any{"findings", len(out.Findings)}
+	if out.Saved {
+		text += fmt.Sprintf(" · %d new · %d gone", out.Changes.New, out.Changes.Gone)
+		fields = append(fields, "new", out.Changes.New, "gone", out.Changes.Gone)
+	}
+	if c := out.Cross; c.Both+c.GrypeOnly+c.FedoraOnly > 0 {
+		text += fmt.Sprintf(" · Fedora cross-check: %d agree, %d only Grype, %d only Fedora", c.Both, c.GrypeOnly, c.FedoraOnly)
+		fields = append(fields, "cross_both", c.Both, "cross_grype_only", c.GrypeOnly, "cross_fedora_only", c.FedoraOnly)
+	}
+	return text, fields
+}
+
+// parallel runs fn for 0..n-1 on Workers goroutines and returns the errors joined.
+func parallel(ctx context.Context, n int, fn func(int) error) error {
+	sem := make(chan struct{}, Workers)
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				errs[i] = ctx.Err()
+				return
+			}
+			defer func() { <-sem }()
+			errs[i] = fn(i)
+		}()
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// defaultExcludes are skipped in directories outside git.
+var defaultExcludes = []string{"**/.git", "**/node_modules", "**/.venv", "**/venv", "**/__pycache__", "**/.tox"}
+
+var globMeta = regexp.MustCompile(`[*?\[\]{}\\]`)
+
+// excludes returns Syft exclusions for dir: what git ignores inside a work tree,
+// unless git ignores dir itself, and fixed names elsewhere.
+func excludes(ctx context.Context, dir string) (top string, list []string, err error) {
+	top, err = gitrepo.Top(ctx, dir)
+	if errors.Is(err, gitrepo.ErrNotRepository) {
+		return "", defaultExcludes, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	if dir != top {
+		ignored, err := gitrepo.IsIgnored(ctx, dir)
+		if err != nil {
+			return "", nil, err
+		}
+		if ignored {
+			return "", defaultExcludes, nil
+		}
+	}
+	paths, err := gitrepo.Ignored(ctx, dir)
+	if err != nil {
+		return "", nil, err
+	}
+	list = []string{"./.git"}
+	for _, p := range paths {
+		list = append(list, "./"+globMeta.ReplaceAllString(strings.TrimSuffix(p, "/"), `\$0`))
+	}
+	return top, list, nil
+}
+
+// scanDirectory scans a directory. The top of a git work tree with nothing to
+// commit, of a known product, is saved as a commit's source inventory.
+func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome, error) {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	top, exclude, err := excludes(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	out := &Outcome{Title: tildePath(dir)}
+	product := config.Product{}
+	var commit string
+	if top != "" {
+		pf, err := readProductFile(filepath.Join(top, config.RepoFile))
+		if err != nil {
+			return nil, err
+		}
+		product = env.Config.Resolve(pf, gitrepo.Origin(ctx, top))
+		changes, err := gitrepo.Changes(ctx, top)
+		if err != nil {
+			return nil, err
+		}
+		if commit, err = gitrepo.Head(ctx, top); err != nil {
+			commit = ""
+		}
+		switch {
+		case commit == "":
+			out.Details = append(out.Details, "no commits · not saved")
+		case changes > 0:
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), display.Plural(changes, "changed files")+" · not saved")
+		case dir != top:
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "subdirectory · not saved")
+		case product.Name == "":
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "unknown product · not saved")
+			out.warn("no product settings for this repository: add .secscan.toml with product = \"<name>\" to save its scans")
+		default:
+			out.Saved = true
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "saved")
+		}
+	} else {
+		out.Details = append(out.Details, "not a git repository · not saved")
+	}
+	label := filepath.Base(dir)
+	task := env.Display.Task("source", label)
+	if out.Saved {
+		if m, err := env.Archive.Source(product.Name, commit); err != nil {
+			task.Fail(err, "")
+			return nil, err
+		} else if m != nil {
+			task.Done("already stored", "commit", commit, "stored", true)
+			return out, matchSaved(ctx, env, d, []*inventory.Manifest{m}, out)
+		}
+	}
+	src, err := takeSource(ctx, env, d, dir, exclude, product, task)
+	if err != nil {
+		task.Fail(err, fixOf(err))
+		return nil, err
+	}
+	text, fields := sourceText(src)
+	task.Done(text, fields...)
+	out.warn(src.warnings...)
+	if !out.Saved {
+		return out, matchUnsaved(ctx, env, d, src.unit, out)
+	}
+	m, err := saveSource(ctx, env, product, commit, src)
+	if err != nil {
+		return nil, err
+	}
+	return out, matchSaved(ctx, env, d, []*inventory.Manifest{m}, out)
+}
+
+func saveSource(ctx context.Context, env *Env, product config.Product, commit string, src *sourceInventory) (*inventory.Manifest, error) {
+	m, err := env.Archive.SaveSource(inventory.Manifest{
+		Product: product.Name, Commit: commit, Location: "source", Tools: toolVersions(env.Version),
+		NotShipped: product.NotShipped, Vendored: src.unit.Vendored,
+	}, src.files)
+	if err != nil {
+		return nil, err
+	}
+	if err := env.Store.SaveInventory(ctx, indexRow(m, env.Archive)); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func readProductFile(path string) (*config.ProductFile, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return config.ParseProductFile(data, path)
+}
+
+// scanInput scans a single file, a local image or an image archive. Nothing is
+// saved: it may never have been shipped.
+func scanInput(ctx context.Context, env *Env, d *Data, input, label string) (*Outcome, error) {
+	task := env.Display.Task("input", label)
+	binDir, err := os.MkdirTemp("", "secscan-bin-")
+	if err != nil {
+		return nil, fmt.Errorf("create binary directory: %w", err)
+	}
+	defer func() {
+		if err := os.RemoveAll(binDir); err != nil {
+			traceErr("remove Go binaries", err)
+		}
+	}()
+	if input, err = saveLocalImage(ctx, input, binDir, task); err != nil {
+		task.Fail(err, "")
+		return nil, err
+	}
+	s, bins, err := engine.CatalogInput(ctx, input, binDir, env.Version, task.Status)
+	if err != nil {
+		task.Fail(err, "")
+		return nil, err
+	}
+	u, err := unitFromSBOM(s, label)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bins {
+		u.GoFiles = append(u.GoFiles, goFile{File: b.File, Path: b.Path})
+	}
+	task.Done(display.Plural(len(u.Packages), "packages")+" · "+display.Plural(len(bins), "Go binaries"), "packages", len(u.Packages), "go_binaries", len(bins))
+	out := &Outcome{Title: label, Details: []string{"not saved"}}
+	return out, matchUnsaved(ctx, env, d, u, out)
+}
+
+// scanSBOM matches an existing SBOM.
+func scanSBOM(ctx context.Context, env *Env, d *Data, path string) (*Outcome, error) {
+	task := env.Display.Task("sbom", filepath.Base(path))
+	f, err := os.Open(path)
+	if err != nil {
+		task.Fail(err, "")
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	s, err := engine.ReadSBOM(f)
+	if cerr := f.Close(); cerr != nil {
+		traceErr("close SBOM", cerr)
+	}
+	if err != nil {
+		task.Fail(err, "")
+		return nil, err
+	}
+	u, err := unitFromSBOM(s, filepath.Base(path))
+	if err != nil {
+		return nil, err
+	}
+	task.Done(display.Plural(len(u.Packages), "packages"), "packages", len(u.Packages))
+	out := &Outcome{Title: tildePath(path), Details: []string{"not saved"}}
+	return out, matchUnsaved(ctx, env, d, u, out)
+}
+
+// saveLocalImage writes a podman: or docker: image to an archive in dir with
+// `podman image save` or `docker image save`, so reading it needs no daemon
+// socket, and returns the archive as a Syft input. Other inputs pass through.
+func saveLocalImage(ctx context.Context, input, dir string, task *display.Task) (string, error) {
+	tool, ref, ok := strings.Cut(input, ":")
+	if !ok || (tool != "podman" && tool != "docker") {
+		return input, nil
+	}
+	archive := filepath.Join(dir, "image.tar")
+	args := []string{"image", "save", "-o", archive, ref}
+	scheme := "docker-archive:"
+	if tool == "podman" {
+		args = []string{"image", "save", "--format", "oci-archive", "-o", archive, ref}
+		scheme = "oci-archive:"
+	}
+	task.Status(tool + " image save")
+	cmd := exec.CommandContext(ctx, tool, args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%s image save %s: %w: %s", tool, ref, err, strings.TrimSpace(string(out)))
+	}
+	return scheme + archive, nil
+}
+
+func unitFromSBOM(s *engine.SBOM, location string) (unit, error) {
+	var buf strings.Builder
+	if err := s.Write(&writerAdapter{&buf}); err != nil {
+		return unit{}, err
+	}
+	return unit{Location: location, SBOM: []byte(buf.String()), Packages: s.Packages(), Distro: s.Distro()}, nil
+}
+
+type writerAdapter struct{ b *strings.Builder }
+
+func (w *writerAdapter) Write(p []byte) (int, error) { return w.b.Write(p) }
+
+func tildePath(p string) string {
+	home, err := os.UserHomeDir()
+	if err == nil && (p == home || strings.HasPrefix(p, home+string(filepath.Separator))) {
+		return "~" + strings.TrimPrefix(p, home)
+	}
+	return p
+}
+
+func fixOf(err error) string { return datasync.FixOf(err) }
+
+func traceErr(msg string, err error) {
+	slog.Log(context.Background(), diagnostics.TraceLevel, msg, "error", err)
+}

@@ -1,0 +1,301 @@
+// Package config reads secscan's two TOML files: the user config with machine
+// settings and default product settings, and a product's .secscan.toml, which
+// wins key by key.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// RepoFile is the name of the product settings file in a repository.
+const RepoFile = ".secscan.toml"
+
+// Config is the user config.
+type Config struct {
+	Archive  string                 `toml:"archive"`
+	MaxAge   Duration               `toml:"max_age"`
+	Products map[string]UserProduct `toml:"products"`
+	Path     string                 `toml:"-"` // the file it was read from, "" for defaults
+}
+
+// UserProduct is a [products.<name>] section of the user config.
+type UserProduct struct {
+	Remote      string     `toml:"remote"`
+	ReleaseTags *string    `toml:"release_tags"`
+	ImagesFile  *string    `toml:"images_file"`
+	ImageRef    *string    `toml:"image_ref"`
+	NotShipped  []string   `toml:"not_shipped"`
+	Vendored    []Vendored `toml:"vendored"`
+}
+
+// ProductFile is a product's .secscan.toml.
+type ProductFile struct {
+	Product     string     `toml:"product"`
+	ReleaseTags *string    `toml:"release_tags"`
+	ImagesFile  *string    `toml:"images_file"`
+	ImageRef    *string    `toml:"image_ref"`
+	NotShipped  []string   `toml:"not_shipped"`
+	Vendored    []Vendored `toml:"vendored"`
+}
+
+// Vendored describes files shipped without a package manager.
+type Vendored struct {
+	Name       string   `toml:"name"`
+	Ecosystem  string   `toml:"ecosystem"`
+	Version    string   `toml:"version"`
+	Source     string   `toml:"source"`
+	URLPattern string   `toml:"url_pattern"`
+	Patches    []string `toml:"patches"`
+}
+
+// Product is the merged settings of one product.
+type Product struct {
+	Name        string // "" when neither file names the product
+	ReleaseTags string
+	ImagesFile  string
+	ImageRef    string
+	NotShipped  []string
+	Vendored    []Vendored
+}
+
+// Duration is a time.Duration written as "36h" in TOML.
+type Duration time.Duration
+
+// UnmarshalText parses a Go duration.
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := time.ParseDuration(string(b))
+	if err != nil {
+		return fmt.Errorf("parse duration %q: %w", b, err)
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// MarshalText formats the duration.
+func (d Duration) MarshalText() ([]byte, error) { return []byte(time.Duration(d).String()), nil }
+
+// DefaultPath returns ~/.config/secscan/config.toml, honouring XDG_CONFIG_HOME.
+func DefaultPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("find config directory: %w", err)
+	}
+	return filepath.Join(dir, "secscan", "config.toml"), nil
+}
+
+// Load reads the user config at path. A missing file gives the defaults unless the
+// path was given explicitly.
+func Load(path string, explicit bool) (*Config, error) {
+	cfg := &Config{}
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && !explicit:
+	case err != nil:
+		return nil, fmt.Errorf("read config %s: %w", path, err)
+	default:
+		if err := decodeStrict(data, cfg, path, ""); err != nil {
+			return nil, err
+		}
+		cfg.Path = path
+	}
+	if err := cfg.applyDefaults(); err != nil {
+		return nil, err
+	}
+	for name, p := range cfg.Products {
+		if err := validateVendored(p.Vendored, path); err != nil {
+			return nil, fmt.Errorf("product %s: %w", name, err)
+		}
+	}
+	return cfg, nil
+}
+
+func (c *Config) applyDefaults() error {
+	if c.Archive == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("find home directory: %w", err)
+		}
+		dataHome := os.Getenv("XDG_DATA_HOME")
+		if dataHome == "" {
+			dataHome = filepath.Join(home, ".local", "share")
+		}
+		c.Archive = filepath.Join(dataHome, "secscan", "archive")
+	}
+	archive, err := expandHome(c.Archive)
+	if err != nil {
+		return err
+	}
+	c.Archive = archive
+	if c.MaxAge == 0 {
+		c.MaxAge = Duration(36 * time.Hour)
+	}
+	if c.MaxAge < 0 {
+		return fmt.Errorf("max_age %s is negative", time.Duration(c.MaxAge))
+	}
+	return nil
+}
+
+func expandHome(p string) (string, error) {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find home directory: %w", err)
+	}
+	return filepath.Join(home, strings.TrimPrefix(p, "~")), nil
+}
+
+// ParseProductFile reads a .secscan.toml. name is used in error messages.
+func ParseProductFile(data []byte, name string) (*ProductFile, error) {
+	pf := &ProductFile{}
+	hint := "machine settings and remote belong in the user config, ~/.config/secscan/config.toml"
+	if err := decodeStrict(data, pf, name, hint); err != nil {
+		return nil, err
+	}
+	if err := validateVendored(pf.Vendored, name); err != nil {
+		return nil, err
+	}
+	return pf, nil
+}
+
+// decodeStrict decodes TOML and names every unknown key with its file.
+func decodeStrict(data []byte, v any, name, hint string) error {
+	dec := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields()
+	err := dec.Decode(v)
+	var strict *toml.StrictMissingError
+	if errors.As(err, &strict) {
+		var keys []string
+		for _, e := range strict.Errors {
+			keys = append(keys, strings.Join(e.Key(), "."))
+		}
+		msg := fmt.Sprintf("%s: unknown key %s", name, strings.Join(keys, ", "))
+		if hint != "" {
+			msg += "; " + hint
+		}
+		return errors.New(msg)
+	}
+	if err != nil {
+		return fmt.Errorf("parse %s: %w", name, err)
+	}
+	return nil
+}
+
+func validateVendored(entries []Vendored, name string) error {
+	for i, v := range entries {
+		if v.Name == "" || v.Ecosystem == "" || v.Version == "" {
+			return fmt.Errorf("%s: vendored entry %d needs name, ecosystem and version", name, i+1)
+		}
+		if v.URLPattern != "" && !strings.Contains(v.URLPattern, "{version}") {
+			return fmt.Errorf("%s: vendored %s: url_pattern must contain {version}", name, v.Name)
+		}
+	}
+	return nil
+}
+
+// Resolve merges the product settings for a repository: the user config section
+// whose remote matches originURL, then repo on top. repo is nil when the scanned
+// commit has no .secscan.toml.
+func (c *Config) Resolve(repo *ProductFile, originURL string) Product {
+	var p Product
+	name := ""
+	if repo != nil && repo.Product != "" {
+		name = repo.Product
+	}
+	var user *UserProduct
+	if name != "" {
+		if up, ok := c.Products[name]; ok {
+			user = &up
+		}
+	}
+	if user == nil && originURL != "" {
+		want := NormalizeRemote(originURL)
+		for n, up := range c.Products {
+			if up.Remote != "" && NormalizeRemote(up.Remote) == want {
+				up := up
+				user = &up
+				if name == "" {
+					name = n
+				}
+				break
+			}
+		}
+	}
+	p.Name = name
+	if user != nil {
+		p.ReleaseTags = deref(user.ReleaseTags)
+		p.ImagesFile = deref(user.ImagesFile)
+		p.ImageRef = deref(user.ImageRef)
+		p.NotShipped = user.NotShipped
+		p.Vendored = user.Vendored
+	}
+	if repo != nil {
+		if repo.ReleaseTags != nil {
+			p.ReleaseTags = *repo.ReleaseTags
+		}
+		if repo.ImagesFile != nil {
+			p.ImagesFile = *repo.ImagesFile
+		}
+		if repo.ImageRef != nil {
+			p.ImageRef = *repo.ImageRef
+		}
+		if repo.NotShipped != nil {
+			p.NotShipped = repo.NotShipped
+		}
+		if repo.Vendored != nil {
+			p.Vendored = repo.Vendored
+		}
+	}
+	return p
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+var scpLike = regexp.MustCompile(`^(?:[^@/]+@)?([^:/]+):(.+)$`)
+
+// NormalizeRemote reduces a git remote URL to host/path, without scheme, user,
+// port or .git, so the SSH and HTTPS forms of one repository compare equal.
+func NormalizeRemote(u string) string {
+	u = strings.TrimSpace(u)
+	if i := strings.Index(u, "://"); i >= 0 {
+		u = u[i+3:]
+		if at := strings.Index(u, "@"); at >= 0 && at < strings.Index(u+"/", "/") {
+			u = u[at+1:]
+		}
+		if slash := strings.Index(u, "/"); slash >= 0 {
+			host := u[:slash]
+			if colon := strings.Index(host, ":"); colon >= 0 {
+				host = host[:colon]
+			}
+			u = host + u[slash:]
+		}
+	} else if m := scpLike.FindStringSubmatch(u); m != nil {
+		u = m[1] + "/" + m[2]
+	}
+	u = strings.TrimSuffix(strings.TrimSuffix(u, "/"), ".git")
+	return strings.ToLower(u)
+}
+
+// Ref fills the image_ref template for one image.
+func (p Product) Ref(image, commit, tag string) (string, error) {
+	if p.ImageRef == "" {
+		return "", fmt.Errorf("product %s has no image_ref", p.Name)
+	}
+	r := strings.NewReplacer("{image}", image, "{commit}", commit, "{tag}", tag)
+	return r.Replace(p.ImageRef), nil
+}

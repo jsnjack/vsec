@@ -1,0 +1,146 @@
+package scan
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/jsnjack/secscan/internal/config"
+	"github.com/jsnjack/secscan/internal/display"
+	"github.com/jsnjack/secscan/internal/engine"
+	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/secscan/internal/govuln"
+	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/secscan/internal/vendored"
+)
+
+// sourceInventory is a catalogued source tree, ready to match and to save.
+type sourceInventory struct {
+	unit     unit
+	files    map[string][]byte
+	lockfile int
+	modules  int
+	warnings []string
+}
+
+// takeSource catalogues a source tree: its lockfiles through Syft, each Go module
+// through govulncheck's source mode, and the vendored entries.
+func takeSource(ctx context.Context, env *Env, d *Data, root string, exclude []string, product config.Product, task *display.Task) (*sourceInventory, error) {
+	task.Status("cataloguing")
+	s, err := engine.CatalogDir(ctx, root, exclude, env.Version)
+	if err != nil {
+		return nil, err
+	}
+	var sbom bytes.Buffer
+	if err := s.Write(&sbom); err != nil {
+		return nil, err
+	}
+	src := &sourceInventory{files: map[string][]byte{inventory.SBOMFile: sbom.Bytes()}}
+	pkgs := s.Packages()
+	lockfiles := map[string]bool{}
+	var modules []string
+	for _, p := range pkgs {
+		for _, f := range p.Paths {
+			lockfiles[f] = true
+			if p.Ecosystem == inventory.Go && path.Base(f) == "go.mod" {
+				modules = append(modules, path.Dir(f))
+			}
+		}
+	}
+	modules = uniq(modules)
+	src.lockfile, src.modules = len(lockfiles), len(modules)
+	res, err := vendored.Check(root, product.Vendored)
+	if err != nil {
+		return nil, err
+	}
+	src.warnings = append(src.warnings, res.Warnings...)
+	goFindings, warnings := sourceGovuln(ctx, d, root, modules, task)
+	src.warnings = append(src.warnings, warnings...)
+	data, err := json.Marshal(goFindings)
+	if err != nil {
+		return nil, fmt.Errorf("encode govulncheck results: %w", err)
+	}
+	src.files[inventory.GovulncheckFile] = data
+	src.unit = unit{
+		Location:   "source",
+		SBOM:       sbom.Bytes(),
+		Packages:   pkgs,
+		Source:     goFindings,
+		Vendored:   vendored.Packages(product.Vendored),
+		NotShipped: product.NotShipped,
+	}
+	return src, nil
+}
+
+// sourceGovuln runs govulncheck on each Go module, two at a time. It needs the go
+// command and the modules' dependencies; a module it cannot check is a warning.
+func sourceGovuln(ctx context.Context, d *Data, root string, modules []string, task *display.Task) ([]findings.Finding, []string) {
+	if len(modules) == 0 {
+		return nil, nil
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		return nil, []string{display.Plural(len(modules), "Go modules") + " not checked by govulncheck: no go command"}
+	}
+	var mu sync.Mutex
+	var out []findings.Finding
+	var warnings []string
+	done := 0
+	task.Progress(0, len(modules), "Go modules")
+	sem := make(chan struct{}, 2)
+	var wg sync.WaitGroup
+	for _, m := range modules {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			dir := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(m, "/")))
+			fs, err := govuln.ScanSource(ctx, d.GoDB, dir)
+			mu.Lock()
+			defer mu.Unlock()
+			done++
+			task.Progress(done, len(modules), "Go modules")
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("govulncheck %s: %v", m, err))
+				return
+			}
+			for i := range fs {
+				fs[i].Location, fs[i].Paths = "source", []string{path.Join(m, "go.mod")}
+			}
+			out = append(out, fs...)
+		}()
+	}
+	wg.Wait()
+	sort.Strings(warnings)
+	return out, warnings
+}
+
+func uniq(list []string) []string {
+	set := map[string]bool{}
+	var out []string
+	for _, s := range list {
+		if !set[s] {
+			set[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// sourceText summarises a source inventory for its display line.
+func sourceText(src *sourceInventory) (string, []any) {
+	pkgs := len(src.unit.Packages)
+	text := display.Plural(src.lockfile, "lockfiles") + " · " + display.Plural(pkgs, "packages")
+	if src.modules > 0 {
+		text += " · " + display.Plural(src.modules, "Go modules")
+	}
+	return text, []any{"lockfiles", src.lockfile, "packages", pkgs, "go_modules", src.modules}
+}

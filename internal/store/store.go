@@ -1,0 +1,214 @@
+// Package store keeps secscan's local SQLite database: data snapshots, the index of
+// saved inventories and releases, and the findings history. Other packages, such as
+// the Fedora advisory store, add their own tables to the same database.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/jsnjack/secscan/internal/diagnostics"
+
+	// The pure-Go SQLite driver that Grype links. modernc.org/sqlite registers the
+	// same driver name, so importing it too panics at start.
+	_ "github.com/glebarez/go-sqlite"
+)
+
+// Store is the open database.
+type Store struct {
+	db   *sql.DB
+	path string
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS snapshots (
+	id      INTEGER PRIMARY KEY,
+	time    TEXT NOT NULL,
+	version TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS snapshot_sources (
+	snapshot_id INTEGER NOT NULL REFERENCES snapshots(id),
+	name        TEXT NOT NULL,
+	checked_at  TEXT NOT NULL,
+	data_time   TEXT NOT NULL,
+	version     TEXT NOT NULL,
+	changed     INTEGER NOT NULL,
+	error       TEXT NOT NULL,
+	PRIMARY KEY (snapshot_id, name)
+);
+CREATE TABLE IF NOT EXISTS inventories (
+	id         TEXT PRIMARY KEY,
+	kind       TEXT NOT NULL,
+	product    TEXT NOT NULL,
+	commit_id  TEXT NOT NULL,
+	digest     TEXT NOT NULL,
+	refs       TEXT NOT NULL,
+	distro     TEXT NOT NULL,
+	path       TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS releases (
+	product    TEXT NOT NULL,
+	release    TEXT NOT NULL,
+	commit_id  TEXT NOT NULL,
+	scanned_at TEXT NOT NULL,
+	PRIMARY KEY (product, release)
+);
+CREATE TABLE IF NOT EXISTS release_inventories (
+	product      TEXT NOT NULL,
+	release      TEXT NOT NULL,
+	name         TEXT NOT NULL,
+	inventory_id TEXT NOT NULL REFERENCES inventories(id),
+	PRIMARY KEY (product, release, name)
+);
+CREATE TABLE IF NOT EXISTS findings (
+	inventory_id   TEXT NOT NULL REFERENCES inventories(id),
+	key            TEXT NOT NULL,
+	location       TEXT NOT NULL,
+	ecosystem      TEXT NOT NULL,
+	package        TEXT NOT NULL,
+	version        TEXT NOT NULL,
+	source_package TEXT NOT NULL,
+	vuln_id        TEXT NOT NULL,
+	aliases        TEXT NOT NULL,
+	severity       INTEGER NOT NULL,
+	fixed_in       TEXT NOT NULL,
+	fix_state      TEXT NOT NULL,
+	advisory       TEXT NOT NULL,
+	matchers       TEXT NOT NULL,
+	data           TEXT NOT NULL,
+	reachability   TEXT NOT NULL,
+	shipped        INTEGER NOT NULL,
+	kev            INTEGER NOT NULL,
+	epss           REAL NOT NULL,
+	paths          TEXT NOT NULL,
+	first_seen     INTEGER NOT NULL REFERENCES snapshots(id),
+	last_seen      INTEGER NOT NULL REFERENCES snapshots(id),
+	gone_at        INTEGER REFERENCES snapshots(id),
+	PRIMARY KEY (inventory_id, key)
+);
+CREATE INDEX IF NOT EXISTS findings_vuln ON findings(vuln_id);
+CREATE TABLE IF NOT EXISTS matched (
+	inventory_id TEXT PRIMARY KEY REFERENCES inventories(id),
+	snapshot_id  INTEGER NOT NULL REFERENCES snapshots(id),
+	data_key     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wanted_fedora (
+	release INTEGER PRIMARY KEY
+);
+`
+
+// DefaultPath returns ~/.local/share/secscan/secscan.db, honouring XDG_DATA_HOME.
+func DefaultPath() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "secscan.db"), nil
+}
+
+// DataDir returns ~/.local/share/secscan, honouring XDG_DATA_HOME.
+func DataDir() (string, error) {
+	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
+		return filepath.Join(dir, "secscan"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "share", "secscan"), nil
+}
+
+// CacheDir returns ~/.cache/secscan, honouring XDG_CACHE_HOME.
+func CacheDir() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find cache directory: %w", err)
+	}
+	return filepath.Join(dir, "secscan"), nil
+}
+
+// Open opens or creates the database at path and brings its schema up to date.
+func Open(ctx context.Context, path string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("create store directory: %w", err)
+	}
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(30000)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "synchronous(NORMAL)")
+	q.Set("_txlock", "immediate")
+	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	if err != nil {
+		return nil, fmt.Errorf("open store %s: %w", path, err)
+	}
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		closeErr := db.Close()
+		return nil, errors.Join(fmt.Errorf("create store schema in %s: %w", path, err), closeErr)
+	}
+	return &Store{db: db, path: path}, nil
+}
+
+// DB returns the database for packages that keep their own tables in it.
+func (s *Store) DB() *sql.DB { return s.db }
+
+// Path returns the database file.
+func (s *Store) Path() string { return s.path }
+
+// Close closes the database.
+func (s *Store) Close() error {
+	if err := s.db.Close(); err != nil {
+		return fmt.Errorf("close store: %w", err)
+	}
+	return nil
+}
+
+// Tx runs fn in one transaction and commits it when fn returns nil.
+func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	if err := fn(tx); err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil {
+			slog.Debug("roll back transaction", "error", rbErr)
+		}
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
+
+func formatTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func parseTime(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse time %q: %w", s, err)
+	}
+	return t, nil
+}
+
+func closeRows(rows *sql.Rows) {
+	if err := rows.Close(); err != nil {
+		slog.Log(context.Background(), diagnostics.TraceLevel, "close rows", "error", err)
+	}
+}

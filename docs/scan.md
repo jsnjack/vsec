@@ -28,7 +28,10 @@ named like a tag.
 
 An image reference always goes to the registry. Grype's default first asks a
 local Docker or Podman daemon, which is slower and may hold an image that was
-never pushed. Use `podman:name` to scan an image in local Podman storage.
+never pushed. Use `podman:name` to scan an image in local Podman storage, or
+`docker:name` for Docker: secscan exports it with `podman image save` (or
+`docker image save`) to a temporary archive and scans that, so no Podman
+socket or Docker API access is needed. Local images are never saved.
 
 ## Directory scans
 
@@ -90,8 +93,8 @@ release is saved with the images that remain.
   stereoscope with `image.New`, so Syft reads layers from the cache. A layer
   that two images need at the same time is downloaded once. Layers unused for
   14 days are removed at the end of a scan.
-- **Parallel.** 4 images are fetched and catalogued at a time, and the layers
-  of one image are downloaded in parallel.
+- **Parallel.** 4 images are fetched and catalogued at a time. Stereoscope
+  reads the layers of one image one after another.
 - **Platform.** From a multi-platform image index, secscan takes linux/amd64.
 - **Fetched once.** After an image's inventory is saved, rescans read the
   inventory and never contact the registry again. A reference that already
@@ -127,25 +130,20 @@ When a scan meets a Fedora release that has no data yet, it prints
 ## Display
 
 The same live checklist as `update` ([update.md](update.md#display-on-a-terminal)).
-A release scan shows one line per image and one for the source:
+A release scan shows one line per image and one for the source; the release
+line finishes last, with how many images were already stored:
 
 ```
-  ✓ Release v1.4.2       commit aaa2dfb · 20 images · 6 already stored        0.8s
-  ✓ worker               214 MB · 412 packages · 6 Go binaries                 14s
-  ⠹ gateway              ━━━━━━━━━──────  58%  112/193 MB · 18 MB/s · ETA 4s
-  ⠼ static               cataloguing · 1,204 files
+  ✓ worker               fedora 44 · 6 Go binaries · 3f9a0c1b2d4e               14s
+  ⠹ gateway              ━━━━━━━━━──────  58%  112/193 MB · 18.0/s · ETA 4s
+  ⠼ static               cataloguing
   ✓ Source               38 lockfiles · 1,903 packages · 3 Go modules           9s
-    Layers 31 downloaded · 54 from cache · 1.2 GB · 4/4 images in parallel · 22s
+  ⠸ Release v1.4.2       ━━━━━━━━━━━━━───  16/20 images
 ```
 
-Then one line for matching, and the report:
-
-```
-  ✓ Matched 21 inventories in 3.1s · snapshot 2026-12-08 12:40 UTC · saved
-```
-
-A directory scan needs only one spinner line while Syft walks, then the
-report.
+Then the warnings (`!`), and the findings: a table on a terminal, TSV on
+stdout otherwise ([ci.md](ci.md)). A directory scan needs only one spinner
+line while Syft walks, then the report.
 
 ## rescan
 

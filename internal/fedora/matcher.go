@@ -1,0 +1,264 @@
+package fedora
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/secscan/internal/inventory"
+)
+
+// Matcher matches installed RPMs against the Fedora advisory store. It loads a
+// release's builds once and reuses them for every image of a scan.
+type Matcher struct {
+	db    *sql.DB
+	mu    sync.Mutex
+	index map[int]map[string][]fix
+}
+
+// fix is one vulnerability id that one build fixes.
+type fix struct {
+	Alias       string
+	Severity    string
+	Pushed      time.Time
+	NVR         string
+	EVR         EVR
+	ID          string // CVE id, or the update alias when the update names none
+	WholeUpdate bool   // attributed to the whole update, not tied to this build
+}
+
+// Match is a finding with how its id was attributed.
+type Match struct {
+	findings.Finding
+	// WholeUpdate is set when the id belongs to a multi-build update and could not
+	// be tied to this package's build.
+	WholeUpdate bool
+}
+
+// MatchResult is everything the store says about one set of packages.
+type MatchResult struct {
+	// Missing are fixes the installed builds do not contain: the findings.
+	Missing []Match
+	// FixedInInstalled are ids the installed builds already fix. They are the
+	// evidence for a customer scanner that compares upstream version numbers and
+	// misses a backport.
+	FixedInInstalled []Match
+}
+
+// NewMatcher returns a matcher reading the store in db.
+func NewMatcher(db *sql.DB) *Matcher {
+	return &Matcher{db: db, index: map[int]map[string][]fix{}}
+}
+
+// HasData reports whether a first sync of release completed.
+func (m *Matcher) HasData(ctx context.Context, release int) (bool, error) {
+	var through string
+	err := m.db.QueryRowContext(ctx, `SELECT synced_through FROM fedora_sync WHERE release = ?`, release).Scan(&through)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read Fedora %d sync state: %w", release, err)
+	}
+	return through != "", nil
+}
+
+// Match returns a finding for every vulnerability id that a newer build of an
+// installed RPM's source package fixes.
+func (m *Matcher) Match(ctx context.Context, release int, pkgs []inventory.Package, location string) ([]findings.Finding, error) {
+	res, err := m.MatchDetailed(ctx, release, pkgs, location)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]findings.Finding, 0, len(res.Missing))
+	for _, f := range res.Missing {
+		out = append(out, f.Finding)
+	}
+	return out, nil
+}
+
+// MatchDetailed is Match with the attribution of each finding and the ids the
+// installed builds already fix.
+func (m *Matcher) MatchDetailed(ctx context.Context, release int, pkgs []inventory.Package, location string) (MatchResult, error) {
+	index, err := m.load(ctx, release)
+	if err != nil {
+		return MatchResult{}, err
+	}
+	var res MatchResult
+	for _, p := range pkgs {
+		if p.Ecosystem != inventory.RPM || p.SourceRPM == "" {
+			continue
+		}
+		name, src, err := ParseSourceRPM(p.SourceRPM)
+		if err != nil {
+			slog.Debug("skip RPM with unreadable source package", "package", p.Name, "error", err)
+			continue
+		}
+		fixes := index[name]
+		if len(fixes) == 0 {
+			continue
+		}
+		// Source RPM file names carry no epoch; the binary's EPOCH tag gives it.
+		installed := src
+		if p.Epoch != nil {
+			installed.Epoch = *p.Epoch
+		}
+		for _, f := range earliestFixes(fixes) {
+			finding := Match{Finding: m.finding(p, name, location, f), WholeUpdate: f.WholeUpdate}
+			if CompareEVR(installed, f.EVR) < 0 {
+				res.Missing = append(res.Missing, finding)
+			} else {
+				res.FixedInInstalled = append(res.FixedInInstalled, finding)
+			}
+		}
+	}
+	sortMatches(res.Missing)
+	sortMatches(res.FixedInInstalled)
+	return res, nil
+}
+
+func (m *Matcher) finding(p inventory.Package, source, location string, f fix) findings.Finding {
+	version := p.Version
+	if p.Epoch != nil && *p.Epoch > 0 {
+		version = fmt.Sprintf("%d:%s", *p.Epoch, p.Version)
+	}
+	return findings.Finding{
+		Location:      location,
+		Ecosystem:     inventory.RPM,
+		Package:       p.Name,
+		Version:       version,
+		SourcePackage: source,
+		ID:            f.ID,
+		Severity:      findings.ParseSeverity(f.Severity),
+		FixedIn:       f.EVR.String(),
+		FixState:      findings.FixAvailable,
+		Advisory:      f.Alias,
+		Matchers:      []string{findings.MatcherFedora},
+		Data:          findings.DataFedora,
+		Shipped:       true,
+		Paths:         append([]string(nil), p.Paths...),
+	}
+}
+
+// earliestFixes keeps, per vulnerability id, the lowest build that fixes it: an
+// installed build at or above it has the fix. When that update gives no severity,
+// the highest severity another update gives the same id is used.
+func earliestFixes(fixes []fix) []fix {
+	best := map[string]fix{}
+	severity := map[string]findings.Severity{}
+	var ids []string
+	for _, f := range fixes {
+		if s := findings.ParseSeverity(f.Severity); s > severity[f.ID] {
+			severity[f.ID] = s
+		}
+		cur, ok := best[f.ID]
+		if !ok {
+			ids = append(ids, f.ID)
+		}
+		if !ok || better(f, cur) {
+			best[f.ID] = f
+		}
+	}
+	sort.Strings(ids)
+	out := make([]fix, 0, len(ids))
+	for _, id := range ids {
+		f := best[id]
+		if findings.ParseSeverity(f.Severity) == findings.Unknown && severity[id] != findings.Unknown {
+			f.Severity = severity[id].String()
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// better orders fixes of one id: lower build first, then a build-tied attribution,
+// then the earlier push.
+func better(a, b fix) bool {
+	if c := CompareEVR(a.EVR, b.EVR); c != 0 {
+		return c < 0
+	}
+	if a.WholeUpdate != b.WholeUpdate {
+		return !a.WholeUpdate
+	}
+	if !a.Pushed.Equal(b.Pushed) {
+		return a.Pushed.Before(b.Pushed)
+	}
+	return a.Alias < b.Alias
+}
+
+func sortMatches(ms []Match) {
+	sort.SliceStable(ms, func(i, j int) bool {
+		a, b := ms[i], ms[j]
+		if a.Package != b.Package {
+			return a.Package < b.Package
+		}
+		if a.Version != b.Version {
+			return a.Version < b.Version
+		}
+		return a.ID < b.ID
+	})
+}
+
+// load reads every build of release with the ids it fixes, keyed by source package.
+func (m *Matcher) load(ctx context.Context, release int) (map[string][]fix, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if idx, ok := m.index[release]; ok {
+		return idx, nil
+	}
+	rows, err := m.db.QueryContext(ctx, `
+		SELECT u.alias, u.severity, u.date_pushed, b.nvr, b.name, b.epoch, b.version, b.rel, c.build, c.cve
+		FROM fedora_updates u
+		JOIN fedora_builds b ON b.alias = u.alias
+		LEFT JOIN fedora_cves c ON c.alias = u.alias AND (c.build = b.nvr OR c.build = '')
+		WHERE u.release = ?`, release)
+	if err != nil {
+		return nil, fmt.Errorf("read Fedora %d builds: %w", release, err)
+	}
+	defer closeRows(ctx, rows)
+	idx := map[string][]fix{}
+	var noID []unattributed
+	hasID := map[string]bool{}
+	for rows.Next() {
+		var f fix
+		var name, pushed string
+		var attributed, cve sql.NullString
+		if err := rows.Scan(&f.Alias, &f.Severity, &pushed, &f.NVR, &name, &f.EVR.Epoch, &f.EVR.Version, &f.EVR.Release, &attributed, &cve); err != nil {
+			return nil, fmt.Errorf("scan Fedora %d build: %w", release, err)
+		}
+		f.Pushed = parseStored(pushed)
+		if !cve.Valid {
+			noID = append(noID, unattributed{name: name, fix: f})
+			continue
+		}
+		hasID[f.Alias] = true
+		f.ID = cve.String
+		f.WholeUpdate = attributed.String == ""
+		idx[name] = append(idx[name], f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read Fedora %d builds: %w", release, err)
+	}
+	// An update that names no CVE at all is reported by its own id. A build of an
+	// update whose CVEs all belong to other builds fixes nothing known.
+	for _, u := range noID {
+		if !hasID[u.fix.Alias] {
+			u.fix.ID = u.fix.Alias
+			idx[u.name] = append(idx[u.name], u.fix)
+		}
+	}
+	m.index[release] = idx
+	return idx, nil
+}
+
+// unattributed is a build that the join found no attributed id for.
+type unattributed struct {
+	name string
+	fix  fix
+}

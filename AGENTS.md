@@ -22,8 +22,8 @@ Fedora RPMs (from Bodhi), Go reachability (govulncheck), and vendored files.
 It is used by developers and support to answer customer scan reports and to
 produce ISO 27001 evidence.
 
-Status: design only. No code exists yet; the documents below describe the
-intended system and are the input for the first implementation.
+Status: first implementation. All four commands work; the documents below
+describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 
 ---
 
@@ -38,6 +38,7 @@ intended system and are the input for the first implementation.
 | Inventories: images, lockfiles, Go extracts, vendored files | [docs/inventory.md](docs/inventory.md) |
 | Matching: Grype, the Fedora matcher, govulncheck, filters, labels | [docs/matching.md](docs/matching.md) |
 | `secscan report` and the report formats | [docs/reports.md](docs/reports.md) |
+| Output in CI: logfmt, TSV, the wakeci summary, exit status | [docs/ci.md](docs/ci.md) |
 | Commands and flags planned for later | [docs/roadmap.md](docs/roadmap.md) |
 
 ---
@@ -46,22 +47,23 @@ intended system and are the input for the first implementation.
 
 ```
 main.go               Entry point; calls cmd.Execute.
-cmd/                  Cobra commands and flags; parsing and wiring only.
+cmd/                  Cobra commands and flags; parsing, wiring and output choice only.
+internal/diagnostics/ slog setup: --debug on stderr, --trace to the trace log.
 internal/config/      Reads the user config and .secscan.toml, and merges them.
-internal/display/     Live terminal display and plain log output, shared by all commands.
+internal/display/     Live terminal display and logfmt output, shared by all commands.
 internal/target/      Decides what a scan target is: directory, file, release or image.
-internal/release/     Resolves a release tag to its commit, image references and digests.
+internal/gitrepo/     git: top directory, ignored paths, tags, files at a commit, git archive.
+internal/scan/        `scan` and `rescan`: release plans, inventories, matching, history.
 internal/registry/    Registry credentials, digest lookups, the shared layer cache.
 internal/inventory/   Image and source inventories, their manifests and the archive.
 internal/vendored/    Checks the [[vendored]] entries against Containerfiles.
 internal/engine/      The only package that imports Grype, Syft and stereoscope.
-internal/govuln/      govulncheck in-process: binary extracts, source mode, OpenVEX.
+internal/govuln/      govulncheck in-process: binary extracts, source mode, the Go database mirror.
 internal/fedora/      Bodhi sync, Fedora advisory store, Fedora RPM matcher.
-internal/advisory/    Alias graph across CVE, GHSA, GO, PYSEC and FEDORA ids.
-internal/findings/    Merges matcher output: filters, deduplicates, labels.
+internal/findings/    Merges matcher output: alias graph, filters, deduplication, labels.
 internal/datasync/    `update`: runs every data source in parallel and records a snapshot.
 internal/store/       SQLite: inventories index, data snapshots, findings history, Fedora data.
-internal/report/      Report tables and formats.
+internal/report/      Terminal table, TSV and the Markdown CI summary.
 ```
 
 ---
@@ -103,8 +105,10 @@ secscan report <product> <release>   # open findings of a saved release
 Flags: only the standard ones on the root command, `--config`/`-c`,
 `--debug`/`-d`, `--trace` and `--version`.
 
-Exit status: 0 on success, 1 on any error, including stale data and a data
-source that failed to update.
+Exit status: 0 on success, also with open findings; 1 on any error, including
+stale data, a data source that failed to update and an image that could not be
+read. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
+and a Markdown summary in `$WAKE_SUMMARY` ([docs/ci.md](docs/ci.md)).
 
 ---
 
@@ -193,8 +197,25 @@ secscan reads the logins `podman login` and `docker login` already saved.
   them, so govulncheck must record them as "not affected".
 - Grype's database lacks some Go vulnerability database entries (for example
   GO-2026-6278); the govulncheck run covers them.
-- Fedora's own Go toolchain reports versions such as `go1.27.4-X:nodwarf5`;
-  check that standard library matching handles them.
+- Fedora's own Go toolchain reports versions such as `go1.27.4-X:nodwarf5`.
+  Grype then finds no standard library vulnerabilities at all (0 instead of 68
+  for the same release), and govulncheck misreads them too.
+  `engine.GoReleaseVersion` and `govuln.NormalizeGoVersion` cut them to
+  `go1.27.4`; keep both when upgrading either library.
+- Syft does not record Go symbols in SBOMs, so Grype keeps every Go advisory
+  of a linked module; govulncheck on the saved extracts decides reachability.
+- Use only the `glebarez/go-sqlite` driver, which Grype already links.
+  `modernc.org/sqlite` registers the same driver name, and importing both
+  panics at start.
+- go-containerregistry's filesystem cache writes straight to the final path,
+  so an interrupted or concurrent download leaves a broken layer. secscan's
+  `registry.LayerCache` downloads to a temporary file, checks the digest and
+  renames it, one download per digest at a time.
+- Grype's `curator.Status()` hashes the whole 3.6 GB database on every call.
+  Scans open it with `v6.NewReader` and `v6.ReadDescription` instead; only
+  `update` runs the installer, which verifies the checksum once.
+- The first Fedora sync fetches every Bodhi page: about 30 minutes
+  for two releases. Keep the store on a persistent disk in CI.
 - Test requirements files often repeat every runtime pin; deduplicate.
 - Findings from NVD data (`nvd:language:*`) are less precise than advisory
   data; label them.

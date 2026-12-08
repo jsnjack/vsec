@@ -1,0 +1,329 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/anchore/stereoscope/pkg/file"
+	"github.com/anchore/stereoscope/pkg/image"
+	"github.com/anchore/syft/syft"
+	"github.com/anchore/syft/syft/artifact"
+	"github.com/anchore/syft/syft/cataloging"
+	"github.com/anchore/syft/syft/format"
+	"github.com/anchore/syft/syft/format/syftjson"
+	syftpkg "github.com/anchore/syft/syft/pkg"
+	"github.com/anchore/syft/syft/sbom"
+	"github.com/anchore/syft/syft/source"
+	"github.com/anchore/syft/syft/source/stereoscopesource"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+
+	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/secscan/internal/inventory"
+)
+
+// SBOM is a Syft SBOM: what one directory, image or file contains.
+type SBOM struct {
+	s *sbom.SBOM
+}
+
+// sbomConfig is Syft's default configuration with Grype's choices, except that Go
+// symbols are not captured: without them Grype keeps every Go advisory, and
+// govulncheck decides whether the vulnerable code is present.
+func sbomConfig(version string) *syft.CreateSBOMConfig {
+	cfg := syft.DefaultCreateSBOMConfig().WithTool("secscan", version)
+	cfg.Compliance.MissingVersion = cataloging.ComplianceActionDrop
+	return cfg
+}
+
+// CatalogDir catalogues a directory. exclude holds Syft exclusion patterns, such as
+// "./node_modules".
+func CatalogDir(ctx context.Context, dir string, exclude []string, version string) (*SBOM, error) {
+	cfg := syft.DefaultGetSourceConfig().WithSources("dir").WithExcludeConfig(source.ExcludeConfig{Paths: exclude}).
+		WithAlias(source.Alias{Name: filepath.Base(dir)})
+	src, err := syft.GetSource(ctx, dir, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("open directory %s: %w", dir, err)
+	}
+	defer closeLogged(src)
+	s, err := syft.CreateSBOM(ctx, src, sbomConfig(version))
+	if err != nil {
+		return nil, fmt.Errorf("catalogue %s: %w", dir, err)
+	}
+	return &SBOM{s: s}, nil
+}
+
+// CatalogInput catalogues anything Syft accepts: a file, an image archive, or a
+// prefixed local image such as podman:name. Go binaries it lists are copied into
+// binDir.
+func CatalogInput(ctx context.Context, input, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
+	status("reading")
+	cfg := syft.DefaultGetSourceConfig()
+	location := input
+	if scheme, rest, ok := strings.Cut(input, ":"); ok {
+		if sources, known := inputSources[scheme]; known {
+			cfg = cfg.WithSources(sources...)
+			location = rest
+		}
+	}
+	src, err := syft.GetSource(ctx, location, cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open %s: %w", input, err)
+	}
+	defer closeLogged(src)
+	return catalogSource(ctx, src, input, binDir, version, status)
+}
+
+// inputSources maps a target prefix to the Syft source that reads it. The scan
+// package saves podman: and docker: images to an archive first, so they need no
+// daemon socket.
+var inputSources = map[string][]string{
+	"file":           {"file"},
+	"dir":            {"dir"},
+	"podman":         {"podman"},
+	"docker":         {"docker"},
+	"containerd":     {"containerd"},
+	"docker-archive": {"docker-archive"},
+	"oci-archive":    {"oci-archive"},
+	"oci-dir":        {"oci-dir"},
+	"singularity":    {"singularity"},
+}
+
+// GoBinary is a Go executable copied out of an image for govulncheck.
+type GoBinary struct {
+	Path string // path inside the image
+	File string // the copy on disk
+}
+
+// CatalogImage catalogues an image read from a registry and copies every Go
+// binary it lists into binDir. ref is recorded in the SBOM; status receives the
+// current step.
+func CatalogImage(ctx context.Context, img v1.Image, ref, digest, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
+	tmp := file.NewTempDirGenerator("secscan")
+	defer func() {
+		if err := tmp.Cleanup(); err != nil {
+			traceErr("remove image temporary files", err)
+		}
+	}()
+	contentDir, err := tmp.NewDirectory("image")
+	if err != nil {
+		return nil, nil, fmt.Errorf("create image directory: %w", err)
+	}
+	repo := ref
+	if i := strings.LastIndexAny(ref, ":@"); i > strings.LastIndex(ref, "/") {
+		repo = ref[:i]
+	}
+	simg := image.New(img, tmp, contentDir, image.WithTags(ref), image.WithRepoDigests(repo+"@"+digest), image.WithManifestDigest(digest))
+	status("reading layers")
+	if err := simg.Read(ctx); err != nil {
+		return nil, nil, errors.Join(fmt.Errorf("read image %s: %w", ref, err), simg.Cleanup())
+	}
+	src := stereoscopesource.New(simg, stereoscopesource.ImageConfig{Reference: ref})
+	defer closeLogged(src)
+	return catalogSource(ctx, src, ref, binDir, version, status)
+}
+
+// catalogSource catalogues src and copies the Go binaries it lists into binDir.
+func catalogSource(ctx context.Context, src source.Source, name, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
+	status("cataloguing")
+	s, err := syft.CreateSBOM(ctx, src, sbomConfig(version))
+	if err != nil {
+		return nil, nil, fmt.Errorf("catalogue %s: %w", name, err)
+	}
+	out := &SBOM{s: s}
+	paths := out.GoBinaries()
+	if len(paths) == 0 || binDir == "" {
+		return out, nil, nil
+	}
+	status("copying Go binaries")
+	resolver, err := src.FileResolver(source.SquashedScope)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open files of %s: %w", name, err)
+	}
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		return nil, nil, fmt.Errorf("create Go binary directory: %w", err)
+	}
+	var bins []GoBinary
+	for i, p := range paths {
+		locs, err := resolver.FilesByPath(p)
+		if err != nil || len(locs) == 0 {
+			return nil, nil, fmt.Errorf("find %s in %s: %w", p, name, errors.Join(err, errMissing(len(locs))))
+		}
+		rc, err := resolver.FileContentsByLocation(locs[0])
+		if err != nil {
+			return nil, nil, fmt.Errorf("read %s in %s: %w", p, name, err)
+		}
+		dst := filepath.Join(binDir, fmt.Sprintf("%02d-%s", i, path.Base(p)))
+		if err := writeFile(dst, rc); err != nil {
+			return nil, nil, err
+		}
+		bins = append(bins, GoBinary{Path: p, File: dst})
+	}
+	return out, bins, nil
+}
+
+func errMissing(n int) error {
+	if n == 0 {
+		return errors.New("no such file")
+	}
+	return nil
+}
+
+func writeFile(dst string, rc io.ReadCloser) error {
+	defer closeLogged(rc)
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("create %s: %w", dst, err)
+	}
+	if _, err := io.Copy(f, rc); err != nil {
+		return errors.Join(fmt.Errorf("write %s: %w", dst, err), f.Close())
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("write %s: %w", dst, err)
+	}
+	return nil
+}
+
+// ReadSBOM reads an SBOM in any format Syft knows: Syft JSON, CycloneDX or SPDX.
+func ReadSBOM(r io.Reader) (*SBOM, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("read SBOM: %w", err)
+	}
+	s, _, _, err := format.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decode SBOM: %w", err)
+	}
+	if s == nil {
+		return nil, errors.New("decode SBOM: unknown format")
+	}
+	return &SBOM{s: s}, nil
+}
+
+// IsSBOM reports whether data looks like an SBOM Syft can read.
+func IsSBOM(data []byte) bool {
+	for _, dec := range format.Decoders() {
+		if id, _ := dec.Identify(bytes.NewReader(data)); id != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Write writes the SBOM in Syft's JSON format, which keeps everything Grype needs.
+func (s *SBOM) Write(w io.Writer) error {
+	enc := syftjson.NewFormatEncoder()
+	if err := enc.Encode(w, *s.s); err != nil {
+		return fmt.Errorf("encode SBOM: %w", err)
+	}
+	return nil
+}
+
+// Distro returns the operating system the SBOM records, if any.
+func (s *SBOM) Distro() inventory.Distro {
+	d := s.s.Artifacts.LinuxDistribution
+	if d == nil {
+		return inventory.Distro{}
+	}
+	return inventory.Distro{ID: d.ID, Version: d.VersionID}
+}
+
+// PackageCount returns the number of packages.
+func (s *SBOM) PackageCount() int { return s.s.Artifacts.Packages.PackageCount() }
+
+// GoBinaries lists the paths of Go executables, from the Go binary cataloger.
+func (s *SBOM) GoBinaries() []string {
+	set := map[string]bool{}
+	for p := range s.s.Artifacts.Packages.Enumerate(syftpkg.GoModulePkg) {
+		if _, ok := p.Metadata.(syftpkg.GolangBinaryBuildinfoEntry); !ok {
+			continue
+		}
+		for _, loc := range p.Locations.ToSlice() {
+			set[loc.RealPath] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Packages converts the SBOM into secscan's package list.
+func (s *SBOM) Packages() []inventory.Package {
+	owned := map[artifact.ID]bool{}
+	for _, rel := range s.s.Relationships {
+		if rel.Type != artifact.OwnershipByFileOverlapRelationship {
+			continue
+		}
+		parent, ok := rel.From.(syftpkg.Package)
+		if !ok || parent.Type != syftpkg.RpmPkg {
+			continue
+		}
+		if child, ok := rel.To.(syftpkg.Package); ok {
+			owned[child.ID()] = true
+		}
+	}
+	var out []inventory.Package
+	for _, p := range s.s.Artifacts.Packages.Sorted() {
+		ip := inventory.Package{
+			Ecosystem:  ecosystem(p),
+			Name:       p.Name,
+			Version:    p.Version,
+			PURL:       p.PURL,
+			OwnedByRPM: owned[p.ID()] && p.Type != syftpkg.RpmPkg,
+			Shipped:    true,
+		}
+		for _, loc := range p.Locations.ToSlice() {
+			ip.Paths = append(ip.Paths, loc.RealPath)
+		}
+		sort.Strings(ip.Paths)
+		if m, ok := p.Metadata.(syftpkg.RpmDBEntry); ok {
+			ip.Version = m.Version + "-" + m.Release
+			ip.Epoch = m.Epoch
+			ip.Arch = m.Arch
+			ip.SourceRPM = m.SourceRpm
+		}
+		out = append(out, ip)
+	}
+	return out
+}
+
+func ecosystem(p syftpkg.Package) string {
+	switch p.Type {
+	case syftpkg.RpmPkg:
+		return inventory.RPM
+	case syftpkg.PythonPkg:
+		return inventory.Python
+	case syftpkg.NpmPkg:
+		return inventory.NPM
+	case syftpkg.GoModulePkg:
+		if p.Name == "stdlib" {
+			return inventory.GoStdlib
+		}
+		return inventory.Go
+	case syftpkg.BinaryPkg:
+		return inventory.Binary
+	default:
+		return inventory.Other
+	}
+}
+
+func closeLogged(c io.Closer) {
+	if err := c.Close(); err != nil {
+		traceErr("close", err)
+	}
+}
+
+func traceErr(msg string, err error) {
+	slog.Log(context.Background(), diagnostics.TraceLevel, msg, "error", err)
+}

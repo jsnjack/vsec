@@ -1,0 +1,207 @@
+// Package cmd wires the Cobra commands to the scan, data and report packages.
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"syscall"
+
+	"github.com/jsnjack/secscan/internal/config"
+	"github.com/jsnjack/secscan/internal/datasync"
+	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/secscan/internal/display"
+	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/secscan/internal/registry"
+	"github.com/jsnjack/secscan/internal/scan"
+	"github.com/jsnjack/secscan/internal/store"
+
+	"github.com/spf13/cobra"
+)
+
+// Version is set at build time via ldflags.
+var Version = "dev"
+
+// ErrReported is returned when the command already printed its failure; main
+// exits with status 1 without printing it again.
+var ErrReported = errors.New("failed")
+
+var (
+	configPath string
+	debug      bool
+	trace      bool
+	settings   *config.Config
+	logCloser  io.Closer
+	logs       = &switchWriter{w: os.Stderr}
+	stdout     = os.Stdout
+	stderr     = os.Stderr
+)
+
+var root = &cobra.Command{
+	Use:           "secscan",
+	Short:         "Find known vulnerabilities in what a product ships, and keep them for every release",
+	SilenceUsage:  true,
+	SilenceErrors: true,
+}
+
+func init() {
+	root.Version = Version
+	root.SetVersionTemplate("{{.Version}}\n")
+	root.Flags().Bool("version", false, "Print the version and exit")
+	root.PersistentFlags().StringVarP(&configPath, "config", "c", "", "User config file (default: XDG secscan/config.toml)")
+	root.PersistentFlags().BoolVarP(&debug, "debug", "d", false, "Verbose diagnostics on stderr")
+	root.PersistentFlags().BoolVar(&trace, "trace", false, "Detailed diagnostics in "+diagnostics.TracePath())
+	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		logger, closer, err := diagnostics.Setup(debug, trace, logs)
+		if err != nil {
+			return fmt.Errorf("set up diagnostics: %w", err)
+		}
+		logCloser = closer
+		slog.SetDefault(logger)
+		path, explicit := configPath, configPath != ""
+		if !explicit {
+			if path, err = config.DefaultPath(); err != nil {
+				return err
+			}
+		}
+		settings, err = config.Load(path, explicit)
+		return err
+	}
+	root.AddCommand(updateCommand(), scanCommand(), rescanCommand(), reportCommand())
+}
+
+// Execute runs the command line, cancelled by an interrupt or SIGTERM.
+func Execute() error {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	defer func() {
+		if logCloser != nil {
+			if err := logCloser.Close(); err != nil {
+				slog.Warn("close trace log", "error", err)
+			}
+		}
+	}()
+	err := root.ExecuteContext(ctx)
+	if err == nil || errors.Is(err, ErrReported) {
+		return err
+	}
+	if fix := datasync.FixOf(err); fix != "" {
+		return fmt.Errorf("secscan: %w\n  Fix: %s", err, fix)
+	}
+	return fmt.Errorf("secscan: %w", err)
+}
+
+// switchWriter sends diagnostics to stderr, or through the display while one is
+// drawing, so log lines do not break the live frame.
+type switchWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *switchWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	w := s.w
+	s.mu.Unlock()
+	return w.Write(p)
+}
+
+func (s *switchWriter) set(w io.Writer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.w = w
+}
+
+// newDisplay starts the display on stderr and routes diagnostics through it.
+func newDisplay() *display.Display {
+	d := display.New(os.Stderr)
+	logs.set(d)
+	return d
+}
+
+// closeDisplay stops the display without a result line.
+func closeDisplay(d *display.Display) {
+	logs.set(os.Stderr)
+	if err := d.Close(); err != nil {
+		slog.Log(context.Background(), diagnostics.TraceLevel, "close display", "error", err)
+	}
+}
+
+// finish prints the result line and stops the display.
+func finish(d *display.Display, mark display.Mark, text string, fields ...any) {
+	logs.set(os.Stderr)
+	if err := d.Finish(mark, text, fields...); err != nil {
+		slog.Log(context.Background(), diagnostics.TraceLevel, "finish display", "error", err)
+	}
+}
+
+// fail prints err as the result line, with its fix, and returns ErrReported. A
+// cancelled run is reported as cancelled.
+func fail(d *display.Display, what string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		finish(d, display.Cancelled, what+" cancelled", "error", "cancelled")
+		return ErrReported
+	}
+	fix := datasync.FixOf(err)
+	fields := []any{"error", err.Error()}
+	if fix != "" {
+		fields = append(fields, "fix", fix)
+	}
+	finish(d, display.Failed, what+" failed: "+err.Error(), fields...)
+	if d.Live() && fix != "" {
+		if _, werr := fmt.Fprintln(os.Stderr, "      Fix: "+fix); werr != nil {
+			slog.Log(context.Background(), diagnostics.TraceLevel, "write fix", "error", werr)
+		}
+	}
+	return ErrReported
+}
+
+// environment opens what every command but report needs. close releases it.
+func environment(ctx context.Context, d *display.Display) (env *scan.Env, closeAll func(), err error) {
+	dbPath, err := store.DefaultPath()
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	cache, err := store.CacheDir()
+	if err != nil {
+		closeStore(st)
+		return nil, nil, err
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		closeStore(st)
+		return nil, nil, fmt.Errorf("find working directory: %w", err)
+	}
+	env = &scan.Env{
+		Config:   settings,
+		Store:    st,
+		Archive:  inventory.NewArchive(settings.Archive),
+		Registry: registry.New(filepath.Join(cache, "layers")),
+		CacheDir: cache,
+		Version:  Version,
+		Display:  d,
+		Cwd:      cwd,
+	}
+	return env, func() { closeStore(st) }, nil
+}
+
+func closeStore(st *store.Store) {
+	if err := st.Close(); err != nil {
+		slog.Log(context.Background(), diagnostics.TraceLevel, "close store", "error", err)
+	}
+}
+
+func closeData(d *scan.Data) {
+	if err := d.Close(); err != nil {
+		slog.Log(context.Background(), diagnostics.TraceLevel, "close Grype database", "error", err)
+	}
+}

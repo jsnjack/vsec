@@ -1,0 +1,131 @@
+{
+  "config": {
+    "protocol_version": "v1.0.0",
+    "scanner_name": "govulncheck",
+    "scanner_version": "v1.10.0",
+    "db": "file:///db",
+    "db_last_modified": "2026-12-04T21:12:45Z",
+    "scan_level": "symbol",
+    "scan_mode": "binary"
+  }
+}
+{
+  "progress": {
+    "message": "Scanning your binary for known vulnerabilities..."
+  }
+}
+{
+  "SBOM": {
+    "go_version": "go1.27.0",
+    "modules": [
+      {"path": "stdlib", "version": "v1.27.0"},
+      {"path": "golang.org/x/net", "version": "v0.59.0"}
+    ]
+  }
+}
+{
+  "osv": {
+    "schema_version": "1.3.1",
+    "id": "GO-2026-6603",
+    "modified": "2026-10-08T22:31:09Z",
+    "aliases": ["CVE-2026-78659"]
+  }
+}
+{
+  "osv": {
+    "schema_version": "1.3.1",
+    "id": "GO-2026-6599",
+    "modified": "2026-10-08T22:31:09Z",
+    "aliases": ["CVE-2026-94448"]
+  }
+}
+{
+  "osv": {
+    "schema_version": "1.3.1",
+    "id": "GO-2026-6605",
+    "modified": "2026-10-08T22:31:09Z",
+    "aliases": ["GHSA-aaaa-bbbb-cccc", "CVE-2026-11111"]
+  }
+}
+{
+  "osv": {
+    "schema_version": "1.3.1",
+    "id": "GO-2026-7000",
+    "modified": "2026-11-01T00:00:00Z"
+  }
+}
+{
+  "osv": {
+    "schema_version": "1.3.1",
+    "id": "GO-2020-0001",
+    "modified": "2024-05-20T16:03:47Z",
+    "aliases": ["CVE-2020-36567"]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-6603",
+    "fixed_version": "v1.27.2",
+    "trace": [{"module": "stdlib", "version": "v1.27.0"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-6599",
+    "fixed_version": "v1.27.2",
+    "trace": [{"module": "stdlib", "version": "v1.27.0"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-6605",
+    "fixed_version": "v1.27.3",
+    "trace": [{"module": "stdlib", "version": "v1.27.0"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7000",
+    "trace": [{"module": "golang.org/x/net", "version": "v0.59.0"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-6603",
+    "fixed_version": "v1.27.2",
+    "trace": [{"module": "stdlib", "version": "v1.27.0", "package": "net/http/internal/http2"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-6605",
+    "fixed_version": "v1.27.3",
+    "trace": [{"module": "stdlib", "version": "v1.27.0", "package": "net/textproto"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7000",
+    "trace": [{"module": "golang.org/x/net", "version": "v0.59.0", "package": "golang.org/x/net/html"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-6603",
+    "fixed_version": "v1.27.2",
+    "trace": [{"module": "stdlib", "version": "v1.27.0", "package": "net/http/internal/http2", "function": "ReadFrameHeader", "receiver": "Framer"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-6603",
+    "fixed_version": "v1.27.2",
+    "trace": [{"module": "stdlib", "version": "v1.27.0", "package": "net/http/internal/http2", "function": "WritePing", "receiver": "Framer"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7000",
+    "trace": [{"module": "golang.org/x/net", "version": "v0.59.0", "package": "golang.org/x/net/html", "function": "Parse"}]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "config": {
+    "protocol_version": "v1.0.0",
+    "scanner_name": "govulncheck",
+    "go_version": "go1.27.4",
+    "scan_level": "symbol",
+    "scan_mode": "source"
+  }
+}
+{
+  "osv": {
+    "id": "GO-2026-7001",
+    "aliases": ["CVE-2026-22222", "GHSA-dddd-eeee-ffff"]
+  }
+}
+{
+  "osv": {
+    "id": "GO-2026-7002",
+    "aliases": ["GHSA-gggg-hhhh-iiii"]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7001",
+    "fixed_version": "v1.4.0",
+    "trace": [{"module": "example.com/lib", "version": "v1.3.0"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7002",
+    "fixed_version": "v2.1.1",
+    "trace": [{"module": "example.com/other", "version": "v2.1.0"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7001",
+    "fixed_version": "v1.4.0",
+    "trace": [{"module": "example.com/lib", "version": "v1.3.0", "package": "example.com/lib/codec"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7002",
+    "fixed_version": "v2.1.1",
+    "trace": [{"module": "example.com/other", "version": "v2.1.0", "package": "example.com/other/v2/parse"}]
+  }
+}
+{
+  "finding": {
+    "osv": "GO-2026-7001",
+    "fixed_version": "v1.4.0",
+    "trace": [
+      {"module": "example.com/lib", "version": "v1.3.0", "package": "example.com/lib/codec", "function": "Decode"},
+      {"module": "example.com/app", "package": "example.com/app", "function": "main", "position": {"filename": "main.go", "line": 12}}
+    ]
+  }
+}

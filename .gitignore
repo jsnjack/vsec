@@ -1,3 +1,4 @@
-bin/
-secscan
+/bin/
+/dist/
 .monova*
+*.log

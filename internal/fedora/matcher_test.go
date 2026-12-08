@@ -1,0 +1,214 @@
+package fedora
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"reflect"
+	"testing"
+
+	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/secscan/internal/inventory"
+)
+
+func storedUpdate(alias, typ, severity, pushed, notes string, builds []bodhiBuild, bugs ...bodhiBug) bodhiUpdate {
+	return bodhiUpdate{Alias: alias, Type: typ, Severity: severity, Notes: notes, Title: builds[0].NVR, DatePushed: &pushed, Builds: builds, Bugs: bugs}
+}
+
+func rpmBuild(nvr string, epoch int) bodhiBuild {
+	return bodhiBuild{NVR: nvr, Epoch: &epoch, Type: "rpm"}
+}
+
+func seedMatcher(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	f44 := []bodhiUpdate{
+		storedUpdate("FEDORA-1", "security", "high", "2026-11-01 01:00:00", "",
+			[]bodhiBuild{rpmBuild("curl-8.18.0-7.fc44", 0)}, secBug("CVE-2026-1000 curl: a")),
+		storedUpdate("FEDORA-2", "security", "medium", "2026-11-10 01:00:00", "Also fixes CVE-2026-1000.",
+			[]bodhiBuild{rpmBuild("curl-8.18.0-9.fc44", 0)}, secBug("CVE-2026-2000 curl: b")),
+		storedUpdate("FEDORA-3", "security", "unspecified", "2026-11-12 01:00:00", "Fixes CVE-2026-4000",
+			[]bodhiBuild{rpmBuild("openssl-3.5.4-2.fc44", 1), rpmBuild("libssh2-1.11.1-3.fc44", 0)}, secBug("CVE-2026-3000 openssl: x")),
+		storedUpdate("FEDORA-4", "security", "low", "2026-11-13 01:00:00", "Security hardening.",
+			[]bodhiBuild{rpmBuild("zlib-1.3.1-5.fc44", 0)}),
+		storedUpdate("FEDORA-5", "security", "high", "2026-11-20 01:00:00", "",
+			[]bodhiBuild{rpmBuild("openssl-3.5.4-4.fc44", 1)}, secBug("CVE-2026-3000 openssl: x")),
+	}
+	f45 := []bodhiUpdate{
+		storedUpdate("FEDORA-45", "security", "high", "2026-11-20 01:00:00", "",
+			[]bodhiBuild{rpmBuild("curl-8.19.0-1.fc45", 0)}, secBug("CVE-2026-9999 curl: c")),
+	}
+	for release, updates := range map[int][]bodhiUpdate{44: f44, 45: f45} {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatalf("begin: %v", err)
+		}
+		if _, err := storeUpdates(ctx, tx, release, updates); err != nil {
+			t.Fatalf("store updates: %v", err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+	}
+}
+
+func pkg(name, version, srpm string, epoch *int) inventory.Package {
+	return inventory.Package{Ecosystem: inventory.RPM, Name: name, Version: version, SourceRPM: srpm, Epoch: epoch, Paths: []string{"/var/lib/rpm/rpmdb.sqlite"}}
+}
+
+// describe reduces matches to "package version id fixed-in advisory severity [whole]".
+func describe(ms []Match) []string {
+	var out []string
+	for _, m := range ms {
+		s := fmt.Sprintf("%s %s %s %s %s %s", m.Package, m.Version, m.ID, m.FixedIn, m.Advisory, m.Severity)
+		if m.WholeUpdate {
+			s += " whole"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestMatcher(t *testing.T) {
+	one := 1
+	cases := []struct {
+		name      string
+		pkgs      []inventory.Package
+		wantMiss  []string
+		wantFixed []string
+	}{
+		{
+			name: "older build misses the later fix; the earliest fix of a CVE counts",
+			pkgs: []inventory.Package{pkg("curl", "8.18.0-8.fc44", "curl-8.18.0-8.fc44.src.rpm", nil)},
+			wantMiss: []string{
+				"curl 8.18.0-8.fc44 CVE-2026-2000 8.18.0-9.fc44 FEDORA-2 Medium",
+			},
+			wantFixed: []string{
+				"curl 8.18.0-8.fc44 CVE-2026-1000 8.18.0-7.fc44 FEDORA-1 High",
+			},
+		},
+		{
+			name: "every binary of a source package is reported",
+			pkgs: []inventory.Package{
+				pkg("curl", "8.18.0-9.fc44", "curl-8.18.0-9.fc44.src.rpm", nil),
+				pkg("libcurl", "8.18.0-6.fc44", "curl-8.18.0-6.fc44.src.rpm", nil),
+			},
+			wantMiss: []string{
+				"libcurl 8.18.0-6.fc44 CVE-2026-1000 8.18.0-7.fc44 FEDORA-1 High",
+				"libcurl 8.18.0-6.fc44 CVE-2026-2000 8.18.0-9.fc44 FEDORA-2 Medium",
+			},
+			wantFixed: []string{
+				"curl 8.18.0-9.fc44 CVE-2026-1000 8.18.0-7.fc44 FEDORA-1 High",
+				"curl 8.18.0-9.fc44 CVE-2026-2000 8.18.0-9.fc44 FEDORA-2 Medium",
+			},
+		},
+		{
+			name: "epoch from the binary; multi-build attribution; severity from another update",
+			pkgs: []inventory.Package{
+				pkg("openssl-libs", "3.5.4-1.fc44", "openssl-3.5.4-1.fc44.src.rpm", &one),
+				pkg("libssh2", "1.11.1-2.fc44", "libssh2-1.11.1-2.fc44.src.rpm", nil),
+			},
+			wantMiss: []string{
+				"libssh2 1.11.1-2.fc44 CVE-2026-4000 1.11.1-3.fc44 FEDORA-3 Unknown whole",
+				"openssl-libs 1:3.5.4-1.fc44 CVE-2026-3000 1:3.5.4-2.fc44 FEDORA-3 High",
+				"openssl-libs 1:3.5.4-1.fc44 CVE-2026-4000 1:3.5.4-2.fc44 FEDORA-3 Unknown whole",
+			},
+		},
+		{
+			name: "a missing epoch is older than any epoch",
+			pkgs: []inventory.Package{pkg("openssl-libs", "3.5.4-9.fc44", "openssl-3.5.4-9.fc44.src.rpm", nil)},
+			wantMiss: []string{
+				"openssl-libs 3.5.4-9.fc44 CVE-2026-3000 1:3.5.4-2.fc44 FEDORA-3 High",
+				"openssl-libs 3.5.4-9.fc44 CVE-2026-4000 1:3.5.4-2.fc44 FEDORA-3 Unknown whole",
+			},
+		},
+		{
+			name:     "an update without a CVE is reported by its id",
+			pkgs:     []inventory.Package{pkg("zlib", "1.3.1-4.fc44", "zlib-1.3.1-4.fc44.src.rpm", nil)},
+			wantMiss: []string{"zlib 1.3.1-4.fc44 FEDORA-4 1.3.1-5.fc44 FEDORA-4 Low"},
+		},
+		{
+			name: "other ecosystems, RPMs without a source package and other releases are ignored",
+			pkgs: []inventory.Package{
+				{Ecosystem: inventory.Python, Name: "curl", Version: "1.0"},
+				pkg("gpg-pubkey", "abc-def", "", nil),
+				pkg("curl", "8.19.0-0.fc45", "curl-8.19.0-0.fc45.src.rpm", nil),
+			},
+			wantFixed: []string{
+				"curl 8.19.0-0.fc45 CVE-2026-1000 8.18.0-7.fc44 FEDORA-1 High",
+				"curl 8.19.0-0.fc45 CVE-2026-2000 8.18.0-9.fc44 FEDORA-2 Medium",
+			},
+		},
+	}
+	st := testStore(t)
+	seedMatcher(t, st.DB())
+	m := NewMatcher(st.DB())
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res, err := m.MatchDetailed(context.Background(), 44, c.pkgs, "worker")
+			if err != nil {
+				t.Fatalf("MatchDetailed: %v", err)
+			}
+			if got := describe(res.Missing); !reflect.DeepEqual(got, c.wantMiss) {
+				t.Errorf("missing =\n%q\nwant\n%q", got, c.wantMiss)
+			}
+			if got := describe(res.FixedInInstalled); !reflect.DeepEqual(got, c.wantFixed) {
+				t.Errorf("fixed in installed =\n%q\nwant\n%q", got, c.wantFixed)
+			}
+		})
+	}
+}
+
+func TestMatchFindingFields(t *testing.T) {
+	st := testStore(t)
+	seedMatcher(t, st.DB())
+	m := NewMatcher(st.DB())
+	got, err := m.Match(context.Background(), 44, []inventory.Package{pkg("zlib", "1.3.1-4.fc44", "zlib-1.3.1-4.fc44.src.rpm", nil)}, "gateway")
+	if err != nil {
+		t.Fatalf("Match: %v", err)
+	}
+	want := []findings.Finding{{
+		Location: "gateway", Ecosystem: "rpm", Package: "zlib", Version: "1.3.1-4.fc44", SourcePackage: "zlib",
+		ID: "FEDORA-4", Severity: findings.Low, FixedIn: "1.3.1-5.fc44", FixState: findings.FixAvailable,
+		Advisory: "FEDORA-4", Matchers: []string{findings.MatcherFedora}, Data: findings.DataFedora,
+		Shipped: true, Paths: []string{"/var/lib/rpm/rpmdb.sqlite"},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Match =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestHasData(t *testing.T) {
+	st := testStore(t)
+	m := NewMatcher(st.DB())
+	ctx := context.Background()
+	cases := []struct {
+		name    string
+		through string
+		want    bool
+	}{
+		{"never synced", "", false},
+		{"first sync in progress", "-", false},
+		{"first sync complete", "2026-12-08T12:00:00Z", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.through != "" {
+				through := c.through
+				if through == "-" {
+					through = ""
+				}
+				if _, err := st.DB().Exec(`INSERT OR REPLACE INTO fedora_sync(release, synced_through, run_started, run_since, run_pages) VALUES (44, ?, '2026-12-08T11:00:00Z', '', 3)`, through); err != nil {
+					t.Fatalf("seed sync state: %v", err)
+				}
+			}
+			got, err := m.HasData(ctx, 44)
+			if err != nil {
+				t.Fatalf("HasData: %v", err)
+			}
+			if got != c.want {
+				t.Errorf("HasData = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

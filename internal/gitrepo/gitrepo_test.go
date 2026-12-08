@@ -1,0 +1,119 @@
+package gitrepo
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"testing"
+)
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func write(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func repo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	write(t, filepath.Join(dir, ".gitignore"), "node_modules/\n*.log\n")
+	write(t, filepath.Join(dir, "requirements.txt"), "requests==2.19.0\n")
+	write(t, filepath.Join(dir, "sub", "package-lock.json"), "{}\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "first")
+	git(t, dir, "tag", "v1")
+	return dir
+}
+
+func TestRepository(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t)
+	write(t, filepath.Join(dir, "node_modules", "x", "package.json"), "{}\n")
+	write(t, filepath.Join(dir, "build.log"), "x\n")
+
+	top, err := Top(ctx, filepath.Join(dir, "sub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, _ := filepath.EvalSymlinks(dir); top != resolved && top != dir {
+		t.Errorf("Top = %s, want %s", top, dir)
+	}
+	if _, err := Top(ctx, t.TempDir()); !errors.Is(err, ErrNotRepository) {
+		t.Errorf("Top outside git = %v, want ErrNotRepository", err)
+	}
+
+	ignored, err := Ignored(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(ignored)
+	if want := []string{"build.log", "node_modules/"}; !reflect.DeepEqual(ignored, want) {
+		t.Errorf("Ignored = %v, want %v", ignored, want)
+	}
+	for _, c := range []struct {
+		path string
+		want bool
+	}{{filepath.Join(dir, "node_modules"), true}, {filepath.Join(dir, "sub"), false}} {
+		got, err := IsIgnored(ctx, c.path)
+		if err != nil || got != c.want {
+			t.Errorf("IsIgnored(%s) = %v, %v; want %v", c.path, got, err, c.want)
+		}
+	}
+
+	n, err := Changes(ctx, dir)
+	if err != nil || n != 0 {
+		t.Errorf("Changes on clean tree = %d, %v", n, err)
+	}
+	write(t, filepath.Join(dir, "requirements.txt"), "requests==2.32.0\n")
+	write(t, filepath.Join(dir, "new.txt"), "x\n")
+	if n, err := Changes(ctx, dir); err != nil || n != 2 {
+		t.Errorf("Changes = %d, %v; want 2", n, err)
+	}
+
+	commit, err := TagCommit(ctx, dir, "v1")
+	if err != nil || len(commit) != 40 {
+		t.Fatalf("TagCommit = %q, %v", commit, err)
+	}
+	if c, err := TagCommit(ctx, dir, "v2"); err != nil || c != "" {
+		t.Errorf("TagCommit(missing) = %q, %v", c, err)
+	}
+	data, ok, err := Show(ctx, dir, commit, "requirements.txt")
+	if err != nil || !ok || string(data) != "requests==2.19.0\n" {
+		t.Errorf("Show = %q, %v, %v", data, ok, err)
+	}
+	if _, ok, err := Show(ctx, dir, commit, ".secscan.toml"); err != nil || ok {
+		t.Errorf("Show(missing) = %v, %v", ok, err)
+	}
+
+	dst := t.TempDir()
+	if err := Archive(ctx, dir, commit, dst); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dst, "sub", "package-lock.json"))
+	if err != nil || string(got) != "{}\n" {
+		t.Errorf("archived file = %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "node_modules")); !os.IsNotExist(err) {
+		t.Errorf("archive contains an ignored directory: %v", err)
+	}
+	if o := Origin(ctx, dir); o != "" {
+		t.Errorf("Origin = %q, want none", o)
+	}
+}

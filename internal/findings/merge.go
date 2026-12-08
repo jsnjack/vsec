@@ -1,0 +1,309 @@
+package findings
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/bmatcuk/doublestar/v4"
+
+	"github.com/jsnjack/secscan/internal/inventory"
+)
+
+// Input is everything the matchers reported for one inventory.
+type Input struct {
+	Inventory  string
+	Location   string
+	Packages   []inventory.Package
+	Grype      []Finding
+	Fedora     []Finding
+	Govuln     []Finding
+	FedoraData bool     // the Fedora matcher had data for the image's release
+	NotShipped []string // globs of files whose packages are not shipped
+}
+
+// CrossCheck compares Grype's RPM findings with the Fedora matcher's.
+type CrossCheck struct {
+	Both       int // reported by both
+	GrypeOnly  int // only Grype: Fedora data may lack the CVE, or Grype's data is wrong
+	FedoraOnly int // only the Fedora matcher: usually CVEs named only in update notes
+}
+
+// Result is the merged findings of one inventory.
+type Result struct {
+	Findings   []Finding
+	CrossCheck CrossCheck
+	OwnedByRPM int // findings dropped because an RPM owns the package's files
+}
+
+// Merge filters, deduplicates and labels the findings of one inventory.
+func Merge(in Input) Result {
+	var res Result
+	owned := map[string]bool{}
+	for _, p := range in.Packages {
+		if p.OwnedByRPM {
+			owned[pkgKey(p.Ecosystem, p.Name, p.Version)] = true
+		}
+	}
+	var all []Finding
+	var grypeRPM []Finding
+	for _, f := range in.Grype {
+		if owned[pkgKey(f.Ecosystem, f.Package, f.Version)] {
+			res.OwnedByRPM++
+			continue
+		}
+		if f.Ecosystem == inventory.RPM && in.FedoraData {
+			grypeRPM = append(grypeRPM, f)
+			continue
+		}
+		all = append(all, f)
+	}
+	fedora := append([]Finding(nil), in.Fedora...)
+	res.CrossCheck = crossCheck(grypeRPM, fedora)
+	all = append(all, fedora...)
+	all = append(all, in.Govuln...)
+	for i := range all {
+		all[i].Inventory = in.Inventory
+		if all[i].Location == "" {
+			all[i].Location = in.Location
+		}
+		all[i].Shipped = shipped(all[i].Paths, in.NotShipped)
+	}
+	res.Findings = dedupe(all)
+	return res
+}
+
+func pkgKey(eco, name, version string) string {
+	return eco + "\x00" + name + "\x00" + normalizeVersion(eco, version)
+}
+
+// normalizeVersion makes Grype's and govulncheck's spellings of a Go version equal.
+func normalizeVersion(eco, v string) string {
+	switch eco {
+	case inventory.Go:
+		return strings.TrimPrefix(v, "v")
+	case inventory.GoStdlib:
+		return strings.TrimPrefix(strings.TrimPrefix(v, "go"), "v")
+	}
+	return v
+}
+
+// shipped reports whether any of the paths is outside the not-shipped globs. A
+// finding without paths is shipped.
+func shipped(paths, notShipped []string) bool {
+	if len(paths) == 0 || len(notShipped) == 0 {
+		return true
+	}
+	for _, p := range paths {
+		rel := strings.TrimPrefix(p, "/")
+		excluded := false
+		for _, g := range notShipped {
+			if ok, err := doublestar.Match(g, rel); err == nil && ok {
+				excluded = true
+				break
+			}
+		}
+		if !excluded {
+			return true
+		}
+	}
+	return false
+}
+
+func ids(f Finding) []string { return append([]string{f.ID}, f.Aliases...) }
+
+// crossCheck compares Grype's RPM findings with the Fedora matcher's, and
+// enriches each Fedora finding Grype confirms: it names Grype as a matcher, and
+// takes Grype's severity when Bodhi gave none and Grype's KEV and EPSS, which
+// Bodhi lacks. fedora is changed in place.
+func crossCheck(grype, fedora []Finding) CrossCheck {
+	var cc CrossCheck
+	byID := map[string][]int{}
+	for i, g := range grype {
+		for _, id := range ids(g) {
+			k := pkgKey(g.Ecosystem, g.Package, g.Version) + "\x00" + id
+			byID[k] = append(byID[k], i)
+		}
+	}
+	confirmed := map[int]bool{}
+	for i := range fedora {
+		f := &fedora[i]
+		hits := map[int]bool{}
+		for _, id := range ids(*f) {
+			for _, gi := range byID[pkgKey(f.Ecosystem, f.Package, f.Version)+"\x00"+id] {
+				hits[gi] = true
+			}
+		}
+		if len(hits) == 0 {
+			cc.FedoraOnly++
+			continue
+		}
+		f.Matchers = append(append([]string{}, f.Matchers...), MatcherGrype)
+		for gi := range hits {
+			confirmed[gi] = true
+			g := grype[gi]
+			if f.Severity == Unknown {
+				f.Severity = g.Severity
+			}
+			f.KEV = f.KEV || g.KEV
+			f.EPSS = max(f.EPSS, g.EPSS)
+		}
+	}
+	cc.Both = len(confirmed)
+	cc.GrypeOnly = len(grype) - cc.Both
+	return cc
+}
+
+// dedupe merges findings of the same package version whose ids or aliases
+// overlap: the alias graph, per package version.
+func dedupe(all []Finding) []Finding {
+	parent := make([]int, len(all))
+	for i := range parent {
+		parent[i] = i
+	}
+	find := func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	owner := map[string]int{}
+	for i, f := range all {
+		base := f.Inventory + "\x00" + f.Location + "\x00" + pkgKey(f.Ecosystem, f.Package, f.Version)
+		for _, id := range ids(f) {
+			key := base + "\x00" + id
+			if j, ok := owner[key]; ok {
+				parent[find(i)] = find(j)
+			} else {
+				owner[key] = i
+			}
+		}
+	}
+	groups := map[int][]int{}
+	var roots []int
+	for i := range all {
+		r := find(i)
+		if _, ok := groups[r]; !ok {
+			roots = append(roots, r)
+		}
+		groups[r] = append(groups[r], i)
+	}
+	out := make([]Finding, 0, len(roots))
+	for _, r := range roots {
+		members := groups[r]
+		merged := all[members[0]]
+		for _, i := range members[1:] {
+			merged = combine(merged, all[i])
+		}
+		out = append(out, finish(merged))
+	}
+	sort.Slice(out, func(i, j int) bool { return less(out[i], out[j]) })
+	return out
+}
+
+// matcherRank orders whose fix information wins: Fedora's own data first.
+var matcherRank = map[string]int{MatcherFedora: 0, MatcherGovulncheck: 1, MatcherGrype: 2, MatcherVendored: 3}
+
+func rank(f Finding) int {
+	best := 9
+	for _, m := range f.Matchers {
+		if r, ok := matcherRank[m]; ok && r < best {
+			best = r
+		}
+	}
+	return best
+}
+
+func combine(a, b Finding) Finding {
+	primary, other := a, b
+	if rank(b) < rank(a) {
+		primary, other = b, a
+	}
+	out := primary
+	out.Matchers = union(a.Matchers, b.Matchers)
+	out.Aliases = union(ids(a), ids(b))
+	out.Paths = union(a.Paths, b.Paths)
+	out.Severity = max(a.Severity, b.Severity)
+	out.KEV = a.KEV || b.KEV
+	out.EPSS = max(a.EPSS, b.EPSS)
+	out.Shipped = a.Shipped || b.Shipped
+	if out.FixState == FixUnknown {
+		out.FixState, out.FixedIn = other.FixState, other.FixedIn
+	}
+	if out.Advisory == "" {
+		out.Advisory = other.Advisory
+	}
+	if out.SourcePackage == "" {
+		out.SourcePackage = other.SourcePackage
+	}
+	// govulncheck decides reachability; the strongest statement wins.
+	out.Reachability = strongest(a.Reachability, b.Reachability)
+	if a.Data == DataAdvisory || b.Data == DataAdvisory {
+		out.Data = DataAdvisory
+	}
+	if a.Data == DataFedora || b.Data == DataFedora {
+		out.Data = DataFedora
+	}
+	return out
+}
+
+var reachRank = map[string]int{ReachUnknown: 0, ReachNotPresent: 1, ReachPresent: 2, ReachCalled: 3}
+
+func strongest(a, b string) string {
+	if reachRank[b] > reachRank[a] {
+		return b
+	}
+	return a
+}
+
+// finish picks the primary id, the lowest CVE when there is one, and sorts lists.
+func finish(f Finding) Finding {
+	all := union(ids(f), nil)
+	primary := f.ID
+	for _, id := range all {
+		if strings.HasPrefix(id, "CVE-") {
+			if !strings.HasPrefix(primary, "CVE-") || id < primary {
+				primary = id
+			}
+		}
+	}
+	f.ID = primary
+	f.Aliases = nil
+	for _, id := range all {
+		if id != primary {
+			f.Aliases = append(f.Aliases, id)
+		}
+	}
+	sort.Strings(f.Matchers)
+	sort.Strings(f.Paths)
+	return f
+}
+
+func union(a, b []string) []string {
+	set := map[string]bool{}
+	var out []string
+	for _, s := range append(append([]string{}, a...), b...) {
+		if s != "" && !set[s] {
+			set[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func less(a, b Finding) bool {
+	if a.Severity != b.Severity {
+		return a.Severity > b.Severity
+	}
+	if a.Package != b.Package {
+		return a.Package < b.Package
+	}
+	if a.Version != b.Version {
+		return a.Version < b.Version
+	}
+	if a.ID != b.ID {
+		return a.ID < b.ID
+	}
+	return a.Location < b.Location
+}
