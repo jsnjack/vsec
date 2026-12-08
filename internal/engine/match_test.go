@@ -2,9 +2,16 @@ package engine
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/anchore/grype/grype/match"
+	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/vulnerability"
+	syftpkg "github.com/anchore/syft/syft/pkg"
+
+	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/secscan/internal/inventory"
 )
 
 func TestGoReleaseVersion(t *testing.T) {
@@ -48,5 +55,75 @@ func TestPrimaryID(t *testing.T) {
 				t.Errorf("primaryID = %s %v, want %s %v", id, aliases, c.wantID, c.wantAliases)
 			}
 		})
+	}
+}
+
+func TestFindingRPM(t *testing.T) {
+	two := 2
+	cases := []struct {
+		name        string
+		version     string
+		epoch       *int
+		advisories  []vulnerability.Advisory
+		state       vulnerability.FixState
+		wantVersion string
+		wantAdv     string
+		wantState   string
+	}{
+		{"epoch already in the version", "2:1.35-9.el10_1", &two, nil, vulnerability.FixStateWontFix, "2:1.35-9.el10_1", "", findings.FixWontFix},
+		{"epoch added from the metadata", "1.35-9.el10_1", &two, nil, vulnerability.FixStateNotFixed, "2:1.35-9.el10_1", "", findings.FixNone},
+		{"advisory kept", "2.39-58.el10_1.7.alma.1", nil, []vulnerability.Advisory{{ID: "ALSA-2025:9431"}}, vulnerability.FixStateFixed, "2.39-58.el10_1.7.alma.1", "ALSA-2025:9431", findings.FixAvailable},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := match.Match{
+				Vulnerability: vulnerability.Vulnerability{
+					Reference:  vulnerability.Reference{ID: "CVE-2025-15281", Namespace: "alma:distro:almalinux:10"},
+					Fix:        vulnerability.Fix{State: c.state, Versions: []string{"0:2.39-113.el10"}},
+					Advisories: c.advisories,
+				},
+				Package: pkg.Package{Name: "glibc", Version: c.version, Type: syftpkg.RpmPkg, Metadata: pkg.RpmMetadata{Epoch: c.epoch}},
+			}
+			f := (&DB{}).finding(m, "almalinux")
+			if f.Version != c.wantVersion || f.Advisory != c.wantAdv || f.FixState != c.wantState {
+				t.Errorf("finding = version %q, advisory %q, state %q; want %q, %q, %q", f.Version, f.Advisory, f.FixState, c.wantVersion, c.wantAdv, c.wantState)
+			}
+		})
+	}
+}
+
+func TestGoVersions(t *testing.T) {
+	cases := []struct {
+		ecosystem string
+		in, want  []string
+	}{
+		{inventory.Go, []string{"1.2.7", "v0.60.0"}, []string{"v1.2.7", "v0.60.0"}},
+		{inventory.GoStdlib, []string{"1.27.5", "go1.26.9"}, []string{"go1.27.5", "go1.26.9"}},
+		{inventory.Python, []string{"1.2.7"}, []string{"1.2.7"}},
+	}
+	for _, c := range cases {
+		if got := goVersions(c.ecosystem, c.in); !slices.Equal(got, c.want) {
+			t.Errorf("goVersions(%s, %v) = %v, want %v", c.ecosystem, c.in, got, c.want)
+		}
+	}
+}
+
+func TestEcosystemOf(t *testing.T) {
+	cases := []struct {
+		typ  syftpkg.Type
+		name string
+		want string
+	}{
+		{syftpkg.GoModulePkg, "stdlib", inventory.GoStdlib},
+		{syftpkg.GoModulePkg, "golang.org/x/net", inventory.Go},
+		{syftpkg.JavaPkg, "tunnel", inventory.Java},
+		{syftpkg.GithubActionWorkflowPkg, "ci", inventory.Actions},
+		{syftpkg.TerraformPkg, "aws", "terraform"},
+		{syftpkg.UnknownPkg, "x", inventory.Other},
+	}
+	for _, c := range cases {
+		if got := ecosystemOf(c.typ, c.name); got != c.want {
+			t.Errorf("ecosystemOf(%s, %s) = %q, want %q", c.typ, c.name, got, c.want)
+		}
 	}
 }

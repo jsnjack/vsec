@@ -71,7 +71,7 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 	v := m.Vulnerability
 	f := findings.Finding{
 		Location:  location,
-		Ecosystem: grypeEcosystem(m.Package),
+		Ecosystem: ecosystemOf(m.Package.Type, m.Package.Name),
 		Package:   m.Package.Name,
 		Version:   m.Package.Version,
 		ID:        v.ID,
@@ -82,7 +82,9 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 	if strings.HasPrefix(v.Namespace, "nvd:") {
 		f.Data = findings.DataNVD
 	}
-	if rm, ok := m.Package.Metadata.(pkg.RpmMetadata); ok && rm.Epoch != nil {
+	// Syft writes an RPM's epoch into its version already when it has one, as
+	// AlmaLinux's tar 2:1.35-9.el10_1.
+	if rm, ok := m.Package.Metadata.(pkg.RpmMetadata); ok && rm.Epoch != nil && !strings.Contains(m.Package.Version, ":") {
 		f.Version = fmt.Sprintf("%d:%s", *rm.Epoch, m.Package.Version)
 	}
 	for _, up := range m.Package.Upstreams {
@@ -103,10 +105,17 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 			f.EPSS = max(f.EPSS, e.EPSS)
 		}
 	}
+	// The distribution's advisory, such as ALSA-2025:9431 or RHSA-2025:9431.
+	for _, a := range v.Advisories {
+		if a.ID != "" && a.ID != f.ID {
+			f.Advisory = a.ID
+			break
+		}
+	}
 	switch v.Fix.State {
 	case vulnerability.FixStateFixed:
 		f.FixState = findings.FixAvailable
-		f.FixedIn = strings.Join(v.Fix.Versions, ", ")
+		f.FixedIn = strings.Join(goVersions(f.Ecosystem, v.Fix.Versions), ", ")
 	case vulnerability.FixStateNotFixed:
 		f.FixState = findings.FixNone
 	case vulnerability.FixStateWontFix:
@@ -120,26 +129,6 @@ func severity(meta *vulnerability.Metadata) findings.Severity {
 		return findings.Unknown
 	}
 	return findings.ParseSeverity(meta.Severity)
-}
-
-func grypeEcosystem(p pkg.Package) string {
-	switch p.Type {
-	case syftpkg.RpmPkg:
-		return inventory.RPM
-	case syftpkg.PythonPkg:
-		return inventory.Python
-	case syftpkg.NpmPkg:
-		return inventory.NPM
-	case syftpkg.GoModulePkg:
-		if p.Name == "stdlib" {
-			return inventory.GoStdlib
-		}
-		return inventory.Go
-	case syftpkg.BinaryPkg:
-		return inventory.Binary
-	default:
-		return inventory.Other
-	}
 }
 
 // primaryID picks the id customers' scanners report, the lowest CVE id when there
@@ -227,4 +216,22 @@ func PURL(ecosystem, name, version string) string {
 		return "pkg:golang/" + name + "@" + version
 	}
 	return ""
+}
+
+// goVersions writes Go fixed versions as Go does, as govulncheck reports them:
+// v1.2.7 for a module and go1.27.5 for the standard library. Grype's data has
+// 1.2.7 for both.
+func goVersions(ecosystem string, versions []string) []string {
+	prefix := map[string]string{inventory.Go: "v", inventory.GoStdlib: "go"}[ecosystem]
+	if prefix == "" {
+		return versions
+	}
+	out := make([]string, len(versions))
+	for i, v := range versions {
+		if v != "" && v[0] >= '0' && v[0] <= '9' {
+			v = prefix + v
+		}
+		out[i] = v
+	}
+	return out
 }

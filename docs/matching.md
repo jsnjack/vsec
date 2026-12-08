@@ -19,6 +19,15 @@ history; an unsaved scan only prints its findings.
   labelled (see [Labels](#labels)).
 - Measured with Grype 0.122.1: 1 to 4 seconds per image, binary or repository,
   including cataloguing.
+- RPMs of other distributions, such as AlmaLinux and RHEL, are matched by Grype
+  alone. Syft writes an RPM's epoch into its version when it knows it
+  (`2:1.35-9.el10_1`); secscan adds the epoch from the RPM header only when the
+  version lacks one. The distribution's advisory (`ALSA-2026:100685`) is kept
+  and shown next to the fix. Checked on 2026-12-08 with almalinux:10: 502 open
+  findings, 59 with a fix.
+- Grype's fixed versions of Go modules lack the `v` (`1.2.7`); secscan writes
+  them as Go and govulncheck do: `v1.2.7`, and `go1.27.5` for the standard
+  library.
 
 ## Fedora matcher
 

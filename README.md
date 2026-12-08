@@ -1,9 +1,9 @@
 # secscan
 
-secscan finds known vulnerabilities in what a product ships (Fedora RPMs, Go,
-Python and npm packages, in images and in lockfiles) and keeps the result for
-every release, so old releases are rescanned against new data without pulling
-their images again.
+secscan finds known vulnerabilities in what a product ships (Fedora and
+AlmaLinux RPMs, Go, Python and npm packages, in images and in lockfiles) and
+keeps the result for every release, so old releases are rescanned against new
+data without pulling their images again.
 
 It uses Grype and Syft as Go libraries and adds what they lack: Fedora
 advisories straight from Bodhi, govulncheck for Go reachability, Fedora's Go

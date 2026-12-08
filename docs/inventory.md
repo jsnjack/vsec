@@ -11,6 +11,11 @@ There are two kinds, and a release is a set of them:
 | Release | A release scan | A release tag | The tag, its commit, and the digest of every image it ships |
 | Base (later) | Daily | The product's base images | Image inventories; shows what the next release would ship |
 
+Packages are grouped by ecosystem: `rpm`, `python`, `npm`, `go`, `go-stdlib`,
+`rust`, `ruby`, `php`, `java`, `dotnet`, `dart`, `swift`, `elixir`, `actions`
+(GitHub Actions a workflow uses) and `binary`. Other Syft package types keep
+Syft's name, such as `terraform`.
+
 Because inventories never change, a rescan only needs new vulnerability data.
 It needs no registry access, and it still works after the registry has deleted
 old images.

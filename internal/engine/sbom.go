@@ -299,23 +299,45 @@ func (s *SBOM) Packages() []inventory.Package {
 }
 
 func ecosystem(p syftpkg.Package) string {
-	switch p.Type {
-	case syftpkg.RpmPkg:
-		return inventory.RPM
-	case syftpkg.PythonPkg:
-		return inventory.Python
-	case syftpkg.NpmPkg:
-		return inventory.NPM
-	case syftpkg.GoModulePkg:
-		if p.Name == "stdlib" {
-			return inventory.GoStdlib
-		}
-		return inventory.Go
-	case syftpkg.BinaryPkg:
-		return inventory.Binary
-	default:
+	return ecosystemOf(p.Type, p.Name)
+}
+
+// ecosystems names Syft's package types as secscan does.
+var ecosystems = map[syftpkg.Type]string{
+	syftpkg.RpmPkg:                  inventory.RPM,
+	syftpkg.PythonPkg:               inventory.Python,
+	syftpkg.NpmPkg:                  inventory.NPM,
+	syftpkg.GoModulePkg:             inventory.Go,
+	syftpkg.RustPkg:                 inventory.Rust,
+	syftpkg.GemPkg:                  inventory.Ruby,
+	syftpkg.PhpComposerPkg:          inventory.PHP,
+	syftpkg.PhpPearPkg:              inventory.PHP,
+	syftpkg.PhpPeclPkg:              inventory.PHP, //nolint:staticcheck // still reported by Syft 1.x
+	syftpkg.JavaPkg:                 inventory.Java,
+	syftpkg.JenkinsPluginPkg:        inventory.Java,
+	syftpkg.DotnetPkg:               inventory.DotNet,
+	syftpkg.DartPubPkg:              inventory.Dart,
+	syftpkg.SwiftPkg:                inventory.Swift,
+	syftpkg.CocoapodsPkg:            inventory.Swift,
+	syftpkg.HexPkg:                  inventory.Elixir,
+	syftpkg.GithubActionPkg:         inventory.Actions,
+	syftpkg.GithubActionWorkflowPkg: inventory.Actions,
+	syftpkg.BinaryPkg:               inventory.Binary,
+}
+
+// ecosystemOf names a package's ecosystem; a type secscan does not name keeps
+// Syft's name.
+func ecosystemOf(t syftpkg.Type, name string) string {
+	if t == syftpkg.GoModulePkg && name == "stdlib" {
+		return inventory.GoStdlib
+	}
+	if e, ok := ecosystems[t]; ok {
+		return e
+	}
+	if t == "" || t == syftpkg.UnknownPkg {
 		return inventory.Other
 	}
+	return string(t)
 }
 
 func closeLogged(c io.Closer) {

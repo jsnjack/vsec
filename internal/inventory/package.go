@@ -2,13 +2,23 @@
 // or one commit ships.
 package inventory
 
-// Ecosystems of packages, as secscan names them.
+// Ecosystems of packages, as secscan names them. Syft's other package types keep
+// Syft's own name, such as terraform.
 const (
 	RPM      = "rpm"
 	Python   = "python"
 	NPM      = "npm"
 	Go       = "go"
 	GoStdlib = "go-stdlib"
+	Rust     = "rust"
+	Ruby     = "ruby"
+	PHP      = "php"
+	Java     = "java"
+	DotNet   = "dotnet"
+	Dart     = "dart"
+	Swift    = "swift"
+	Elixir   = "elixir"
+	Actions  = "actions" // GitHub Actions used by workflows
 	Binary   = "binary"
 	Other    = "other"
 )
