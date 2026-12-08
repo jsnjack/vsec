@@ -144,6 +144,7 @@ type unit struct {
 	Source     []findings.Finding // govulncheck source-mode results
 	Vendored   []inventory.Package
 	NotShipped []string
+	TestOnly   []inventory.ModuleRef
 }
 
 // matched is the result of matching one unit.
@@ -159,7 +160,7 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 	if err != nil {
 		return out, err
 	}
-	in := findings.Input{Inventory: u.ID, Location: u.Location, Packages: u.Packages, Grype: grype, NotShipped: u.NotShipped}
+	in := findings.Input{Inventory: u.ID, Location: u.Location, Packages: u.Packages, Grype: grype, NotShipped: u.NotShipped, TestOnly: u.TestOnly}
 	release, note := fedoraRelease(u.Distro, u.Packages)
 	if note != "" {
 		out.Warnings = append(out.Warnings, note)
@@ -273,7 +274,7 @@ func (d *Data) fedoraMissing(ctx context.Context, release int) string {
 
 // unitFromManifest reads a saved inventory for matching.
 func unitFromManifest(m *inventory.Manifest) (unit, error) {
-	u := unit{ID: m.ID, Location: m.Location, Distro: m.Distro, Vendored: m.Vendored, NotShipped: m.NotShipped}
+	u := unit{ID: m.ID, Location: m.Location, Distro: m.Distro, Vendored: m.Vendored, NotShipped: m.NotShipped, TestOnly: m.TestOnly}
 	data, err := m.File(inventory.SBOMFile)
 	if err != nil {
 		return u, err
@@ -284,6 +285,7 @@ func unitFromManifest(m *inventory.Manifest) (unit, error) {
 		return u, fmt.Errorf("read SBOM of %s: %w", m.ID, err)
 	}
 	u.Packages = s.Packages()
+	markTestOnly(u.Packages, m.TestOnly)
 	for _, name := range m.Extracts() {
 		if _, err := m.File(name); err != nil {
 			return u, err

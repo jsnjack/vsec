@@ -55,9 +55,14 @@ How a release tag becomes a commit and a list of image digests is in
   `go.sum` is ignored. A directory scan also lists the files Syft cannot read,
   such as unpinned requirements and manifests without a lockfile, and scans the
   base images of its Containerfiles.
-- Each package gets a shipped label: lockfiles matching `not_shipped`
-  ([config.md](config.md#product-settings)) and npm packages with
-  `"dev": true` are not shipped.
+- Each package gets a shipped label. Not shipped:
+  - packages of lockfiles matching `not_shipped`
+    ([config.md](config.md#product-settings));
+  - Go modules that Syft lists under a `go.mod` which does not require them.
+    Syft reads the module's packages with their tests, which brings in modules
+    no build links, such as the test dependencies of dependencies. The
+    manifest records them (`test_only`), so a rescan labels them the same way.
+- npm dev dependencies (`"dev": true`) are left out: Syft skips them.
 - Later: for frontend projects whose bundles are built in the image, the webpack
   stats file lists the modules that went into the bundle. Packages in it are marked
   shipped even if the lockfile marks them dev, and packages not in it are marked

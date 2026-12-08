@@ -108,12 +108,17 @@ func shortRef(ref string) string {
 // file whose dependencies are not checked, the base images, and one line for
 // the Containerfiles and compose files.
 func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*baseImage) []report.File {
-	counts := map[string]int{}
+	counts := map[string]int{} // shipped packages per file
+	testOnly := map[string]int{}
 	ecosystems := map[string]string{}
 	for _, p := range pkgs {
 		for _, f := range p.Paths {
 			rel := strings.TrimPrefix(f, "/")
-			counts[rel]++
+			if p.Shipped {
+				counts[rel]++
+			} else {
+				testOnly[rel]++
+			}
 			if ecosystems[rel] == "" {
 				ecosystems[rel] = p.Ecosystem
 			}
@@ -152,6 +157,9 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 		case f.Lockfile || counts[f.Path] > 0:
 			rf := report.File{Path: f.Path, Ecosystem: f.Ecosystem, Packages: counts[f.Path]}
 			var notes []string
+			if n := testOnly[f.Path]; n > 0 {
+				notes = append(notes, fmt.Sprintf("%d more for tests only, not shipped", n))
+			}
 			var manifests, sums []string
 			for _, c := range pins[f.Path] {
 				if strings.HasSuffix(c, ".sum") {
@@ -192,7 +200,7 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 	}
 	// Files Syft read that discover does not know, such as other lockfiles.
 	var extra []string
-	for f := range counts {
+	for f := range ecosystems {
 		if !known[f] {
 			extra = append(extra, f)
 		}

@@ -1,6 +1,9 @@
 package scan
 
 import (
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -24,12 +27,15 @@ func TestDescribeFiles(t *testing.T) {
 		}},
 	}
 	pkg := func(eco, path string) inventory.Package {
-		return inventory.Package{Ecosystem: eco, Paths: []string{"/" + path}}
+		return inventory.Package{Ecosystem: eco, Paths: []string{"/" + path}, Shipped: true}
 	}
+	testOnly := pkg(inventory.Go, "app/go.mod")
+	testOnly.Shipped = false
 	pkgs := []inventory.Package{
 		pkg(inventory.NPM, "src/package-lock.json"),
 		pkg(inventory.NPM, "src/package-lock.json"),
 		pkg(inventory.Go, "app/go.mod"),
+		testOnly,
 		pkg(inventory.Python, "ci/requirements.txt"),
 		pkg(inventory.Java, "util/tunnel.jar"),
 	}
@@ -45,7 +51,7 @@ func TestDescribeFiles(t *testing.T) {
 		warn     bool
 	}{
 		{"src/package-lock.json", 2, "pins package.json, ui/package.json", false},
-		{"app/go.mod", 1, "checksums in go.sum", false},
+		{"app/go.mod", 1, "1 more for tests only, not shipped · checksums in go.sum", false},
 		{"ci/requirements.txt", 2, "1 not pinned, versions chosen at install time: requests", true},
 		{"tools/package.json", 3, "no lockfile: versions chosen at install time, not checked", true},
 		{"util/tunnel.jar", 1, "", false},
@@ -72,5 +78,37 @@ func TestDescribeFiles(t *testing.T) {
 	}
 	if got := listPaths("Containerfile", []string{"a/x", "b/y"}); !strings.HasPrefix(got, "a/x") {
 		t.Errorf("listPaths at the top directory = %q", got)
+	}
+}
+
+func TestGoTestOnly(t *testing.T) {
+	root := t.TempDir()
+	mod := "module example.com/app\n\ngo 1.26\n\nrequire (\n\tgithub.com/gorilla/websocket v1.5.3\n\tgolang.org/x/net v0.59.0 // indirect\n)\n\nreplace golang.org/x/net => example.com/fork/net v0.59.1\n"
+	if err := os.MkdirAll(filepath.Join(root, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "app", "go.mod"), []byte(mod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name, file string) inventory.Package {
+		return inventory.Package{Ecosystem: inventory.Go, Name: name, Version: "v1.0.0", Paths: []string{file}, Shipped: true}
+	}
+	pkgs := []inventory.Package{
+		mk("github.com/gorilla/websocket", "/app/go.mod"),
+		mk("example.com/fork/net", "/app/go.mod"), // a replacement
+		mk("github.com/stretchr/testify", "/app/go.mod"),
+		mk("github.com/stretchr/testify", "/bin/app"), // linked into a binary: shipped
+		mk("github.com/kr/pretty", "/missing/go.mod"), // go.mod not readable: shipped
+	}
+	refs := goTestOnly(root, pkgs)
+	want := []inventory.ModuleRef{{File: "/app/go.mod", Module: "github.com/stretchr/testify", Version: "v1.0.0"}}
+	if !reflect.DeepEqual(refs, want) {
+		t.Fatalf("goTestOnly = %v, want %v", refs, want)
+	}
+	markTestOnly(pkgs, refs)
+	for i, shipped := range []bool{true, true, false, true, true} {
+		if pkgs[i].Shipped != shipped {
+			t.Errorf("%s in %v: shipped %v, want %v", pkgs[i].Name, pkgs[i].Paths, pkgs[i].Shipped, shipped)
+		}
 	}
 }

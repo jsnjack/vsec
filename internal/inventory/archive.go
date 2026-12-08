@@ -65,7 +65,10 @@ type Manifest struct {
 	// with, so a rescan labels and matches it the same way.
 	NotShipped []string  `json:"not_shipped,omitempty"`
 	Vendored   []Package `json:"vendored,omitempty"`
-	Dir        string    `json:"-"` // absolute directory
+	// TestOnly lists the Go modules Syft found under a go.mod that does not
+	// require them: dependencies of tests, which no build links.
+	TestOnly []ModuleRef `json:"test_only,omitempty"`
+	Dir      string      `json:"-"` // absolute directory
 }
 
 // ImageID returns the inventory id of an image.

@@ -19,6 +19,9 @@ type Input struct {
 	Govuln     []Finding
 	FedoraData bool     // the Fedora matcher had data for the image's release
 	NotShipped []string // globs of files whose packages are not shipped
+	// TestOnly are Go modules listed under a go.mod only for tests: not shipped
+	// from that file.
+	TestOnly []inventory.ModuleRef
 }
 
 // CrossCheck compares Grype's RPM findings with the Fedora matcher's.
@@ -61,12 +64,16 @@ func Merge(in Input) Result {
 	res.CrossCheck = crossCheck(grypeRPM, fedora)
 	all = append(all, fedora...)
 	all = append(all, in.Govuln...)
+	testOnly := map[string]bool{}
+	for _, m := range in.TestOnly {
+		testOnly[m.File+"\x00"+pkgKey(inventory.Go, m.Module, m.Version)] = true
+	}
 	for i := range all {
 		all[i].Inventory = in.Inventory
 		if all[i].Location == "" {
 			all[i].Location = in.Location
 		}
-		all[i].Shipped = shipped(all[i].Paths, in.NotShipped)
+		all[i].Shipped = shipped(all[i], in.NotShipped, testOnly)
 	}
 	res.Findings = dedupe(all)
 	return res
@@ -87,13 +94,17 @@ func normalizeVersion(eco, v string) string {
 	return v
 }
 
-// shipped reports whether any of the paths is outside the not-shipped globs. A
+// shipped reports whether f was found in any file that ships it: a file outside
+// the not-shipped globs, which does not list f's Go module for tests only. A
 // finding without paths is shipped.
-func shipped(paths, notShipped []string) bool {
-	if len(paths) == 0 || len(notShipped) == 0 {
+func shipped(f Finding, notShipped []string, testOnly map[string]bool) bool {
+	if len(f.Paths) == 0 {
 		return true
 	}
-	for _, p := range paths {
+	for _, p := range f.Paths {
+		if testOnly[p+"\x00"+pkgKey(f.Ecosystem, f.Package, f.Version)] {
+			continue
+		}
 		rel := strings.TrimPrefix(p, "/")
 		excluded := false
 		for _, g := range notShipped {

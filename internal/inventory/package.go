@@ -23,6 +23,13 @@ const (
 	Other    = "other"
 )
 
+// ModuleRef names one module version listed under one file.
+type ModuleRef struct {
+	File    string `json:"file"` // as in Package.Paths, such as /src/backend/go.mod
+	Module  string `json:"module"`
+	Version string `json:"version"`
+}
+
 // Package is one package of an inventory, independent of Syft's types so that
 // matchers other than Grype can read it.
 type Package struct {

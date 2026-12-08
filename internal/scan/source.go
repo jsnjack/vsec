@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/jsnjack/secscan/internal/govuln"
 	"github.com/jsnjack/secscan/internal/inventory"
 	"github.com/jsnjack/secscan/internal/vendored"
+	"golang.org/x/mod/modfile"
 )
 
 // sourceInventory is a catalogued source tree, ready to match and to save.
@@ -44,6 +46,8 @@ func takeSource(ctx context.Context, env *Env, d *Data, root string, t tree, pro
 	}
 	src := &sourceInventory{files: map[string][]byte{inventory.SBOMFile: sbom.Bytes()}}
 	pkgs := s.Packages()
+	testOnly := goTestOnly(root, pkgs)
+	markTestOnly(pkgs, testOnly)
 	lockfiles := map[string]bool{}
 	var modules []string
 	for _, p := range pkgs {
@@ -75,8 +79,90 @@ func takeSource(ctx context.Context, env *Env, d *Data, root string, t tree, pro
 		Source:     goFindings,
 		Vendored:   vendored.Packages(product.Vendored),
 		NotShipped: product.NotShipped,
+		TestOnly:   testOnly,
 	}
 	return src, nil
+}
+
+// goTestOnly lists the Go modules Syft found under a go.mod that does not
+// require them. Syft loads a module's packages with their tests, which brings in
+// modules no build links, such as the test dependencies of dependencies; go.mod
+// requires every module a build of the main module needs.
+func goTestOnly(root string, pkgs []inventory.Package) []inventory.ModuleRef {
+	required := map[string]map[string]bool{} // go.mod → module paths it needs
+	var out []inventory.ModuleRef
+	for _, p := range pkgs {
+		if p.Ecosystem != inventory.Go {
+			continue
+		}
+		for _, f := range p.Paths {
+			if path.Base(f) != "go.mod" {
+				continue
+			}
+			req, ok := required[f]
+			if !ok {
+				req = goModRequires(filepath.Join(root, filepath.FromSlash(f)))
+				required[f] = req
+			}
+			if req != nil && !req[p.Name] {
+				out = append(out, inventory.ModuleRef{File: f, Module: p.Name, Version: p.Version})
+			}
+		}
+	}
+	return out
+}
+
+// goModRequires returns the module paths a go.mod names: its own, the modules
+// it requires and their replacements; nil when it cannot be read.
+func goModRequires(file string) map[string]bool {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	mf, err := modfile.Parse(file, data, nil)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	if mf.Module != nil {
+		out[mf.Module.Mod.Path] = true
+	}
+	for _, r := range mf.Require {
+		out[r.Mod.Path] = true
+	}
+	for _, r := range mf.Replace {
+		if out[r.Old.Path] {
+			out[r.New.Path] = true
+		}
+	}
+	return out
+}
+
+// markTestOnly labels the packages that every file lists for tests only as not
+// shipped.
+func markTestOnly(pkgs []inventory.Package, refs []inventory.ModuleRef) {
+	if len(refs) == 0 {
+		return
+	}
+	set := map[inventory.ModuleRef]bool{}
+	for _, r := range refs {
+		set[r] = true
+	}
+	for i, p := range pkgs {
+		if p.Ecosystem != inventory.Go || len(p.Paths) == 0 {
+			continue
+		}
+		all := true
+		for _, f := range p.Paths {
+			if !set[inventory.ModuleRef{File: f, Module: p.Name, Version: p.Version}] {
+				all = false
+				break
+			}
+		}
+		if all {
+			pkgs[i].Shipped = false
+		}
+	}
 }
 
 // sourceGovuln runs govulncheck on each Go module, two at a time. It needs the go

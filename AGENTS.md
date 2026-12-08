@@ -230,6 +230,9 @@ secscan reads the logins `podman login` and `docker login` already saved.
 - Syft drops requirements without a version (`requests`, `boto3>=1.30`) and
   reads no manifest without a lockfile; `internal/discover` finds and counts
   them so the report can flag them.
+- Syft's go.mod cataloguer loads the module's packages with their tests, so it
+  lists modules the go.mod does not require (18 of 70 in one repository).
+  No build links them; `scan.goTestOnly` labels them not shipped.
 - Test requirements files often repeat every runtime pin; deduplicate.
 - Findings from NVD data (`nvd:language:*`) are less precise than advisory
   data; label them.
