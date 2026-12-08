@@ -9,7 +9,7 @@ tables:
 |---|---|
 | stderr | One logfmt line per finished task, a `progress` line every 30 s per running task, `warning` lines, and one `result=` line at the end |
 | stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`) |
-| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended per command: counts by severity, failures and warnings, and the open critical and high findings |
+| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended per command: counts by severity, failures and warnings, the upgrades to make first, and the open critical and high findings with links |
 | Exit status | 0 on success, also with open findings; 1 on any error, a failed source, an image that could not be read, or stale data |
 
 wakeci runs tasks through pipes, so it always gets this output; a developer's
@@ -41,8 +41,11 @@ result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 hi
 One row per finding, all ecosystems, sorted by severity. Columns:
 
 ```
-severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory
+severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory url
 ```
+
+`url` is the page that explains the id ([reports.md](reports.md#secscan-report)).
+New columns are added at the end, so column numbers stay valid.
 
 Lists are comma-separated; values never contain tabs or newlines. `open` is
 `true` for findings that count (shipped, and for Go not ruled out by

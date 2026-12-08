@@ -181,3 +181,113 @@ func readFile(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	return string(data), err
 }
+
+func TestTerminalSourceScan(t *testing.T) {
+	list := []findings.Finding{
+		{Location: "source", Ecosystem: "npm", Package: "cross-spawn", Version: "7.0.6", ID: "CVE-2026-137199", Severity: findings.Critical, Shipped: true, FixedIn: "7.1.0", FixState: findings.FixAvailable, Paths: []string{"/package-lock.json", "/docs/package-lock.json", "/web/package-lock.json"}},
+		{Location: "source", Ecosystem: "npm", Package: "cross-spawn", Version: "7.0.6", ID: "CVE-2026-137197", Severity: findings.High, Shipped: true, FixedIn: "7.1.1", FixState: findings.FixAvailable, Paths: []string{"/package-lock.json", "/docs/package-lock.json", "/web/package-lock.json"}},
+		{Location: "source", Ecosystem: "go", Package: "golang.org/x/text", Version: "v0.31.0", ID: "CVE-2026-56851", Severity: findings.High, Shipped: true, Reachability: findings.ReachNotPresent, Paths: []string{"/go.mod"}},
+		{Location: "quay.io/almalinux/almalinux:10", Ecosystem: "rpm", Package: "tar", Version: "2:1.35-9.el10_1", ID: "CVE-2005-2541", Severity: findings.Medium, Shipped: true, FixState: findings.FixWontFix},
+		{Location: "quay.io/almalinux/almalinux:10", Ecosystem: "rpm", Package: "tar", Version: "2:1.35-9.el10_1", ID: "CVE-2025-45582", Severity: findings.Medium, Shipped: true, FixState: findings.FixNone},
+	}
+	h := Header{Title: "~/src/app", Files: []File{
+		{Path: "2 Containerfiles", Ecosystem: "container", Packages: -1, Note: "1 base image read"},
+		{Path: "package-lock.json", Ecosystem: "npm", Packages: 1612, Note: "pins package.json"},
+		{Path: "quay.io/almalinux/almalinux:10", Ecosystem: "image", Packages: 140, Note: "base image of Containerfile"},
+		{Path: ".github/workflows/ci.yml", Ecosystem: "actions", Packages: 3},
+		{Path: "ci/requirements.txt", Ecosystem: "python", Packages: 0, Note: "1 package not pinned: requests", Warn: true},
+	}}
+	var b bytes.Buffer
+	if err := Terminal(&b, false, h, list); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, w := range []string{
+		"Scanned 3 files, 1 base image · 1,755 packages",
+		"1,612 packages  pins package.json",
+		"! ci/requirements.txt",
+		"→ 7.1.0", "npm · package-lock.json and 2 more",
+		"CVE-2026-56851    not affected", "go · go.mod",
+		"CVE-2005-2541 +1", "no fix yet · 1 won't fix", "rpm · almalinux:10",
+		"Fix first", "cross-spawn 7.0.6 → 7.1.1  fixes 1 critical, 1 high  npm · package-lock.json and 2 more",
+		"4 open findings · 2 with a fix · 1 not affected (vulnerable code not used)",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+	// Languages first, then ecosystems secscan does not name, then base images
+	// and container files.
+	last := -1
+	for _, eco := range []string{"python ", "npm ", "actions ", "image ", "container "} {
+		i := strings.Index(out, "    "+eco)
+		if i <= last {
+			t.Errorf("%q is out of order in the Scanned section:\n%s", eco, out)
+		}
+		last = i
+	}
+	var colored bytes.Buffer
+	if err := Terminal(&colored, true, h, list); err != nil {
+		t.Fatal(err)
+	}
+	if link := "\x1b]8;;https://nvd.nist.gov/vuln/detail/CVE-2026-137199\x1b\\CVE-2026-137199\x1b]8;;\x1b\\"; !strings.Contains(colored.String(), link) {
+		t.Errorf("no terminal link to the CVE:\n%q", colored.String())
+	}
+}
+
+func TestTerminalOneImage(t *testing.T) {
+	img := "quay.io/almalinuxorg/almalinux@sha256:fe654a753668"
+	list := []findings.Finding{
+		{Location: img, Ecosystem: "rpm", Package: "curl", Version: "8.12.1-6.el10", ID: "CVE-2025-14017", Severity: findings.High, Shipped: true, FixedIn: "8.12.1-9.el10_3", FixState: findings.FixAvailable, Advisory: "ALSA-2026:100685"},
+		{Location: img, Ecosystem: "rpm", Package: "sed", Version: "4.9-5.el10", ID: "CVE-2026-5958", Severity: findings.Medium, Shipped: true, FixState: findings.FixNone},
+	}
+	var b bytes.Buffer
+	if err := Terminal(&b, false, Header{Title: "quay.io/almalinuxorg/almalinux:10", Unit: "images"}, list); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	// The header names the image; the rows do not repeat it.
+	if strings.Contains(out, "· almalinux") {
+		t.Errorf("rows repeat the only image:\n%s", out)
+	}
+	for _, w := range []string{"rpm · ALSA-2026:100685\n", "no fix yet         rpm\n", "fixes 1 high  rpm\n"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+}
+
+func TestURL(t *testing.T) {
+	for id, want := range map[string]string{
+		"CVE-2026-1":             "https://nvd.nist.gov/vuln/detail/CVE-2026-1",
+		"GHSA-537c-gmf6-5ccf":    "https://github.com/advisories/GHSA-537c-gmf6-5ccf",
+		"GO-2026-6278":           "https://pkg.go.dev/vuln/GO-2026-6278",
+		"FEDORA-2026-2f88b83676": "https://bodhi.fedoraproject.org/updates/FEDORA-2026-2f88b83676",
+		"RHSA-2025:9431":         "https://access.redhat.com/errata/RHSA-2025:9431",
+		"ALSA-2025:9431":         "https://osv.dev/vulnerability/ALSA-2025:9431",
+		"PYSEC-2024-1":           "https://osv.dev/vulnerability/PYSEC-2024-1",
+	} {
+		if got := URL(id); got != want {
+			t.Errorf("URL(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestCompareVersions(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"7.1.1", "7.1.0", 1},
+		{"2.10.0", "2.9.9", 1},
+		{"v1.5.4", "v1.5.4", 0},
+		{"1:1.0-1.fc44", "2.0-1.fc44", 1},
+		{"2.39-113.el10", "2.39-58.el10_1.7", 1},
+		{"46.0.5", "50.0.0", -1},
+	}
+	for _, c := range cases {
+		if got := compareVersions(c.a, c.b); got != c.want {
+			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}

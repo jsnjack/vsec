@@ -10,30 +10,49 @@ UTC`). Run `secscan update && secscan rescan` first for current findings. `secsc
 any target ([scan.md](scan.md)), with a header that names the target and
 whether it was saved.
 
-Layout, in grm's style: a header with the release and data snapshot, then one
-section per severity with its count, then the result line.
+Layout, in grm's style: a header with the release and data snapshot, one
+section per severity with its count, the upgrades to make first, then the
+result line.
 
 ```
   product-a v1.4.2 · commit aaa2dfb · 20 images · snapshot 2026-12-08 12:40 UTC
 
   Critical 1
-    certifi 2026.6.17          GHSA-6q48-6c7w-9gw2   → 2026.10.18   python · worker
+    certifi 2026.6.17          GHSA-6q48-6c7w-9gw2   → 2026.10.18      python · worker
   High 21
-    curl 8.18.0-6.fc44         CVE-2026-11352 +8      → 8.18.0-9     rpm · FEDORA-2026-2f88b83676 · 12 images
-    golang.org/x/net v0.59.0   GO-2026-6603           not present    go · gateway
+    curl 8.18.0-6.fc44         CVE-2026-11352 +8     → 8.18.0-9.fc44   rpm · FEDORA-2026-2f88b83676 · worker and 11 more
+    golang.org/x/net v0.59.0   GO-2026-6603          not affected      go · gateway
+    expat 2.7.3-2.fc44         CVE-2026-137992 +1    no fix yet        rpm · worker
     …
   Medium 40
     …
 
-  ! 140 findings in 20 images · 3 not shipped · 8 not affected (Go code not present)
+  Fix first
+    curl 8.18.0-6.fc44 → 8.18.0-9.fc44   fixes 3 high, 4 medium, 1 low   rpm · worker and 11 more
+    …
+    and 30 more upgrades
+
+  ! 140 open findings in 20 images · 52 with a fix · 3 not shipped · 8 not affected (vulnerable code not used)
 ```
 
-- One line per vulnerability and package version; `+8` counts the other ids of
-  the same Fedora update, listed in `--debug` output for now.
-- `→ version` is the fixed version; "not present" marks govulncheck's
-  not-affected result, shown but not counted as open.
-- Where a finding comes from: ecosystem, the Fedora update id for RPMs, and the
-  images or files it was found in.
+- One line per vulnerability and package version. RPM findings fixed by the
+  same update (`FEDORA-…`, AlmaLinux's `ALSA-…`) share a line, and so do the
+  findings of a package version that has no fix; `+8` counts the other ids,
+  which the TSV lists.
+- Ids link to their explanation, on terminals that support links (OSC 8) and
+  in the Markdown summary: CVE ids to NVD, `GHSA-` to GitHub, `GO-` to
+  pkg.go.dev, `FEDORA-` to Bodhi, Red Hat errata to Red Hat, any other id to
+  OSV.
+- The fix column: `→ version` is the fixed version; "no fix yet" adds "N won't
+  fix" when the distribution has decided not to fix some; "not affected" is
+  govulncheck's finding that the vulnerable code is not used, shown but not
+  counted as open; "fix unknown" means the data has no fix state.
+- Where a finding comes from: the ecosystem, the advisory of an RPM fix, "NVD"
+  for findings from NVD data, and the images or files: two by name, or the
+  first and how many more. When every finding has the same one, as in a scan
+  of one image, it is left out, because the header names it.
+- Fix first lists the 10 upgrades that fix the most severe findings: for each
+  package version and location, the lowest version that fixes all its findings.
 - Without a terminal or in CI: one TSV row per finding with a header row on
   stdout, a `result=` logfmt line on stderr, and a Markdown summary appended to
   `$WAKE_SUMMARY` and `$GITHUB_STEP_SUMMARY` ([ci.md](ci.md)).
