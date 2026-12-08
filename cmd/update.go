@@ -66,9 +66,9 @@ func updateCommand() *cobra.Command {
 	}
 }
 
-// fedoraReleases returns the Fedora releases to sync: those Bodhi lists as
-// current and those a scan asked for. Without Bodhi's list, the releases synced
-// before are used.
+// fedoraReleases returns the Fedora releases to sync: those Bodhi still supports
+// (with Rawhide), the newest archived one, and every release a saved inventory
+// or a scan met. Without Bodhi's list, the releases synced before are used.
 func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *display.Display) []int {
 	task := d.Task("fedora-releases", "Fedora releases")
 	set := map[int]bool{}
@@ -79,7 +79,7 @@ func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *
 	for _, r := range wanted {
 		set[r] = true
 	}
-	current, err := pool.CurrentReleases(ctx)
+	current, err := pool.SyncReleases(ctx)
 	if err != nil {
 		prev, perr := st.LatestSnapshot(ctx)
 		if perr == nil && prev != nil {

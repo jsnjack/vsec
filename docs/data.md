@@ -108,10 +108,16 @@ implementation.
 
 ## Freshness
 
-- `scan`, `rescan` and `report` refuse to work from data older than `max_age`
-  (default 36 hours; [config.md](config.md)). The error names the stale source and ends with
-  `Fix: run secscan update`. Grype's own default limit is 5 days; secscan's is
-  stricter.
+- `scan` and `rescan` refuse to work when the Grype or Go database is older
+  than `max_age` (default 36 hours; [config.md](config.md)). The error names
+  the stale source and ends with `Fix: run secscan update`. Grype's own default
+  limit is 5 days; secscan's is stricter.
+- A Fedora release that is stale or was never synced does not stop a scan,
+  because it matters only to images of that release. Those images get a
+  warning: stale data is still used, and a release without data falls back to
+  Grype's Fedora data and is synced by the next `update`.
+- `report` reads the findings history and needs no fresh data; its header says
+  when the release was last matched.
 - `update` prints the age of every source in its result.
 - Reports print the snapshot they were built from.
 

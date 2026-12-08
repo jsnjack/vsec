@@ -22,6 +22,23 @@ history; an unsaved scan only prints its findings.
 
 ## Fedora matcher
 
+Which release's data applies: the image's `/etc/os-release` `VERSION_ID`,
+checked against the release tags of its RPMs (`.fc44` in `8.18.0-6.fc44`).
+
+- Rawhide images report the coming release (46) and hold builds of it and of
+  the previous one; both are matched against the Rawhide data.
+- ELN images say Fedora (42 on 2026-12-08) but none of their RPMs is a Fedora
+  build (`.eln150`). They are not matched against Fedora data, with a warning;
+  Grype's findings for them may not fit either.
+- An image without `/etc/os-release` (built with `dnf --installroot`, for
+  example) is matched as the release most of its RPMs were built for, with a
+  warning. Grype cannot match its RPMs at all.
+- An image of a release without synced data falls back to Grype's Fedora data
+  with a warning, and the next `update` syncs that release.
+
+Checked on 2026-12-08 with fedora 42, 43, 45 and rawhide, fedora-minimal
+rawhide, fedora-toolbox 44, fedora-bootc 44, fedora-coreos stable and ELN.
+
 1. Group the RPMs of an inventory by source package (`SOURCERPM`). The
    installed epoch comes from the binary package's EPOCH tag, because source RPM
    file names carry no epoch.

@@ -14,21 +14,28 @@ inventories ([scan.md](scan.md#rescan)).
 | Fedora, one per release | Bodhi updates pushed since the last sync | Every stable update: 318 pages of 100 for Fedora 44 | One request per release: 12–13 s for a day of updates (58 for F44, 62 for F45) |
 | Go vulnerability database | Index, then only entries modified since the last sync | Not measured yet | Not measured yet |
 
-Fedora releases synced: every release that Bodhi lists as current
-(`/releases/?state=current`, `FEDORA` prefix only: F44 and F45 on
-2026-12-08), every older release found in a saved inventory, and every release
-a scan found no data for. The Fedora data itself is described in
-[data.md](data.md#fedora-advisory-store).
+Fedora releases synced, so that any Fedora image is matched on Bodhi data:
+
+- every release Bodhi still supports: the current ones and Branched or Rawhide,
+  which Bodhi lists as pending or frozen (F44, F45 and F46 Rawhide on
+  2026-12-08);
+- the newest archived release, because images stay on a release for months
+  after its end of life (F43, end of life 2026-12-02);
+- every other release found in a saved inventory or met by a scan.
+
+Flatpak, container, EPEL and ELN releases are left out. First syncs measured
+on 2026-12-08: F44 318 pages, F43 366, F45 193, F46 Rawhide 101. The Fedora
+data itself is described in [data.md](data.md#fedora-advisory-store).
 
 ## Parallelism
 
 - Every source runs in its own goroutine from the start. One slow or failing
   source does not delay or stop the others.
-- Bodhi pages are fetched by a shared pool of workers, 4 by default. The first
+- Bodhi pages are fetched by a shared pool of workers, 8 by default. The first
   page gives the page count; the remaining pages are queued at once. Measured:
-  4 pages in parallel took 24.5 s, the same as one page alone, so the first sync
-  of Fedora 44 (318 pages) takes about 33 minutes with 4 workers instead of over
-  two hours. Raise the default only after measuring how Bodhi reacts.
+  4 pages in parallel took 24.5 s and 8 pages 19.9 s, the same as one page
+  alone, without errors. Raise the default only after measuring how Bodhi
+  reacts.
 - One HTTP client per source with keep-alive and compression.
 - Retries with exponential backoff and jitter on connection resets, 429 and 5xx;
   `Retry-After` is honoured. A request that fails after its retries fails its
@@ -108,9 +115,10 @@ ok task=fedora-44 updates=58 security=9 cves=21 changed=true duration=12s
 result=ok sources=4 changed=3 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
 ```
 
-The first sync of a Fedora release fetches its whole Bodhi history: about 30
-minutes for Fedora 44 and 45 together with 4 workers (measured 2026-12-08: 511
-pages in 29 minutes; 1,775 updates for Fedora 44, 1,098 for Fedora 45). Run it once on the machine or CI workspace
+The first sync of a Fedora release fetches its whole Bodhi history. With 4
+workers, Fedora 44 and 45 took 29 minutes (measured 2026-12-08: 511 pages;
+1,775 updates for Fedora 44, 1,098 for Fedora 45). With 8 workers and Fedora
+43 and 46 added, expect about 30 to 40 minutes. Run it once on the machine or CI workspace
 that keeps the store; later runs fetch one page per release.
 
 ## Code

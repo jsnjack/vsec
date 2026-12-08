@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jsnjack/secscan/internal/inventory"
 	"github.com/jsnjack/secscan/internal/store"
 )
 
@@ -36,23 +37,29 @@ func TestCheckFresh(t *testing.T) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	fresh := store.SourceState{Name: "govulndb", CheckedAt: now.Add(-time.Hour)}
 	tests := []struct {
-		name    string
-		sources []store.SourceState
-		want    string // "" for no error
+		name      string
+		sources   []store.SourceState
+		wantErr   string // "" for no error
+		wantStale map[int]string
 	}{
-		{"fresh", []store.SourceState{fresh, {Name: "grype-db", CheckedAt: now.Add(-time.Hour), DataTime: now.Add(-30 * time.Hour)}}, ""},
-		{"never updated", []store.SourceState{fresh, {Name: "fedora-44"}}, "fedora-44 (never updated)"},
-		{"checked too long ago", []store.SourceState{{Name: "govulndb", CheckedAt: now.Add(-40 * time.Hour)}}, "govulndb (40h0m0s old)"},
-		{"Grype build too old", []store.SourceState{{Name: "grype-db", CheckedAt: now, DataTime: now.Add(-6 * 24 * time.Hour)}}, "grype-db (built 144h0m0s ago)"},
+		{"fresh", []store.SourceState{fresh, {Name: "grype-db", CheckedAt: now.Add(-time.Hour), DataTime: now.Add(-30 * time.Hour)}, {Name: "fedora-44", CheckedAt: now}}, "", map[int]string{}},
+		{"Go database never updated", []store.SourceState{{Name: "govulndb"}}, "govulndb (never updated)", nil},
+		{"checked too long ago", []store.SourceState{{Name: "govulndb", CheckedAt: now.Add(-40 * time.Hour)}}, "govulndb (40h0m0s old)", nil},
+		{"Grype build too old", []store.SourceState{{Name: "grype-db", CheckedAt: now, DataTime: now.Add(-6 * 24 * time.Hour)}}, "grype-db (built 144h0m0s ago)", nil},
+		{"stale Fedora releases do not stop a scan", []store.SourceState{fresh, {Name: "fedora-43"}, {Name: "fedora-44", CheckedAt: now.Add(-50 * time.Hour)}}, "",
+			map[int]string{43: "never updated", 44: "50h0m0s old"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckFresh(&store.Snapshot{Sources: tt.sources}, 36*time.Hour, now)
+			stale, err := CheckFresh(&store.Snapshot{Sources: tt.sources}, 36*time.Hour, now)
 			switch {
-			case tt.want == "" && err != nil:
-				t.Errorf("unexpected error: %v", err)
-			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
-				t.Errorf("error %v, want one naming %q", err, tt.want)
+			case tt.wantErr == "" && err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+				t.Fatalf("error %v, want one naming %q", err, tt.wantErr)
+			}
+			if tt.wantErr == "" && !reflect.DeepEqual(stale, tt.wantStale) {
+				t.Errorf("stale Fedora %v, want %v", stale, tt.wantStale)
 			}
 		})
 	}
@@ -101,5 +108,44 @@ func TestGlobEscape(t *testing.T) {
 		if got := globMeta.ReplaceAllString(in, `\$0`); got != want {
 			t.Errorf("escape(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestFedoraRelease(t *testing.T) {
+	rpm := func(versions ...string) []inventory.Package {
+		var out []inventory.Package
+		for _, v := range versions {
+			out = append(out, inventory.Package{Ecosystem: inventory.RPM, Name: "p", Version: v})
+		}
+		return append(out, inventory.Package{Ecosystem: inventory.Python, Name: "requests", Version: "2.32.0.fc1"})
+	}
+	fedora := func(v string) inventory.Distro { return inventory.Distro{ID: "fedora", Version: v} }
+	tests := []struct {
+		name     string
+		distro   inventory.Distro
+		pkgs     []inventory.Package
+		want     int
+		wantNote string
+	}{
+		{"release image", fedora("44"), rpm("8.18.0-6.fc44", "2.43-9.fc44.1", "1.0-1.fc43"), 44, ""},
+		{"rawhide with older builds", fedora("46"), rpm("1-1.fc46", "1-1.fc46", "1-1.fc45"), 46, ""},
+		{"no RPMs at all", fedora("44"), nil, 44, ""},
+		{"ELN says Fedora but has no Fedora builds", fedora("42"), rpm("1-1.eln150", "2-1.eln150"), 0, "none of its 2 RPMs is a Fedora build"},
+		{"no os-release", inventory.Distro{}, rpm("1-1.fc44", "1-1.fc44", "1-1.fc43"), 44, "Fedora 44 assumed from the release tags of 2 of 3 RPMs"},
+		{"version is not a number", fedora("rawhide"), rpm("1-1.fc46"), 46, `Fedora "rawhide" is not a release number; Fedora 46 assumed`},
+		{"other distribution", inventory.Distro{ID: "rhel", Version: "9"}, rpm("1-1.el9"), 0, ""},
+		{"no distro and no Fedora builds", inventory.Distro{}, rpm("1-1.el9"), 0, ""},
+		{"tag needs a separator", inventory.Distro{}, rpm("1-1.fc44x"), 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, note := fedoraRelease(tt.distro, tt.pkgs)
+			if got != tt.want {
+				t.Errorf("release %d, want %d", got, tt.want)
+			}
+			if (tt.wantNote == "") != (note == "") || !strings.Contains(note, tt.wantNote) {
+				t.Errorf("note %q, want one containing %q", note, tt.wantNote)
+			}
+		})
 	}
 }

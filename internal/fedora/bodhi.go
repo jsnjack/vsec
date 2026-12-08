@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,10 +22,10 @@ import (
 // DefaultURL is Bodhi's production API.
 const DefaultURL = "https://bodhi.fedoraproject.org"
 
-// DefaultWorkers bounds parallel Bodhi requests. Bodhi takes about 25 s per page of
-// 100 updates and 4 pages in parallel took as long as one; raise this only after
-// measuring how Bodhi reacts.
-const DefaultWorkers = 4
+// DefaultWorkers bounds parallel Bodhi requests. Bodhi takes 15–25 s per page of
+// 100 updates, and 8 pages in parallel took as long as one (measured 2026-12-08:
+// 8 pages in 19.9 s, no errors); raise this only after measuring how Bodhi reacts.
+const DefaultWorkers = 8
 
 const (
 	rowsPerPage    = 100
@@ -215,20 +216,24 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 	return 0
 }
 
-// CurrentReleases returns the Fedora releases Bodhi lists as current, such as 44
-// and 45. Flatpak, container and EPEL releases are left out.
-func (p *Pool) CurrentReleases(ctx context.Context) ([]int, error) {
+// SyncReleases returns the Fedora releases to sync by default, newest first:
+// every release Bodhi still supports (current ones, and Branched and Rawhide,
+// which Bodhi lists as pending or frozen), and the newest archived release,
+// whose images stay common for months after its end of life. Flatpak,
+// container, EPEL and ELN releases are left out.
+func (p *Pool) SyncReleases(ctx context.Context) ([]int, error) {
 	var resp struct {
 		Releases []struct {
 			Name     string `json:"name"`
 			IDPrefix string `json:"id_prefix"`
-			Version  string `json:"version"`
+			State    string `json:"state"`
 		} `json:"releases"`
 	}
-	if err := p.getJSON(ctx, "/releases/", url.Values{"state": {"current"}, "rows_per_page": {"100"}}, &resp); err != nil {
-		return nil, fmt.Errorf("list current Fedora releases: %w", err)
+	if err := p.getJSON(ctx, "/releases/", url.Values{"exclude_archived": {"false"}, "rows_per_page": {"100"}}, &resp); err != nil {
+		return nil, fmt.Errorf("list Fedora releases: %w", err)
 	}
 	var out []int
+	newestArchived := 0
 	for _, r := range resp.Releases {
 		if r.IDPrefix != "FEDORA" {
 			continue
@@ -237,8 +242,17 @@ func (p *Pool) CurrentReleases(ctx context.Context) ([]int, error) {
 		if err != nil || "F"+strconv.Itoa(n) != r.Name {
 			continue
 		}
-		out = append(out, n)
+		switch r.State {
+		case "archived":
+			newestArchived = max(newestArchived, n)
+		case "current", "pending", "frozen":
+			out = append(out, n)
+		}
 	}
+	if newestArchived > 0 {
+		out = append(out, newestArchived)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(out)))
 	return out, nil
 }
 

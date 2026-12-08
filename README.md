@@ -25,7 +25,7 @@ secscan report <product> <release>   # open findings of a saved release
 ```
 
 The first `update` syncs the whole Fedora advisory history from Bodhi, which
-takes about 30 minutes; later runs take seconds. Registry images are read with
+takes 30 to 40 minutes; later runs take seconds. Registry images are read with
 the logins `podman login` and `docker login` saved.
 
 A product describes itself in `.secscan.toml` at the top of its repository:

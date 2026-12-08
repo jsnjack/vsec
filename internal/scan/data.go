@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,7 +54,8 @@ type Data struct {
 	store    *store.Store
 
 	mu      sync.Mutex
-	missing map[int]bool // Fedora releases without data, reported once
+	missing map[int]bool   // Fedora releases without data, reported once
+	stale   map[int]string // Fedora releases whose last sync is too old, and how old
 }
 
 // OpenData opens the data of the newest snapshot and refuses data older than the
@@ -66,7 +68,8 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 	if snap == nil {
 		return nil, datasync.WithFix(errors.New("no vulnerability data yet"), "run secscan update")
 	}
-	if err := CheckFresh(snap, time.Duration(env.Config.MaxAge), time.Now()); err != nil {
+	stale, err := CheckFresh(snap, time.Duration(env.Config.MaxAge), time.Now())
+	if err != nil {
 		return nil, err
 	}
 	if err := fedora.Migrate(ctx, env.Store.DB()); err != nil {
@@ -80,23 +83,38 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(env.Store.DB()), GoDB: godb, store: env.Store, missing: map[int]bool{}}, nil
+	return &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(env.Store.DB()), GoDB: godb, store: env.Store, missing: map[int]bool{}, stale: stale}, nil
 }
 
 // Close closes the Grype database.
 func (d *Data) Close() error { return d.Grype.Close() }
 
-// CheckFresh fails when a source was not refreshed within maxAge, or when the
-// Grype database itself is older than Grype accepts.
-func CheckFresh(snap *store.Snapshot, maxAge time.Duration, now time.Time) error {
+// CheckFresh fails when the Grype or Go database was not refreshed within
+// maxAge, or when the Grype database itself is older than Grype accepts. A
+// Fedora release that is stale or was never synced does not stop a scan: it
+// matters only to images of that release, so it is returned, release → how
+// old, and reported per image.
+func CheckFresh(snap *store.Snapshot, maxAge time.Duration, now time.Time) (map[int]string, error) {
 	var stale []string
+	fedoraStale := map[int]string{}
 	for _, src := range snap.Sources {
-		if src.CheckedAt.IsZero() {
-			stale = append(stale, src.Name+" (never updated)")
-			continue
+		var problem string
+		switch {
+		case src.CheckedAt.IsZero():
+			problem = "never updated"
+		case now.Sub(src.CheckedAt) > maxAge:
+			problem = fmt.Sprintf("%s old", now.Sub(src.CheckedAt).Round(time.Hour))
 		}
-		if age := now.Sub(src.CheckedAt); age > maxAge {
-			stale = append(stale, fmt.Sprintf("%s (%s old)", src.Name, age.Round(time.Hour)))
+		if n, ok := strings.CutPrefix(src.Name, "fedora-"); ok {
+			if release, err := strconv.Atoi(n); err == nil {
+				if problem != "" {
+					fedoraStale[release] = problem
+				}
+				continue
+			}
+		}
+		if problem != "" {
+			stale = append(stale, src.Name+" ("+problem+")")
 		}
 		if src.Name == "grype-db" && !src.DataTime.IsZero() && now.Sub(src.DataTime) > engine.MaxDBAge {
 			stale = append(stale, fmt.Sprintf("grype-db (built %s ago)", now.Sub(src.DataTime).Round(time.Hour)))
@@ -104,9 +122,9 @@ func CheckFresh(snap *store.Snapshot, maxAge time.Duration, now time.Time) error
 	}
 	if len(stale) > 0 {
 		sort.Strings(stale)
-		return datasync.WithFix(fmt.Errorf("vulnerability data is older than %s: %s", maxAge, strings.Join(stale, ", ")), "run secscan update")
+		return nil, datasync.WithFix(fmt.Errorf("vulnerability data is older than %s: %s", maxAge, strings.Join(stale, ", ")), "run secscan update")
 	}
-	return nil
+	return fedoraStale, nil
 }
 
 // goFile is a Go binary or extract on disk and its path in the image.
@@ -142,21 +160,25 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		return out, err
 	}
 	in := findings.Input{Inventory: u.ID, Location: u.Location, Packages: u.Packages, Grype: grype, NotShipped: u.NotShipped}
-	if u.Distro.ID == "fedora" {
-		release, err := strconv.Atoi(u.Distro.Version)
-		if err == nil {
-			ok, err := d.Fedora.HasData(ctx, release)
-			if err != nil {
+	release, note := fedoraRelease(u.Distro, u.Packages)
+	if note != "" {
+		out.Warnings = append(out.Warnings, note)
+	}
+	if release > 0 {
+		ok, err := d.Fedora.HasData(ctx, release)
+		if err != nil {
+			return out, err
+		}
+		if ok {
+			in.FedoraData = true
+			if in.Fedora, err = d.Fedora.Match(ctx, release, u.Packages, u.Location); err != nil {
 				return out, err
 			}
-			if ok {
-				in.FedoraData = true
-				if in.Fedora, err = d.Fedora.Match(ctx, release, u.Packages, u.Location); err != nil {
-					return out, err
-				}
-			} else if w := d.fedoraMissing(ctx, release); w != "" {
-				out.Warnings = append(out.Warnings, w)
+			if age := d.stale[release]; age != "" {
+				out.Warnings = append(out.Warnings, fmt.Sprintf("Fedora %d data is %s: the last secscan update could not sync it, so the newest fixes may be missing", release, age))
 			}
+		} else if w := d.fedoraMissing(ctx, release); w != "" {
+			out.Warnings = append(out.Warnings, w)
 		}
 	}
 	for _, g := range u.GoFiles {
@@ -183,6 +205,55 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 	}
 	out.Result = findings.Merge(in)
 	return out, nil
+}
+
+// fedoraDistTag finds the Fedora release a package was built for in its
+// release field, such as 44 in 8.18.0-6.fc44 or 2.43-9.fc44.1.
+var fedoraDistTag = regexp.MustCompile(`\.fc(\d+)(?:[._~+]|$)`)
+
+// fedoraRelease decides which Fedora release's data the RPMs of an inventory
+// are matched against: the os-release VERSION_ID, checked against the release
+// tags of the RPMs, or those tags alone when the image has no os-release. It
+// returns 0 when the RPMs are not Fedora builds, and a note when the user should
+// know how the release was decided or why it was not.
+func fedoraRelease(d inventory.Distro, pkgs []inventory.Package) (int, string) {
+	counts := map[int]int{}
+	rpms, tagged, common := 0, 0, 0
+	for _, p := range pkgs {
+		if p.Ecosystem != inventory.RPM {
+			continue
+		}
+		rpms++
+		m := fedoraDistTag.FindStringSubmatch(p.Version)
+		if m == nil {
+			continue
+		}
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			continue
+		}
+		counts[n]++
+		tagged++
+		if counts[n] > counts[common] || (counts[n] == counts[common] && n > common) {
+			common = n
+		}
+	}
+	switch {
+	case d.ID == "fedora":
+		v, err := strconv.Atoi(d.Version)
+		switch {
+		case err != nil && tagged > 0:
+			return common, fmt.Sprintf("Fedora %q is not a release number; Fedora %d assumed from the release tags of %d RPMs", d.Version, common, counts[common])
+		case err != nil:
+			return 0, fmt.Sprintf("Fedora %q is not a release number and its RPMs are not Fedora builds; Grype's data used for them", d.Version)
+		case rpms > 0 && tagged == 0:
+			return 0, fmt.Sprintf("the image says Fedora %d, but none of its %d RPMs is a Fedora build (.fc%d), as in ELN; Grype's Fedora %d data used for them, which may not fit", v, rpms, v, v)
+		}
+		return v, ""
+	case d.ID == "" && tagged > 0:
+		return common, fmt.Sprintf("no /etc/os-release; Fedora %d assumed from the release tags of %d of %d RPMs", common, counts[common], rpms)
+	}
+	return 0, ""
 }
 
 // fedoraMissing records a Fedora release without data so `update` syncs it, and

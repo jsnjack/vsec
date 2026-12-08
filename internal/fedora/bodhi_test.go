@@ -106,26 +106,33 @@ func TestFetchPageQuery(t *testing.T) {
 	}
 }
 
-func TestCurrentReleases(t *testing.T) {
+func TestSyncReleases(t *testing.T) {
 	fake := &fakeBodhi{releases: []map[string]any{
-		{"name": "EPEL-10.3", "id_prefix": "FEDORA-EPEL", "version": "10.3"},
-		{"name": "F44", "id_prefix": "FEDORA", "version": "44"},
-		{"name": "F44F", "id_prefix": "FEDORA-FLATPAK", "version": "44"},
-		{"name": "F45", "id_prefix": "FEDORA", "version": "45"},
-		{"name": "F45C", "id_prefix": "FEDORA", "version": "45"},
+		{"name": "EPEL-10.3", "id_prefix": "FEDORA-EPEL", "state": "current"},
+		{"name": "ELN", "id_prefix": "FEDORA", "state": "pending"},
+		{"name": "F41", "id_prefix": "FEDORA", "state": "archived"},
+		{"name": "F43", "id_prefix": "FEDORA", "state": "archived"},
+		{"name": "F42", "id_prefix": "FEDORA", "state": "archived"},
+		{"name": "F44", "id_prefix": "FEDORA", "state": "current"},
+		{"name": "F44F", "id_prefix": "FEDORA-FLATPAK", "state": "current"},
+		{"name": "F45", "id_prefix": "FEDORA", "state": "current"},
+		{"name": "F45C", "id_prefix": "FEDORA", "state": "current"},
+		{"name": "F46", "id_prefix": "FEDORA", "state": "pending"},
+		{"name": "F47", "id_prefix": "FEDORA", "state": "disabled"},
 	}}
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 	pool, _ := testPool(srv, 1)
-	got, err := pool.CurrentReleases(context.Background())
+	got, err := pool.SyncReleases(context.Background())
 	if err != nil {
-		t.Fatalf("CurrentReleases: %v", err)
+		t.Fatalf("SyncReleases: %v", err)
 	}
-	if want := []int{44, 45}; !reflect.DeepEqual(got, want) {
-		t.Errorf("CurrentReleases = %v, want %v", got, want)
+	// Rawhide and the current releases, and of the archived ones only the newest.
+	if want := []int{46, 45, 44, 43}; !reflect.DeepEqual(got, want) {
+		t.Errorf("SyncReleases = %v, want %v", got, want)
 	}
-	if q := fake.requests[0]; q.Get("state") != "current" {
-		t.Errorf("query = %v, want state=current", q)
+	if q := fake.requests[0]; q.Get("exclude_archived") != "false" {
+		t.Errorf("query = %v, want archived releases included", q)
 	}
 }
 
