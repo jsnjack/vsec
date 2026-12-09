@@ -39,8 +39,9 @@ type Outcome struct {
 	Saved       bool
 	Changes     store.Change
 	Inventories int
-	Files       []report.File   // what a source scan read
-	Policy      findings.Policy // the product's priority settings, for the HTML report
+	Files       []report.File     // what a source scan read
+	Policy      findings.Policy   // the product's priority settings, for the HTML report
+	Kinds       map[string]string // location → inventory kind (image, source or artifact)
 	mu          sync.Mutex
 }
 
@@ -121,6 +122,15 @@ func matchUnsaved(ctx context.Context, env *Env, d *Data, u unit, out *Outcome) 
 // matchAll matches units that are not saved and saved inventories, in parallel,
 // and records the history of the saved ones.
 func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []*inventory.Manifest, out *Outcome) error {
+	if out.Kinds == nil {
+		out.Kinds = map[string]string{}
+	}
+	for _, u := range units {
+		out.Kinds[u.Location] = u.Kind
+	}
+	for _, m := range manifests {
+		out.Kinds[m.Location] = m.Kind
+	}
 	task := env.Display.Task("matching", "Matching")
 	total := len(units) + len(manifests)
 	if total > 1 {
@@ -418,12 +428,18 @@ func saveLocalImage(ctx context.Context, input, dir string, task *display.Task) 
 	return scheme + archive, nil
 }
 
+// unitFromSBOM makes a unit of a file, an SBOM or a local image that is not
+// saved: an artifact, unless the SBOM describes an image.
 func unitFromSBOM(s *engine.SBOM, location string) (unit, error) {
 	var buf strings.Builder
 	if err := s.Write(&writerAdapter{&buf}); err != nil {
 		return unit{}, err
 	}
-	return unit{Location: location, SBOM: []byte(buf.String()), Packages: s.Packages(), Distro: s.Distro()}, nil
+	kind := inventory.KindArtifact
+	if s.IsImage() {
+		kind = inventory.KindImage
+	}
+	return unit{Kind: kind, Location: location, SBOM: []byte(buf.String()), Packages: s.Packages(), Distro: s.Distro()}, nil
 }
 
 type writerAdapter struct{ b *strings.Builder }

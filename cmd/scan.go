@@ -136,6 +136,7 @@ func runScan(ctx context.Context, inputs []string, format, as string) error {
 			return fail(d, "Scan", err)
 		}
 	}
+	page.Kinds = out.Kinds
 	if err := printFindings(d, header, out.Findings, c, fields, len(out.Failures) > 0, format, name, page); err != nil {
 		return err
 	}

@@ -174,7 +174,7 @@ table.grid { width: 100%; border-collapse: collapse; }
 .col-sev { width: 135px; }
 .col-impact { width: 175px; }
 .col-prob { width: 130px; }
-.findings td.sev { white-space: nowrap; }
+.findings td.sev .sev-pill, .findings td.sev .score { white-space: nowrap; display: inline-block; }
 table.no-found .col-found { display: none; }
 .caret { display: inline-block; width: 12px; color: var(--faint); font-size: 10px; transition: transform .12s; }
 .open-row .caret { transform: rotate(90deg); }
@@ -220,6 +220,7 @@ td.exposure-internet, .exposure-internet { color: var(--high); font-weight: 600;
 .badge.epss { border: 1px solid var(--border); color: var(--muted); font-weight: 600; }
 .badge.nvd { border: 1px solid var(--border); color: var(--muted); font-weight: 600; }
 td.fix { min-width: 180px; max-width: 240px; }
+@media (max-width: 1320px) { td.fix { min-width: 140px; } }
 .status-fix .v { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .status-other { color: var(--muted); }
 .nofix { color: var(--high); font-weight: 600; }
@@ -247,6 +248,10 @@ td.affected { white-space: nowrap; }
 .via { display: block; font-size: 12px; }
 .found { color: var(--muted); overflow-wrap: break-word; }
 .found .plus { color: var(--faint); margin-left: 4px; white-space: nowrap; }
+.found-line { display: block; }
+.found-line + .found-line { margin-top: 3px; }
+.kind { font-size: 11px; font-weight: 600; border-radius: 4px; padding: 0 4px; border: 1px solid var(--border); color: var(--muted); }
+.kind-image { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 
 /* Expanded details */
 .grid tr.detail > td { background: var(--hover); padding: 6px 18px 18px 46px; }

@@ -50,6 +50,12 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 			samePolicy = false
 		}
 		all.Findings = append(all.Findings, out.Findings...)
+		for l, k := range out.Kinds {
+			if all.Kinds == nil {
+				all.Kinds = map[string]string{}
+			}
+			all.Kinds[l] = k
+		}
 		all.Cross.Both += out.Cross.Both
 		all.Cross.GrypeOnly += out.Cross.GrypeOnly
 		all.Cross.FedoraOnly += out.Cross.FedoraOnly

@@ -311,6 +311,16 @@ func (s *SBOM) Distro() inventory.Distro {
 	return inventory.Distro{ID: d.ID, Version: d.VersionID}
 }
 
+// IsImage reports whether the SBOM describes a container image, such as an
+// image archive or a local Podman image, rather than a file or a directory.
+func (s *SBOM) IsImage() bool {
+	switch s.s.Source.Metadata.(type) {
+	case source.ImageMetadata, *source.ImageMetadata:
+		return true
+	}
+	return false
+}
+
 // PackageCount returns the number of packages.
 func (s *SBOM) PackageCount() int { return s.s.Artifacts.Packages.PackageCount() }
 

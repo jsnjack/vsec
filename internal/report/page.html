@@ -44,6 +44,8 @@
       <span class="sep"></span>
       <div id="affected" class="chips" aria-label="Affected"></div>
       <span class="sep"></span>
+      <div id="kinds" class="chips" aria-label="Found in"></div>
+      <span class="sep"></span>
       <div id="ecosystems" class="chips" aria-label="Ecosystem"></div>
       <span class="sep"></span>
       <div class="chips">
@@ -62,7 +64,7 @@
           <th data-sort="package">Package</th>
           <th data-sort="affected" class="col-aff" title="How strongly your product is affected. Confirmed: your Go code calls the vulnerable function. Likely: a Go binary contains it. Unknown: nothing checked the code, only the version matches (every package but Go)">Affected</th>
           <th data-sort="status" title="What fixes it: the fixed version and how to get it">Fix</th>
-          <th data-sort="found" class="col-found">Found in</th>
+          <th data-sort="found" class="col-found" title="Where it was found: repo for the repository's lockfiles and go.mod files, image for a container image, file for one file or SBOM">Found in</th>
         </tr></thead>
         <tbody></tbody>
       </table>

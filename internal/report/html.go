@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // Page holds what the HTML report shows beside the findings.
@@ -20,6 +21,7 @@ type Page struct {
 	Version   string               // vsec's version, for the footer
 	FirstSeen map[string]time.Time // Finding.Key → first seen in the findings history
 	Policy    findings.Policy      // EPSS from which exploitation is likely, deadlines, exposure
+	Kinds     map[string]string    // location → inventory kind (image, source, artifact) of scans not saved
 }
 
 //go:embed page.html
@@ -120,7 +122,8 @@ type pageRow struct {
 	DueDays      int           `json:"due_days,omitempty"` // days left until Due; negative when overdue
 	Overdue      bool          `json:"overdue,omitempty"`
 	Details      pageDetails   `json:"details"`
-	Found        []string      `json:"found"`     // files of a source scan, or images
+	Found        []pageFound   `json:"found"`     // where, by kind: repository files, images, other files
+	Kinds        []string      `json:"kinds"`     // the kinds of scan that found it: repo, image, file
 	Locations    []string      `json:"locations"` // inventories: "source" or an image
 	Findings     []pageFinding `json:"findings"`
 }
@@ -159,9 +162,17 @@ type pageFinding struct {
 }
 
 // pageLocation counts one inventory's open findings by severity.
+// pageFound lists where one kind of scan found a row: the files of a
+// repository, or images.
+type pageFound struct {
+	Kind  string   `json:"kind"` // repo, image or file
+	Where []string `json:"where"`
+}
+
 type pageLocation struct {
 	Name       string         `json:"name"`
 	Label      string         `json:"label"`
+	Kind       string         `json:"kind"` // repo, image or file
 	Open       int            `json:"open"`
 	BySeverity map[string]int `json:"by_severity"`
 	KEV        int            `json:"kev,omitempty"`
@@ -206,6 +217,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		}
 	}
 	today := p.Generated.UTC().Truncate(24 * time.Hour)
+	locate := locator(list)
 	// One row per vulnerability, so each shows its own impact: the page
 	// filters and sorts, so it need not group those without a fix. The binary
 	// packages of one source package share a row, as one update fixes them.
@@ -213,8 +225,9 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		pr := pageRow{
 			Severity: severityKey(r.severity), Package: r.pkg, Version: displayVersion(r.version),
 			Ecosystem: r.ecosystem, Packages: r.pkgs, ID: r.id, Status: r.fix, State: "open", KEV: r.kev,
-			Advisory: r.advisory, NVD: r.nvd, Found: r.locations, Findings: []pageFinding{},
+			Advisory: r.advisory, NVD: r.nvd, Found: []pageFound{}, Kinds: []string{}, Findings: []pageFinding{},
 		}
+		found := map[string]map[string]bool{}
 		idSet, locations := map[string]bool{}, map[string]bool{}
 		shipped := false
 		var due time.Time
@@ -257,6 +270,13 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 			}
 			shipped = shipped || f.Shipped
 			locations[f.Location] = true
+			kind := foundKind(f, p.Kinds)
+			if found[kind] == nil {
+				found[kind] = map[string]bool{}
+			}
+			for _, l := range locate(f) {
+				found[kind][l] = true
+			}
 			for _, id := range ids(f) {
 				idSet[id] = true
 			}
@@ -285,6 +305,14 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		default:
 			pr.State = "not-affected"
 		}
+		for _, k := range foundKinds {
+			if set, ok := found[k]; ok {
+				pr.Kinds = append(pr.Kinds, k)
+				if len(set) > 0 {
+					pr.Found = append(pr.Found, pageFound{Kind: k, Where: keys(set)})
+				}
+			}
+		}
 		pr.Affected = affectedOf(pr)
 		pr.IDs = append([]string{r.id}, without(keys(idSet), r.id)...)
 		pr.Locations = keys(locations)
@@ -294,7 +322,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		link(r.advisory)
 		d.Rows = append(d.Rows, pr)
 	}
-	d.Locations = locationCounts(list)
+	d.Locations = locationCounts(list, p.Kinds)
 	for i := range d.Locations {
 		d.Locations[i].Exposure = p.Policy.ExposureOf(d.Locations[i].Name)
 	}
@@ -351,16 +379,16 @@ func without(list []string, drop string) []string {
 
 // locationCounts counts the open findings of each inventory, the most
 // severe first; inventories without open findings come last.
-func locationCounts(list []findings.Finding) []pageLocation {
+func locationCounts(list []findings.Finding, kinds map[string]string) []pageLocation {
 	byName := map[string]*pageLocation{}
 	for _, f := range list {
 		l := byName[f.Location]
 		if l == nil {
 			label := shortRef(f.Location)
 			if f.Location == "source" {
-				label = "source files"
+				label = "repository files"
 			}
-			l = &pageLocation{Name: f.Location, Label: label, BySeverity: map[string]int{}}
+			l = &pageLocation{Name: f.Location, Label: label, Kind: foundKind(f, kinds), BySeverity: map[string]int{}}
 			byName[f.Location] = l
 		}
 		if f.Open() {
@@ -412,4 +440,26 @@ func affectedOf(r pageRow) string {
 		return "linked"
 	}
 	return "unknown"
+}
+
+// foundKinds are the kinds of scan a finding can come from, in the order the
+// page shows them.
+var foundKinds = []string{"repo", "image", "file"}
+
+// foundKind says what kind of scan found f: "repo" for the lockfiles and
+// go.mod files of a repository, "image" for a container image, and "file"
+// for one file or SBOM. A saved finding names it in its inventory id; for
+// one not saved, the scan reports it in kinds.
+func foundKind(f findings.Finding, kinds map[string]string) string {
+	kind := kinds[f.Location]
+	if kind == "" {
+		kind, _, _ = strings.Cut(f.Inventory, ":")
+	}
+	switch {
+	case f.Location == "source" || kind == inventory.KindSource:
+		return "repo"
+	case kind == inventory.KindArtifact:
+		return "file"
+	}
+	return "image"
 }

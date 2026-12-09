@@ -74,6 +74,7 @@ func takeSource(ctx context.Context, env *Env, d *Data, root string, t tree, pro
 	}
 	src.files[inventory.GovulncheckFile] = data
 	src.unit = unit{
+		Kind:       inventory.KindSource,
 		Location:   "source",
 		SBOM:       sbom.Bytes(),
 		Packages:   pkgs,

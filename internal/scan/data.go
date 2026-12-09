@@ -136,6 +136,7 @@ type goFile struct {
 // unit is one inventory to match.
 type unit struct {
 	ID         string // inventory id; "" when not saved
+	Kind       string // inventory kind: image, source or artifact
 	Location   string
 	SBOM       []byte // Syft JSON
 	Packages   []inventory.Package
@@ -277,7 +278,7 @@ func (d *Data) fedoraMissing(ctx context.Context, release int) string {
 
 // unitFromManifest reads a saved inventory for matching.
 func unitFromManifest(m *inventory.Manifest) (unit, error) {
-	u := unit{ID: m.ID, Location: m.Location, Distro: m.Distro, Vendored: m.Vendored, NotShipped: m.NotShipped, TestOnly: m.TestOnly}
+	u := unit{ID: m.ID, Kind: m.Kind, Location: m.Location, Distro: m.Distro, Vendored: m.Vendored, NotShipped: m.NotShipped, TestOnly: m.TestOnly}
 	data, err := m.File(inventory.SBOMFile)
 	if err != nil {
 		return u, err

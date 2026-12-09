@@ -108,7 +108,11 @@ source package share a row (curl and libcurl4), because one update fixes them.
   which rebuilding the image with today's updates fixes, or `patch`, `minor`
   or `major` for the smallest upgrade. An open finding without a fix that is
   likely exploited, or critical or high, says "mitigate or replace".
-- Found in: the images, or the files of a source scan; left out when the
+- Found in: where it was found, one line for each kind of scan, such as
+  "repo src/proxy/go.mod +2" and "image proxy +1". repo is the
+  repository's lockfiles and go.mod files at the scanned commit, what the
+  code requires; image is a container image, what is shipped, with the
+  distribution's packages; file is one file or SBOM. Left out when the
   header names the only location.
 - With deadlines set ([config.md](config.md#priority)), the deadline of each
   open finding of a saved scan, counted from when the findings history first
@@ -124,7 +128,8 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - How to read this page: what each column means, and the EPSS threshold,
   exposure and deadlines in force.
 - Filters by text, status (open by default), probability, severity,
-  affected, ecosystem, fix route, known exploited, overdue and location, with
+  affected, kind of scan (Repo, Images, Files; when the scan read more than
+  one), ecosystem, fix route, known exploited, overdue and location, with
   counts. They are kept in the page's URL, so a reload or a shared link keeps
   them. Columns sort on a click. A search word matches the start of a word,
   so "ws" finds the ws package and not "allows"; a click on a package name

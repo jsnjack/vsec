@@ -46,6 +46,15 @@
   };
   const AFF_VAR = { called: "--critical", linked: "--high", unknown: "--muted", unused: "--faint", "not-shipped": "--faint", rejected: "--faint" };
 
+  // The kinds of scan a finding comes from: the Found in column and its chips.
+  const KINDS = ["repo", "image", "file"];
+  const KIND_CHIP = { repo: "Repo", image: "Images", file: "Files" };
+  const KIND_HINT = {
+    repo: "Found in the repository's lockfiles and go.mod files: what the code requires at the scanned commit. A package only here may never reach an image.",
+    image: "Found in a container image: what you ship, including the distribution's packages, which no lockfile lists.",
+    file: "Found in a single file or SBOM given to the scan.",
+  };
+
   // Who can attack, from the CVSS vector, in plain words for a hover.
   const ACCESS_HINT = {
     "remote, unauthenticated": "Anyone who can send data to the vulnerable code over a network can attack: no account or login, and nobody else has to do anything (CVSS attack vector network, no privileges, no user interaction).",
@@ -145,6 +154,11 @@
   function breakable(s) {
     return s.split("/").flatMap((part, i, all) => (i < all.length - 1 ? [part + "/", document.createElement("wbr")] : [part]));
   }
+  // versionBreaks lets a long distribution version wrap after a "+", "~" or
+  // ":", as in 0.5.11+git20210903+057cd650a4ed-3build1.
+  function versionBreaks(v) {
+    return v.split(/(?<=[+~:])/).flatMap((part, i) => (i ? [document.createElement("wbr"), part] : [part]));
+  }
   function pill(sev) {
     return el("span", { class: "sev-pill", sev: sev, text: SEV_LABEL[sev] });
   }
@@ -230,13 +244,15 @@
     affected: r.affected || "unknown",
     text: [r.package, ...(r.packages || []), r.version, r.ecosystem, r.status, r.advisory || "",
       r.details.description || "", impactText(r.details.cia), r.details.access || "", AFF_LABEL[r.affected || "unknown"], AFF_NOTE[r.affected || "unknown"],
-      ...(r.details.cwes || []), ...r.ids, ...r.found, ...r.locations].join("\n").toLowerCase(),
+      ...(r.details.cwes || []), ...r.ids, ...r.found.flatMap((f) => f.where), ...r.locations].join("\n").toLowerCase(),
   }));
   const ecosystems = [...new Set(rows.map((r) => r.ecosystem))].sort();
   const locations = D.locations;
-  const locationLabel = Object.fromEntries(locations.map((l) => [l.name, l.label]));
+  // A location named with its kind: "image proxy", "repository files".
+  const locationLabel = Object.fromEntries(locations.map((l) => [l.name, l.kind === "repo" ? l.label : l.kind + " " + l.label]));
+  const kinds = KINDS.filter((k) => rows.some((r) => r.kinds.includes(k)));
 
-  const defaults = () => ({ q: "", state: "open", prob: new Set(PROB), sev: new Set(SEV), aff: new Set(AFF), eco: new Set(ecosystems), kev: false, overdue: false,
+  const defaults = () => ({ q: "", state: "open", prob: new Set(PROB), sev: new Set(SEV), aff: new Set(AFF), kind: new Set(KINDS), eco: new Set(ecosystems), kev: false, overdue: false,
     fix: "", loc: "", sort: "epss", dir: -1 });
   let state = defaults();
   const expanded = new Set();
@@ -250,6 +266,7 @@
     if (state.prob.size !== PROB.length) p.set("prob", [...state.prob].join(","));
     if (state.sev.size !== SEV.length) p.set("sev", [...state.sev].join(","));
     if (state.aff.size !== AFF.length) p.set("aff", [...state.aff].join(","));
+    if (state.kind.size !== KINDS.length) p.set("in", [...state.kind].join(","));
     if (state.eco.size !== ecosystems.length) p.set("eco", [...state.eco].join(","));
     if (state.kev) p.set("kev", "1");
     if (state.overdue) p.set("due", "1");
@@ -267,6 +284,7 @@
     if (p.has("prob")) s.prob = new Set(p.get("prob").split(",").filter((x) => PROB.includes(x)));
     if (p.has("sev")) s.sev = new Set(p.get("sev").split(",").filter((x) => SEV.includes(x)));
     if (p.has("aff")) s.aff = new Set(p.get("aff").split(",").filter((x) => AFF.includes(x)));
+    if (p.has("in")) s.kind = new Set(p.get("in").split(",").filter((x) => KINDS.includes(x)));
     if (p.has("eco")) s.eco = new Set(p.get("eco").split(",").filter((x) => ecosystems.includes(x)));
     s.kev = p.get("kev") === "1";
     s.overdue = p.get("due") === "1" && hasDeadlines;
@@ -299,6 +317,7 @@
     if (skip !== "prob" && !state.prob.has(r.prob)) return false;
     if (skip !== "sev" && !state.sev.has(r.severity)) return false;
     if (skip !== "aff" && !state.aff.has(r.affected)) return false;
+    if (skip !== "kind" && !r.kinds.some((k) => state.kind.has(k))) return false;
     if (skip !== "eco" && !state.eco.has(r.ecosystem)) return false;
     if (skip !== "kev" && state.kev && !r.kev) return false;
     if (skip !== "overdue" && state.overdue && !r.overdue) return false;
@@ -331,7 +350,7 @@
       case "package": c = a.package.localeCompare(b.package) || a.version.localeCompare(b.version); break;
       case "id": c = a.id.localeCompare(b.id, undefined, { numeric: true }); break;
       case "status": c = a.status.localeCompare(b.status); break;
-      case "found": c = a.found.length - b.found.length; break;
+      case "found": c = foundCount(a) - foundCount(b); break;
       case "epss": c = probRank(a) - probRank(b) || a.rank - b.rank; break;
       case "impact": c = a.irank - b.irank || a.rank - b.rank; break;
       case "affected": c = AFF.indexOf(b.affected) - AFF.indexOf(a.affected) || probRank(a) - probRank(b); break;
@@ -424,8 +443,8 @@
           lb.append(seg);
         }
         const num = (n) => el("td", { class: "num" + (n ? "" : " zero"), text: n ? fmt(n) : "–" });
-        body.append(el("tr", { class: "pick", title: "Show the findings in " + l.label, onclick: changed(() => { state.loc = l.name; $("findings").scrollIntoView({ behavior: "smooth" }); }) },
-          el("td", { text: l.label }), el("td", { class: l.exposure ? "exposure-" + l.exposure : "muted", text: EXPOSURE_LABEL[l.exposure] || "not set" }), num(l.open), el("td", { class: "loc-bar-cell" }, lb),
+        body.append(el("tr", { class: "pick", title: "Show the findings in " + locationLabel[l.name], onclick: changed(() => { state.loc = l.name; $("findings").scrollIntoView({ behavior: "smooth" }); }) },
+          el("td", { text: locationLabel[l.name] }), el("td", { class: l.exposure ? "exposure-" + l.exposure : "muted", text: EXPOSURE_LABEL[l.exposure] || "not set" }), num(l.open), el("td", { class: "loc-bar-cell" }, lb),
           ...["critical", "high", "medium", "low"].map((s) => num(l.by_severity[s] || 0)), num(l.kev || 0)));
       }
       $("locations").replaceChildren(head, body);
@@ -505,6 +524,7 @@
     add("Severity", "The rating of the record that matched: the distribution's own for its packages, GitHub's for a GHSA, NVD's otherwise. Hover it to see who rated it. The CVSS base score sits beside it; a score in another band names its source, such as NVD 6.5.");
     add("Impact", "From the CVSS vector, so it describes the vulnerability wherever it occurs, not your product. What an attack could do: full compromise, disclosure, tampering, denial of service, or partial forms of them. Who can attack: remote, unauthenticated (anyone who can send it data over a network, without a login or anyone's help); remote, needs login; remote, needs user action; adjacent network; local; physical. Hover the words for more.");
     add("Affected", "How strongly your product is affected. Confirmed: govulncheck traced a call from your Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. Unknown: nothing checked the code, and only the installed version is in the vulnerable range; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
+    add("Found in", "Where the scan found it, by kind. repo: the repository's lockfiles and go.mod files at the scanned commit, which is what the code requires, including packages that never reach an image. image: a container image from the registry, which is what you ship, including the distribution's packages. file: a single file or SBOM. A release scan reads the repository and every image of the release; the Repo and Images chips show one side.");
     add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
     add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
       ? "known exploited counts as likely, EPSS of at least " + percent(POSSIBLE) + " as possible"
@@ -554,6 +574,14 @@
         ondblclick: changed(() => { state.aff = new Set([a]); }) },
       el("span", { class: "dot", style: "background: var(" + AFF_VAR[a] + ")" }), AFF_CHIP[a], el("span", { class: "n", text: fmt(n) }));
     }).filter(Boolean));
+    // Repository or images: shown when the scan read both.
+    $("kinds").replaceChildren(...(kinds.length > 1 ? kinds.map((k) => {
+      const n = rows.filter((r) => r.kinds.includes(k) && passes(r, "kind")).length;
+      return el("button", { class: "chip toggle", "aria-pressed": String(state.kind.has(k)), title: KIND_HINT[k] + "\nClick: show or hide. Double-click: only this.",
+        onclick: changed(() => { state.kind.has(k) ? state.kind.delete(k) : state.kind.add(k); }),
+        ondblclick: changed(() => { state.kind = new Set([k]); }) },
+      KIND_CHIP[k], el("span", { class: "n", text: fmt(n) }));
+    }) : []));
     $("ecosystems").replaceChildren(...(ecosystems.length > 1 ? ecosystems.map((e) => {
       const n = rows.filter((r) => r.ecosystem === e && passes(r, "eco")).length;
       return el("button", { class: "chip toggle", "aria-pressed": String(state.eco.has(e)), title: "Click: show or hide. Double-click: only this.",
@@ -577,7 +605,7 @@
     const sel = $("location");
     sel.hidden = locations.length < 2;
     sel.replaceChildren(el("option", { value: "", text: "All locations" }),
-      ...locations.map((l) => el("option", { value: l.name, text: l.label + (l.open ? "  (" + fmt(l.open) + " open)" : "") })));
+      ...locations.map((l) => el("option", { value: l.name, text: locationLabel[l.name] + (l.open ? "  (" + fmt(l.open) + " open)" : "") })));
     sel.value = state.loc;
     sel.classList.toggle("active", !!state.loc);
     for (const th of document.querySelectorAll("#findings th")) {
@@ -615,11 +643,15 @@
 
   function foundCell(r) {
     const td = el("td", { class: "found col-found" });
-    if (!r.found.length) return td;
-    td.append(...breakable(r.found[0]));
-    if (r.found.length > 1) td.append(el("span", { class: "plus", title: r.found.join("\n"), text: "+" + fmt(r.found.length - 1) }));
+    // One line for each kind: "repo src/proxy/go.mod +2", "image proxy".
+    for (const f of r.found) {
+      td.append(el("span", { class: "found-line" }, el("span", { class: "kind kind-" + f.kind, title: KIND_HINT[f.kind], text: f.kind }), " ",
+        ...breakable(f.where[0]),
+        f.where.length > 1 ? el("span", { class: "plus", title: f.where.join("\n"), text: "+" + fmt(f.where.length - 1) }) : null));
+    }
     return td;
   }
+  const foundCount = (r) => r.found.reduce((n, f) => n + f.where.length, 0);
 
   // probCell shows the chance of exploitation: "exploited" for a KEV listing,
   // otherwise EPSS with its percentile and a bar.
@@ -842,7 +874,7 @@
       severityCell(r), vuln, impactCell(r), probCell(r),
       el("td", null, el("span", { class: "pkg", role: "button", title: "Show only " + r.package,
         onclick: (e) => { e.stopPropagation(); state.q = "package:" + r.package; saveHash(); render(); } }, breakable(r.package)),
-      el("span", { class: "ver", text: r.version }), el("span", { class: "eco", text: r.ecosystem }),
+      el("span", { class: "ver" }, versionBreaks(r.version)), el("span", { class: "eco", text: r.ecosystem }),
         r.packages ? el("span", { class: "also", title: "Built from the same source package, and fixed by the same update", text: "also " + r.packages.join(", ") }) : null),
       affectedCell(r), fixCell(r), foundCell(r));
       body.append(tr);
@@ -852,7 +884,7 @@
     $("showing").textContent = shown.length === rows.length ? "Showing all " + plural(rows.length, "row", "rows") : "Showing " + fmt(shown.length) + " of " + plural(rows.length, "row", "rows");
     const d = defaults();
     $("reset").hidden = !(state.q || state.state !== d.state || state.prob.size !== PROB.length || state.sev.size !== SEV.length || state.aff.size !== AFF.length ||
-      state.eco.size !== ecosystems.length ||
+      state.kind.size !== KINDS.length || state.eco.size !== ecosystems.length ||
       state.kev || state.overdue || state.fix || state.loc);
     const empty = $("empty");
     empty.hidden = shown.length > 0;
@@ -891,7 +923,7 @@
   window.addEventListener("hashchange", () => { loadHash(); render(); });
 
   // Found in is left out when the header names the only location.
-  $("findings").classList.toggle("no-found", !rows.some((r) => r.found.length));
+  $("findings").classList.toggle("no-found", !rows.some((r) => foundCount(r)));
 
   loadHash();
   renderStatic();

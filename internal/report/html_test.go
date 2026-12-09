@@ -59,8 +59,49 @@ func TestPageData(t *testing.T) {
 		names = append(names, l.Label)
 	}
 	// worker has the only known exploited finding, so it comes first.
-	if strings.Join(names, ",") != "worker,web,api,source files" {
+	if strings.Join(names, ",") != "worker,web,api,repository files" {
 		t.Errorf("locations in order %v", names)
+	}
+	if k := d.Locations[3].Kind; k != "repo" {
+		t.Errorf("repository files: kind %q, want repo", k)
+	}
+}
+
+// A row lists where it was found by kind of scan: the repository's files
+// first, then images.
+func TestPageFound(t *testing.T) {
+	src := findings.Finding{Location: "source", Ecosystem: "go-module", Package: "golang.org/x/net", Version: "v0.1.0", ID: "CVE-2026-5",
+		Severity: findings.High, Shipped: true, Paths: []string{"/src/proxy/go.mod"}}
+	img := src
+	img.Location, img.Inventory, img.Paths = "proxy", "image:sha256:aa", []string{"/usr/bin/proxy"}
+	d := pageDataOf(Header{Title: "shop v5"}, []findings.Finding{img, src}, Page{Generated: time.Now()})
+	if len(d.Rows) != 1 {
+		t.Fatalf("rows %d, want 1", len(d.Rows))
+	}
+	r := d.Rows[0]
+	if strings.Join(r.Kinds, " ") != "repo image" || len(r.Found) != 2 ||
+		r.Found[0].Kind != "repo" || strings.Join(r.Found[0].Where, " ") != "src/proxy/go.mod" ||
+		r.Found[1].Kind != "image" || strings.Join(r.Found[1].Where, " ") != "proxy" {
+		t.Errorf("kinds %v, found %+v; want the go.mod as repo, then the image", r.Kinds, r.Found)
+	}
+}
+
+func TestFoundKind(t *testing.T) {
+	cases := []struct {
+		f     findings.Finding
+		kinds map[string]string
+		want  string
+	}{
+		{findings.Finding{Location: "source"}, nil, "repo"},
+		{findings.Finding{Location: "proxy", Inventory: "image:sha256:aa"}, nil, "image"},
+		{findings.Finding{Location: "app.tar", Inventory: "artifact:sha256:bb"}, nil, "file"},
+		{findings.Finding{Location: "app-bin"}, map[string]string{"app-bin": "artifact"}, "file"},
+		{findings.Finding{Location: "proxy"}, map[string]string{"proxy": "image"}, "image"},
+	}
+	for _, c := range cases {
+		if got := foundKind(c.f, c.kinds); got != c.want {
+			t.Errorf("foundKind(%s, %q) = %q, want %q", c.f.Location, c.f.Inventory, got, c.want)
+		}
 	}
 }
 
