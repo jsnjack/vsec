@@ -216,6 +216,8 @@ secscan reads the logins `podman login` and `docker login` already saved.
   `go1.27.4`; keep both when upgrading either library.
 - Syft does not record Go symbols in SBOMs, so Grype keeps every Go advisory
   of a linked module; govulncheck on the saved extracts decides reachability.
+- `CREATE TABLE IF NOT EXISTS` adds no column to an existing store: list a new
+  column in `store.addedColumns` as well as in the schema.
 - Use only the `glebarez/go-sqlite` driver, which Grype already links.
   `modernc.org/sqlite` registers the same driver name, and importing both
   panics at start.

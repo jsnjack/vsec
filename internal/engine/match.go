@@ -96,7 +96,7 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 	}
 	sort.Strings(f.Paths)
 	f.ID, f.Aliases = primaryID(v.ID, v.RelatedVulnerabilities)
-	// Grype attaches the metadata (severity, KEV, EPSS) to each vulnerability.
+	// Grype attaches the metadata (severity, KEV, EPSS, CVSS, …) to each vulnerability.
 	meta := v.Metadata
 	f.Severity = severity(meta)
 	if meta != nil {
@@ -105,6 +105,8 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 			f.EPSS = max(f.EPSS, e.EPSS)
 		}
 	}
+	f.Details = detailsOf(meta)
+	f.Details.Status = recordStatus(v.Status)
 	// The distribution's advisory, such as ALSA-2025:9431 or RHSA-2025:9431.
 	for _, a := range v.Advisories {
 		if a.ID != "" && a.ID != f.ID {
@@ -116,6 +118,7 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 	case vulnerability.FixStateFixed:
 		f.FixState = findings.FixAvailable
 		f.FixedIn = strings.Join(goVersions(f.Ecosystem, v.Fix.Versions), ", ")
+		f.FixDate = fixDate(v.Fix)
 	case vulnerability.FixStateNotFixed:
 		f.FixState = findings.FixNone
 	case vulnerability.FixStateWontFix:

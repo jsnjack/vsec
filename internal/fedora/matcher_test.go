@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/jsnjack/secscan/internal/findings"
 	"github.com/jsnjack/secscan/internal/inventory"
@@ -170,7 +171,7 @@ func TestMatchFindingFields(t *testing.T) {
 	want := []findings.Finding{{
 		Location: "gateway", Ecosystem: "rpm", Package: "zlib", Version: "1.3.1-4.fc44", SourcePackage: "zlib",
 		ID: "FEDORA-4", Severity: findings.Low, FixedIn: "1.3.1-5.fc44", FixState: findings.FixAvailable,
-		Advisory: "FEDORA-4", Matchers: []string{findings.MatcherFedora}, Data: findings.DataFedora,
+		FixDate: time.Date(2026, 11, 13, 1, 0, 0, 0, time.UTC), Advisory: "FEDORA-4", Matchers: []string{findings.MatcherFedora}, Data: findings.DataFedora,
 		Shipped: true, Paths: []string{"/var/lib/rpm/rpmdb.sqlite"},
 	}}
 	if !reflect.DeepEqual(got, want) {

@@ -89,12 +89,26 @@ CREATE TABLE IF NOT EXISTS findings (
 	kev            INTEGER NOT NULL,
 	epss           REAL NOT NULL,
 	paths          TEXT NOT NULL,
+	fix_date       TEXT NOT NULL DEFAULT '',
 	first_seen     INTEGER NOT NULL REFERENCES snapshots(id),
 	last_seen      INTEGER NOT NULL REFERENCES snapshots(id),
 	gone_at        INTEGER REFERENCES snapshots(id),
 	PRIMARY KEY (inventory_id, key)
 );
 CREATE INDEX IF NOT EXISTS findings_vuln ON findings(vuln_id);
+CREATE TABLE IF NOT EXISTS vulnerabilities (
+	id              TEXT PRIMARY KEY,
+	description     TEXT NOT NULL,
+	cvss            TEXT NOT NULL,
+	cvss_score      REAL NOT NULL,
+	cvss_source     TEXT NOT NULL,
+	cwes            TEXT NOT NULL,
+	epss_percentile REAL NOT NULL,
+	kev_added       TEXT NOT NULL,
+	kev_due         TEXT NOT NULL,
+	ransomware      INTEGER NOT NULL,
+	status          TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS matched (
 	inventory_id TEXT PRIMARY KEY REFERENCES inventories(id),
 	snapshot_id  INTEGER NOT NULL REFERENCES snapshots(id),
@@ -154,7 +168,38 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		closeErr := db.Close()
 		return nil, errors.Join(fmt.Errorf("create store schema in %s: %w", path, err), closeErr)
 	}
-	return &Store{db: db, path: path}, nil
+	st := &Store{db: db, path: path}
+	if err := st.addColumns(ctx); err != nil {
+		closeErr := db.Close()
+		return nil, errors.Join(fmt.Errorf("update store schema in %s: %w", path, err), closeErr)
+	}
+	return st, nil
+}
+
+// addedColumns are columns added to tables after their first release. A store
+// created before gets them when it is opened; CREATE TABLE has them already.
+var addedColumns = []struct{ table, column, definition string }{
+	{"findings", "fix_date", "TEXT NOT NULL DEFAULT ''"},
+}
+
+// addColumns adds the columns an older store lacks, in one transaction, so two
+// commands opening the same old store do not both add them.
+func (s *Store) addColumns(ctx context.Context) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		for _, c := range addedColumns {
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
+				return fmt.Errorf("read columns of %s: %w", c.table, err)
+			}
+			if n > 0 {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `ALTER TABLE `+c.table+` ADD COLUMN `+c.column+` `+c.definition); err != nil {
+				return fmt.Errorf("add %s.%s: %w", c.table, c.column, err)
+			}
+		}
+		return nil
+	})
 }
 
 // DB returns the database for packages that keep their own tables in it.

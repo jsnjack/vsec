@@ -1,0 +1,91 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/jsnjack/secscan/internal/findings"
+)
+
+func TestDetailsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	if err := st.SaveInventory(ctx, Inventory{ID: "image:sha256:aa", Kind: "image", Digest: "sha256:aa", Created: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	snap := snapshot(t, st, time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC), "1")
+	added := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	full := findings.Details{
+		Description: "A flaw.", CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", CVSSScore: 9.8, CVSSSource: "nvd@nist.gov",
+		CWEs: []string{"CWE-787"}, EPSSPercentile: 0.95, KEVAdded: added, KEVDue: added.AddDate(0, 0, 21), Ransomware: true, Status: findings.StatusDisputed,
+	}
+	a := finding("CVE-2026-1")
+	a.Details = full
+	a.FixDate = time.Date(2026, 11, 28, 1, 0, 0, 0, time.UTC)
+	// The same id in another package, from a matcher that knew less: the
+	// stored details keep what the first finding had.
+	b := finding("CVE-2026-1")
+	b.Package = "lodash-es"
+	b.Details = findings.Details{Description: "Shorter."}
+	c := finding("GO-2026-2")
+	if _, err := st.RecordFindings(ctx, "image:sha256:aa", snap, []findings.Finding{a, b, c}); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := st.OpenFindings(ctx, []string{"image:sha256:aa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]findings.Finding{}
+	for _, h := range hist {
+		got[h.Package+" "+h.ID] = h.Finding
+	}
+	if f := got["lodash CVE-2026-1"]; !reflect.DeepEqual(f.Details, full) || !f.FixDate.Equal(a.FixDate) {
+		t.Errorf("lodash: details\n%+v\nfix date %v; want\n%+v\n%v", f.Details, f.FixDate, full, a.FixDate)
+	}
+	if f := got["lodash-es CVE-2026-1"]; f.Details.Description != "A flaw." || !f.FixDate.IsZero() {
+		t.Errorf("lodash-es: description %q, fix date %v; want the shared details and no fix date", f.Details.Description, f.FixDate)
+	}
+	if f := got["lodash GO-2026-2"]; f.Details.CVSS != "" || f.Details.Status != "" {
+		t.Errorf("GO-2026-2: details %+v, want none", f.Details)
+	}
+}
+
+// TestOpenAddsColumns opens a store created before fix_date existed.
+func TestOpenAddsColumns(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "secscan.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE findings (inventory_id TEXT NOT NULL, key TEXT NOT NULL, location TEXT NOT NULL, ecosystem TEXT NOT NULL,
+		package TEXT NOT NULL, version TEXT NOT NULL, source_package TEXT NOT NULL, vuln_id TEXT NOT NULL, aliases TEXT NOT NULL, severity INTEGER NOT NULL,
+		fixed_in TEXT NOT NULL, fix_state TEXT NOT NULL, advisory TEXT NOT NULL, matchers TEXT NOT NULL, data TEXT NOT NULL, reachability TEXT NOT NULL,
+		shipped INTEGER NOT NULL, kev INTEGER NOT NULL, epss REAL NOT NULL, paths TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+		gone_at INTEGER, PRIMARY KEY (inventory_id, key))`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second open finds the column there
+		st, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := st.DB().QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('findings') WHERE name = 'fix_date'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Errorf("fix_date columns: %d, want 1", n)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

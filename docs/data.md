@@ -137,9 +137,15 @@ that can be fetched again (Grype database, Go database mirror) lives under
 | `snapshots` | id, time, Grype database build time and checksum, Go database time, Bodhi sync time, secscan version |
 | `inventories` | id, kind (image or source), image digest and the references it was fetched by, or product and commit; Fedora release, archive paths and SHA-256 of each file, tool versions, time taken |
 | `releases` | product, release tag, commit, time of the scan, and per image name the image inventory; the source inventory |
-| `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version, matcher(s), data source label, reachability, shipped flag, first-seen snapshot, last-seen snapshot |
+| `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version and the date it was released, matcher(s), data source label, reachability, shipped flag, KEV, EPSS, first-seen snapshot, last-seen snapshot |
+| `vulnerabilities` | per vulnerability id: description, CVSS vector, score and source, CWEs, EPSS percentile, KEV dates and ransomware use, CVE record state ([matching.md](matching.md#vulnerability-details)) |
 | `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |
 | `fedora_trackers` | Open CVE trackers (later) |
+
+Opening a store adds the columns a newer secscan needs to its tables
+(`store.addedColumns`); `CREATE TABLE IF NOT EXISTS` alone would leave an older
+store without them. Findings saved before a column existed get its value at
+the next rescan with new data.
 
 The store can be rebuilt from the archive and the data sources, except for the
 history of what was known when. Back it up with the archive. Where both live is

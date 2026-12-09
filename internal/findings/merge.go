@@ -125,8 +125,8 @@ func ids(f Finding) []string { return append([]string{f.ID}, f.Aliases...) }
 
 // crossCheck compares Grype's RPM findings with the Fedora matcher's, and
 // enriches each Fedora finding Grype confirms: it names Grype as a matcher, and
-// takes Grype's severity when Bodhi gave none and Grype's KEV and EPSS, which
-// Bodhi lacks. fedora is changed in place.
+// takes Grype's severity when Bodhi gave none and Grype's KEV, EPSS and
+// vulnerability details, which Bodhi lacks. fedora is changed in place.
 func crossCheck(grype, fedora []Finding) CrossCheck {
 	var cc CrossCheck
 	byID := map[string][]int{}
@@ -158,6 +158,7 @@ func crossCheck(grype, fedora []Finding) CrossCheck {
 			}
 			f.KEV = f.KEV || g.KEV
 			f.EPSS = max(f.EPSS, g.EPSS)
+			f.Details.Fill(g.Details)
 		}
 	}
 	cc.Both = len(confirmed)
@@ -238,9 +239,13 @@ func combine(a, b Finding) Finding {
 	out.Severity = max(a.Severity, b.Severity)
 	out.KEV = a.KEV || b.KEV
 	out.EPSS = max(a.EPSS, b.EPSS)
+	out.Details.Fill(other.Details)
 	out.Shipped = a.Shipped || b.Shipped
 	if out.FixState == FixUnknown {
-		out.FixState, out.FixedIn = other.FixState, other.FixedIn
+		out.FixState, out.FixedIn, out.FixDate = other.FixState, other.FixedIn, other.FixDate
+	}
+	if out.FixDate.IsZero() && out.FixedIn == other.FixedIn {
+		out.FixDate = other.FixDate
 	}
 	if out.Advisory == "" {
 		out.Advisory = other.Advisory

@@ -10,11 +10,13 @@ import (
 	"github.com/jsnjack/secscan/internal/findings"
 )
 
-// Enrich fills in severity, KEV and EPSS where no Grype match supplied them:
-// govulncheck's findings carry none, and Fedora's lack KEV and EPSS when Grype
-// does not confirm them. It looks up each id of such a finding in the Grype
-// database, GitHub advisories before NVD, and also fills in the severity of any
-// finding that has none. fs is changed in place.
+// Enrich completes what the report needs about each finding from the Grype
+// database: severity, KEV and EPSS where no Grype match supplied them, as for
+// govulncheck's findings and the Fedora findings Grype does not confirm, and
+// the vulnerability details (CVSS, weakness types, description) that a match's
+// own record lacks, as Fedora's and Go's records do. It looks up each id of a
+// finding: GitHub advisories before NVD for the severity, NVD first for the
+// details. fs is changed in place.
 func (d *DB) Enrich(fs []findings.Finding) error {
 	cache := map[string]*vulnerability.Metadata{}
 	return enrich(fs, func(id string) (*vulnerability.Metadata, error) {
@@ -49,13 +51,15 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 	for i := range fs {
 		f := &fs[i]
 		described := slices.Contains(f.Matchers, findings.MatcherGrype) || slices.Contains(f.Matchers, findings.MatcherVendored)
-		if described && f.Severity != findings.Unknown {
+		complete := f.Details.CVSS != "" && f.Details.Description != "" && len(f.Details.CWEs) > 0
+		if described && f.Severity != findings.Unknown && complete {
 			continue
 		}
 		// GitHub's severity first: it rates the package's advisory, as Grype's
 		// matches of language packages do.
 		ids := append([]string{f.ID}, f.Aliases...)
 		slices.SortStableFunc(ids, func(a, b string) int { return lookupRank(a) - lookupRank(b) })
+		var found []*vulnerability.Metadata
 		for _, id := range ids {
 			if metadataNamespace(id) == "" {
 				continue
@@ -67,6 +71,7 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 			if m == nil {
 				continue
 			}
+			found = append(found, m)
 			if f.Severity == findings.Unknown {
 				f.Severity = severity(m)
 			}
@@ -74,6 +79,11 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 			for _, e := range m.EPSS {
 				f.EPSS = max(f.EPSS, e.EPSS)
 			}
+		}
+		// NVD's details first: its descriptions are short and its CVSS vector
+		// is the one customers' scanners show.
+		for j := len(found) - 1; j >= 0; j-- {
+			f.Details.Fill(detailsOf(found[j]))
 		}
 	}
 	return nil

@@ -119,6 +119,25 @@ Grype database, GitHub's first, and fills in what is missing; it also fills in
 the severity of any finding that has none. A Go vulnerability database id
 (`GO-…`) has no record there, so a finding with no other id stays unknown.
 
+## Vulnerability details
+
+Each finding also carries what the report needs to judge an attack, from the
+Grype database: the description, the CVSS vector with its score and who scored
+it, the weakness types (CWE), the EPSS percentile, CISA's KEV dates and whether
+the vulnerability is used in ransomware campaigns, and the CVE record's state
+when it is rejected, disputed or still analysed. A Grype match takes them from
+its own record; `engine.Enrich` fills in what that record lacks, as Fedora's
+and Go's records lack CVSS vectors, from the NVD record of the CVE first, so
+the vector is the one customers' scanners show. Of several CVSS vectors a
+version 3 vector wins, then version 4.
+
+Each finding also has the date its fix was released: Bodhi's push date for
+the Fedora matcher, and for Grype's matches the date Grype records for the
+fixed version.
+
+The store keeps the details once per vulnerability id, in the `vulnerabilities`
+table, as the newest data gave them ([data.md](data.md#the-local-store)).
+
 ## Findings history
 
 Each saved scan and each rescan uses the newest data snapshot. A finding that appears for the first

@@ -2,7 +2,10 @@
 // matchers: filters, deduplication and labels.
 package findings
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Severity orders findings; higher is worse.
 type Severity int
@@ -95,7 +98,56 @@ type Finding struct {
 	Shipped       bool // false for test, dev and build-only packages
 	KEV           bool // in CISA's known exploited vulnerabilities list
 	EPSS          float64
-	Paths         []string // files the package was found in
+	Paths         []string  // files the package was found in
+	FixDate       time.Time // when the fix was released; zero when unknown
+	Details       Details
+}
+
+// Details describe a vulnerability: the same for every finding of one id. They
+// come from the Grype database and tell how likely an attack is and what it
+// could do, for the report's priority.
+type Details struct {
+	Description    string
+	CVSS           string    // CVSS vector, such as CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H
+	CVSSScore      float64   // its base score, 0–10
+	CVSSSource     string    // who scored it, such as nvd@nist.gov
+	CWEs           []string  // weakness types, such as CWE-400
+	EPSSPercentile float64   // share of all scored CVEs with a lower EPSS, 0–1
+	KEVAdded       time.Time // when CISA listed it as known exploited
+	KEVDue         time.Time // CISA's deadline for US federal agencies to fix it
+	Ransomware     bool      // CISA knows of its use in ransomware campaigns
+	Status         string    // StatusRejected, StatusDisputed, …; "" when active
+}
+
+// CVE record states other than active, from the Grype database.
+const (
+	StatusRejected  = "rejected"  // withdrawn: not a vulnerability
+	StatusDisputed  = "disputed"  // the vendor or others dispute that it is one
+	StatusAnalyzing = "analyzing" // still being analysed
+)
+
+// Fill sets each empty field of d from o.
+func (d *Details) Fill(o Details) {
+	if d.Description == "" {
+		d.Description = o.Description
+	}
+	if d.CVSS == "" && o.CVSS != "" {
+		d.CVSS, d.CVSSScore, d.CVSSSource = o.CVSS, o.CVSSScore, o.CVSSSource
+	}
+	if len(d.CWEs) == 0 {
+		d.CWEs = o.CWEs
+	}
+	d.EPSSPercentile = max(d.EPSSPercentile, o.EPSSPercentile)
+	if d.KEVAdded.IsZero() {
+		d.KEVAdded = o.KEVAdded
+	}
+	if d.KEVDue.IsZero() {
+		d.KEVDue = o.KEVDue
+	}
+	d.Ransomware = d.Ransomware || o.Ransomware
+	if d.Status == "" {
+		d.Status = o.Status
+	}
 }
 
 // Key identifies a finding across matchers: inventory, package version and id.

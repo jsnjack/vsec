@@ -138,6 +138,7 @@ func (m *Matcher) finding(p inventory.Package, source, location string, f fix) f
 		Severity:      findings.ParseSeverity(f.Severity),
 		FixedIn:       f.EVR.String(),
 		FixState:      findings.FixAvailable,
+		FixDate:       f.Pushed,
 		Advisory:      f.Alias,
 		Matchers:      []string{findings.MatcherFedora},
 		Data:          findings.DataFedora,
