@@ -193,7 +193,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
   impact and probability (EPSS, KEV), sorts by probability and maps open rows
   by severity × probability ([docs/matching.md](docs/matching.md#risk)). A
   rule-based "act now" label was tried and dropped: it hid the facts it came
-  from.
+  from. Impact holds only the CVSS facts, which describe the vulnerability
+  anywhere; a separate Affected column holds the evidence about the product
+  (govulncheck's call or linked function, or only the version), because the
+  two in one cell read as one claim.
 - Company-specific settings (registries, products, customers) live in the
   product repository's `.vsec.toml` or the user config, never in this
   repository.

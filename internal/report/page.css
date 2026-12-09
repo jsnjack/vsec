@@ -163,6 +163,7 @@ table.grid { width: 100%; border-collapse: collapse; }
 .findings th[aria-sort]::after { content: " ↓"; color: var(--accent); }
 .findings th[aria-sort="ascending"]::after { content: " ↑"; }
 .grid td { padding: 9px 12px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+.findings th, .findings td { padding-left: 10px; padding-right: 10px; }
 .grid th:first-child, .grid td:first-child { padding-left: 18px; }
 .grid th:last-child, .grid td:last-child { padding-right: 18px; }
 .compact td { padding-top: 6px; padding-bottom: 6px; }
@@ -225,15 +226,20 @@ td.fix { min-width: 180px; max-width: 240px; }
 .score { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .score.off { font-weight: 500; white-space: nowrap; }
 .vline { white-space: nowrap; }
-.vtitle { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; max-width: 320px; }
+.vtitle { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; max-width: 250px; }
 td.impact { min-width: 150px; }
 .impact-what { display: block; font-weight: 600; line-height: 1.35; }
 .impact-what.serious { color: var(--fg); }
 .impact-what.unscored { color: var(--faint); font-weight: 400; font-style: italic; }
-.impact-who { display: block; font-size: 12px; color: var(--muted); }
-.impact-who > span { display: block; white-space: nowrap; }
-.impact-who .remote { color: var(--high); font-weight: 600; }
-.reach-called { color: var(--critical); font-weight: 600; }
+.impact-who { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.impact-who.remote { color: var(--high); font-weight: 600; }
+.col-aff { width: 120px; }
+td.affected { white-space: nowrap; }
+.aff-what { display: block; font-weight: 600; line-height: 1.35; }
+.aff-why { display: block; font-size: 12px; color: var(--muted); }
+.aff-called .aff-what { color: var(--critical); }
+.aff-linked .aff-what { color: var(--high); }
+.aff-version .aff-what { font-weight: 500; }
 .status-quiet { color: var(--faint); font-style: italic; }
 .via { display: block; font-size: 12px; }
 .found { color: var(--muted); overflow-wrap: break-word; }

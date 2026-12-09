@@ -110,6 +110,7 @@ type pageRow struct {
 	FixRoute     string        `json:"fix_route,omitempty"` // rebuild, patch, minor, major or upgrade
 	FixTo        string        `json:"fix_to,omitempty"`    // the fixed version FixRoute leads to
 	Reach        string        `json:"reach,omitempty"`     // govulncheck's strongest reachability of its open findings
+	Affected     string        `json:"affected"`            // how strongly the product is affected: see affectedOf
 	FixDate      string        `json:"fix_date,omitempty"`  // when the fix was released
 	KEV          bool          `json:"kev,omitempty"`
 	EPSS         float64       `json:"epss,omitempty"`
@@ -284,6 +285,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		default:
 			pr.State = "not-affected"
 		}
+		pr.Affected = affectedOf(pr)
 		pr.IDs = append([]string{r.id}, without(keys(idSet), r.id)...)
 		pr.Locations = keys(locations)
 		for _, id := range pr.IDs {
@@ -386,4 +388,27 @@ func locationCounts(list []findings.Finding) []pageLocation {
 		return out[i].Label < out[j].Label
 	})
 	return out
+}
+
+// affectedOf says how strongly the product is affected by a row, from the
+// strongest evidence there is. Open rows: "called" when govulncheck traced a
+// call from the source to the vulnerable function, "linked" when a binary
+// contains it, and "version" when only the version is in the vulnerable
+// range, which is all there is for any package but Go. Other rows:
+// "not-shipped", "rejected" for a withdrawn CVE, and "unused" when
+// govulncheck found the vulnerable code neither linked nor called.
+func affectedOf(r pageRow) string {
+	switch {
+	case r.State == "not-shipped":
+		return "not-shipped"
+	case r.State == "not-affected" && r.Details.Status == findings.StatusRejected:
+		return "rejected"
+	case r.State == "not-affected":
+		return "unused"
+	case r.Reach == findings.ReachCalled:
+		return "called"
+	case r.Reach == findings.ReachPresent:
+		return "linked"
+	}
+	return "version"
 }

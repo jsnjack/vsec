@@ -34,10 +34,13 @@ func TestPageData(t *testing.T) {
 	if len(openssl.Findings) != 3 || openssl.Findings[0].FirstSeen != "2026-11-02" || openssl.Findings[1].FirstSeen != "" {
 		t.Errorf("openssl findings: %+v", openssl.Findings)
 	}
-	if r := byPkg["jest GHSA-x"]; r.State != "not-shipped" || r.Fixable {
+	if openssl.Affected != "version" {
+		t.Errorf("openssl row: affected %q, want version: an RPM has no code check", openssl.Affected)
+	}
+	if r := byPkg["jest GHSA-x"]; r.State != "not-shipped" || r.Fixable || r.Affected != "not-shipped" {
 		t.Errorf("jest row: %+v", r)
 	}
-	if r := byPkg["golang.org/x/net GO-2026-1"]; r.State != "not-affected" {
+	if r := byPkg["golang.org/x/net GO-2026-1"]; r.State != "not-affected" || r.Affected != "unused" {
 		t.Errorf("x/net row: %+v", r)
 	}
 	if r := byPkg["golang.org/x/text CVE-2026-3"]; !r.KEV || r.State != "open" {
@@ -192,7 +195,7 @@ func TestPageRows(t *testing.T) {
 	if r := byID["CVE-2023-38545"]; r.SeverityFrom != "Debian" {
 		t.Errorf("curl row: severity from %q, want Debian, libcurl4's rater", r.SeverityFrom)
 	}
-	if r := byID["GO-2026-6905"]; strings.Join(r.Details.CIA, "/") != "none/none/high" || r.Reach != findings.ReachCalled || r.Status != "no fix yet" {
+	if r := byID["GO-2026-6905"]; strings.Join(r.Details.CIA, "/") != "none/none/high" || r.Reach != findings.ReachCalled || r.Affected != "called" || r.Status != "no fix yet" {
 		t.Errorf("denial of service row: cia %v, reach %q, status %q", r.Details.CIA, r.Reach, r.Status)
 	}
 	if r := byID["GO-2026-7000"]; r.Details.Description != "GO-2026-7000" || r.Details.Access != "remote, needs login" {
@@ -201,8 +204,8 @@ func TestPageRows(t *testing.T) {
 	if r := byID["CVE-2026-9"]; r.FixRoute != routePatch || r.FixTo != "3.1.4" {
 		t.Errorf("jinja2: fix %s by %s, want 3.1.4 by patch", r.FixTo, r.FixRoute)
 	}
-	if r := byID["CVE-2026-10"]; r.State != "not-affected" || r.Status != "CVE rejected" {
-		t.Errorf("rejected CVE: state %s, status %q; want not affected", r.State, r.Status)
+	if r := byID["CVE-2026-10"]; r.State != "not-affected" || r.Status != "CVE rejected" || r.Affected != "rejected" {
+		t.Errorf("rejected CVE: state %s, status %q, affected %q; want not affected", r.State, r.Status, r.Affected)
 	}
 	bySeverity := 0
 	for _, n := range d.Counts.BySeverity {
@@ -242,5 +245,26 @@ func TestVersionStep(t *testing.T) {
 	f.Ecosystem = "go"
 	if got := fixRoute(f); got != "" {
 		t.Errorf("fixRoute with only a pseudo-version = %q, want none", got)
+	}
+}
+
+// A row says how strongly the product is affected, from its strongest
+// evidence: a call beats a linked function, which beats a version match.
+func TestAffectedOf(t *testing.T) {
+	cases := []struct {
+		row  pageRow
+		want string
+	}{
+		{pageRow{State: "open", Reach: findings.ReachCalled}, "called"},
+		{pageRow{State: "open", Reach: findings.ReachPresent}, "linked"},
+		{pageRow{State: "open"}, "version"},
+		{pageRow{State: "not-shipped", Reach: findings.ReachCalled}, "not-shipped"},
+		{pageRow{State: "not-affected"}, "unused"},
+		{pageRow{State: "not-affected", Details: pageDetails{Status: findings.StatusRejected}}, "rejected"},
+	}
+	for _, c := range cases {
+		if got := affectedOf(c.row); got != c.want {
+			t.Errorf("affectedOf(state %s, reach %q, status %q) = %q, want %q", c.row.State, c.row.Reach, c.row.Details.Status, got, c.want)
+		}
 	}
 }

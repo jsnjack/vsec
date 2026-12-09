@@ -150,8 +150,15 @@ three facts a security engineer weighs, and orders the rows by them:
 | Signal | From | Shown as |
 |---|---|---|
 | Severity | The rating of the record that matched: the distribution's own for its packages (Debian, AlmaLinux, Fedora's Bodhi), GitHub's for a GHSA, NVD's for a CPE match; the highest when several match. vsec computes none | The Severity column, with who rated it on hover, and the CVSS base score |
-| Impact | The CVSS vector: what an attack does to confidentiality, integrity and availability, and who can attack (network or local, login, a user's help); for Go, govulncheck's verdict | The Impact column, such as "full compromise, remote, unauthenticated"; the details add the levels, high attack complexity and a changed scope |
+| Impact | The CVSS vector: what an attack does to confidentiality, integrity and availability, and who can attack (network or local, login, a user's help). It describes the vulnerability, not the product | The Impact column, such as "full compromise, remote, unauthenticated", with "hard to exploit" for high attack complexity; the details add the levels and a changed scope |
 | Probability | EPSS, the chance of exploitation anywhere in the next 30 days, and CISA's KEV catalog | The Probability column: "exploited" for KEV, otherwise EPSS with its percentile and a bar |
+
+Beside them, the Affected column says how strongly the product itself is
+affected, from govulncheck's reachability for Go: confirmed when the source
+calls the vulnerable function, likely when a binary contains it, and "by
+version" when only the version matches, which is all there is for every
+other package. It is evidence, not a verdict, and it does not change the
+order of the rows.
 
 The rows sort by probability: known exploited first, then by EPSS, then by
 severity. A risk map above the table counts the open rows by severity and

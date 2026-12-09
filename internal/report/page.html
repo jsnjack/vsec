@@ -42,6 +42,8 @@
       <span class="sep"></span>
       <div id="severities" class="chips" aria-label="Severity"></div>
       <span class="sep"></span>
+      <div id="affected" class="chips" aria-label="Affected"></div>
+      <span class="sep"></span>
       <div id="ecosystems" class="chips" aria-label="Ecosystem"></div>
       <span class="sep"></span>
       <div class="chips">
@@ -55,9 +57,10 @@
         <thead><tr>
           <th data-sort="severity" class="col-sev" title="Severity and CVSS base score">Severity</th>
           <th data-sort="id">Vulnerability</th>
-          <th data-sort="impact" class="col-impact" title="What an attack could do and who can attack, from the CVSS vector; for Go, whether the vulnerable code is called">Impact</th>
+          <th data-sort="impact" class="col-impact" title="What an attack could do and who can attack, from the CVSS vector. It describes the vulnerability wherever it occurs, not your product">Impact</th>
           <th data-sort="epss" class="col-prob" title="The chance of exploitation in the next 30 days (EPSS), or exploited when CISA lists it as known exploited">Probability</th>
           <th data-sort="package">Package</th>
+          <th data-sort="affected" class="col-aff" title="How strongly your product is affected. Confirmed: your Go code calls the vulnerable function. Likely: a Go binary contains it. By version: only the version matches; nothing checked the code (every package but Go)">Affected</th>
           <th data-sort="status" title="What fixes it: the fixed version and how to get it">Fix</th>
           <th data-sort="found" class="col-found">Found in</th>
         </tr></thead>

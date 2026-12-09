@@ -198,12 +198,14 @@ customer's CVE id always finds it.
 `--format html` writes the findings as one self-contained page. On a terminal
 it is saved as `~/.cache/vsec/reports/<target>.html` and opened in the
 browser; otherwise it goes to stdout. It gives no verdict such as "act now":
-each row shows the three facts a security engineer weighs.
+each row shows the three facts a security engineer weighs, and how strongly
+the product is affected.
 
 | Column | Shows |
 | --- | --- |
 | Severity | The rating of the record that matched (Debian's for a Debian package, GitHub's for a GHSA, Bodhi's for Fedora), named on hover, with the CVSS base score; a score that disagrees names its source, such as "NVD 9.8" |
-| Impact | What an attack does (full compromise, disclosure, tampering, denial of service) and who can attack, from the CVSS vector; for Go, whether the vulnerable code is called |
+| Impact | What an attack does (full compromise, disclosure, tampering, denial of service) and who can attack, from the CVSS vector: the vulnerability in general |
+| Affected | Whether your product uses the vulnerable code: confirmed when govulncheck finds your Go code calls it, likely when a Go binary contains it, "by version" when only the version matches, as for every package but Go |
 | Probability | "exploited" for a CISA KEV listing, otherwise the EPSS chance of exploitation in the next 30 days with its percentile |
 
 The rows sort by probability, then severity. A risk map above the table counts

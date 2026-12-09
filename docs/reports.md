@@ -85,8 +85,19 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - The vulnerability's id and the first sentence of its description.
 - Impact: what an attack could do (full compromise, disclosure, tampering,
   denial of service, partial or not) and who can attack (remote and
-  unauthenticated, remote with a login, local), from the CVSS vector; for Go,
-  whether govulncheck found the vulnerable code called or linked.
+  unauthenticated, remote with a login or a user's action, adjacent network,
+  local, physical), with "hard to exploit" for high attack complexity. It
+  comes from the CVSS vector, so it describes the vulnerability wherever it
+  occurs, not the product; a hover explains each word.
+- Affected: how strongly the product is affected, from the strongest
+  evidence there is. "Confirmed, code called" when govulncheck traced a call
+  from the Go source to the vulnerable function; "Likely, code in the binary"
+  when a Go binary contains it, which the Go linker keeps only when something
+  can reach it; "By version, code not checked" when only the installed
+  version is in the vulnerable range, which is all vsec knows for packages
+  other than Go and for Go advisories missing from the Go vulnerability
+  database. The other tabs show "Not affected, code not used", "Not
+  affected, CVE rejected" and "Not shipped".
 - Probability: "exploited" when CISA lists the vulnerability as known
   exploited; otherwise EPSS, the chance of exploitation anywhere in the next
   30 days, with its percentile among all scored CVEs and a bar. A
@@ -112,16 +123,17 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - How to read this page: what each column means, and the EPSS threshold,
   exposure and deadlines in force.
 - Filters by text, status (open by default), probability, severity,
-  ecosystem, fix route, known exploited, overdue and location, with
+  affected, ecosystem, fix route, known exploited, overdue and location, with
   counts. They are kept in the page's URL, so a reload or a shared link keeps
   them. Columns sort on a click.
 - A click on a row shows the whole description, then:
-  - Risk: the impact in the row's words with the CVSS levels behind them
-    (confidentiality, integrity, availability); the attack, with what else
-    it needs (a login, a user's action, high attack complexity as "hard to
-    exploit") and whether it reaches beyond the vulnerable component; the
-    CVSS vector and who scored it; KEV dates and ransomware use; EPSS with
-    its percentile; govulncheck's verdict; the weakness types, named from
+  - Risk: whether the product is affected and the evidence; the severity
+    and who rated it; the impact in the row's words with the CVSS levels
+    behind them (confidentiality, integrity, availability); the attack in
+    plain words, with what else it needs (a login, a user's action, high
+    attack complexity as "hard to exploit") and whether it reaches beyond
+    the vulnerable component; the CVSS vector and who scored it; KEV dates
+    and ransomware use; EPSS with its percentile; the weakness types, named from
     MITRE's CWE list; a disputed CVE; and every id with its link.
   - Fix: what fixes it and when that fix was released, with the command that
     installs it (`go get`, `npm install`, `dnf upgrade -y --advisory=…`,

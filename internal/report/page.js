@@ -30,11 +30,43 @@
   };
   const KEV_URL = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog";
   const REACH = { called: "vulnerable code called", present: "vulnerable code linked", "not-present": "vulnerable code not used" };
-  const REACH_LONG = {
-    called: "govulncheck: the source calls the vulnerable function",
-    present: "govulncheck: the binary links the vulnerable function; whether it is called is unknown",
-    "not-present": "govulncheck: the vulnerable code is not linked",
+  // How strongly the product is affected, strongest first: the Affected
+  // column, its chips and its sort. The row's data names one of these.
+  const AFF = ["called", "linked", "version", "unused", "not-shipped", "rejected"];
+  const AFF_LABEL = { called: "Confirmed", linked: "Likely", version: "By version", unused: "Not affected", "not-shipped": "Not shipped", rejected: "Not affected" };
+  const AFF_NOTE = { called: "code called", linked: "code in the binary", version: "code not checked", unused: "code not used", "not-shipped": "tests or development", rejected: "CVE rejected" };
+  const AFF_CHIP = { called: "Confirmed", linked: "Likely", version: "By version", unused: "Code not used", "not-shipped": "Not shipped", rejected: "CVE rejected" };
+  const AFF_HINT = {
+    called: "govulncheck traced a call from your Go code to the vulnerable function: the product uses it.",
+    linked: "The Go binary contains the vulnerable function. The Go linker leaves out code that nothing can reach, so it is probably used, but govulncheck cannot tell from a binary whether it is called. A scan of the source can confirm it.",
+    version: "The installed version is in the advisory's vulnerable range, and nothing checked whether the product uses the vulnerable code. vsec checks code only for Go, with govulncheck, and only for advisories in the Go vulnerability database. Treat it as affected until someone checks.",
+    unused: "govulncheck found that the product does not use the vulnerable code: the binary does not contain the function, or the source never calls it.",
+    "not-shipped": "Used only for tests, development or the build: a development dependency, a Go module only tests use, or a file listed in not_shipped in .vsec.toml. What you ship does not contain it.",
+    rejected: "Whoever assigned the CVE withdrew it, for example as a duplicate or as no vulnerability.",
   };
+  const AFF_VAR = { called: "--critical", linked: "--high", version: "--muted", unused: "--faint", "not-shipped": "--faint", rejected: "--faint" };
+
+  // Who can attack, from the CVSS vector, in plain words for a hover.
+  const ACCESS_HINT = {
+    "remote, unauthenticated": "Anyone who can send data to the vulnerable code over a network can attack: no account or login, and nobody else has to do anything (CVSS attack vector network, no privileges, no user interaction).",
+    "remote, needs login": "The attacker comes over the network but needs an account first (CVSS privileges required).",
+    "remote, needs user action": "The attacker comes over the network, but a user must do something first, such as open a file or a link (CVSS user interaction required).",
+    "adjacent network": "The attacker must be on the same local network, such as the same Wi-Fi, VLAN or Bluetooth range (CVSS attack vector adjacent).",
+    local: "The attacker must already run code or have a shell on the machine, or get a user there to open a file (CVSS attack vector local).",
+    physical: "The attacker must touch the device (CVSS attack vector physical).",
+  };
+  const CONDITION_HINT = {
+    "needs login": "The attacker needs an account (CVSS privileges required).",
+    "needs user action": "A user must do something, such as open a file or a link (CVSS user interaction required).",
+    "hard to exploit": "The attack depends on conditions the attacker does not control, such as winning a race or knowing a secret (CVSS attack complexity high, or attack requirements present).",
+    "reaches beyond the vulnerable component": "A successful attack affects other components too, such as a browser that runs injected script, or an escape from a sandbox (CVSS scope changed).",
+  };
+  const GENERAL = "This describes the vulnerability wherever it occurs, not your product: the Affected column says whether your product uses the vulnerable code.";
+  // accessHint explains who can attack and what else the attack needs.
+  function accessHint(x) {
+    return [x.access + ": " + (ACCESS_HINT[x.access] || ""), ...(x.conditions || []).map((c) => c + ": " + (CONDITION_HINT[c] || "")), GENERAL].join("\n");
+  }
+
   // Package databases, which say nothing about where a package is used.
   const DB_PATH = /^\/(var\/lib\/(dpkg|rpm|apk)|usr\/lib\/sysimage\/rpm|usr\/share\/doc|lib\/apk\/db)\//;
   const DATA_LABEL = { advisory: "advisory", nvd: "NVD (less precise)", fedora: "Fedora updates" };
@@ -150,6 +182,21 @@
   // as when Debian rates negligible what NVD scores 9.8.
   const scoreDisagrees = (r) => !!r.details.cvss_score && r.severity !== "unknown" && scoreBand(r.details.cvss_score) !== r.severity;
 
+  // impactHint explains impactText's words for a hover.
+  function impactHint(cia) {
+    const [c, i, a] = cia;
+    const out = [];
+    if (c === "high" && i === "high" && a === "high") out.push("Full compromise: an attacker can read and change everything the vulnerable component handles, and stop it. Often this means running their own code.");
+    else {
+      if (c !== "none") out.push(c === "high" ? "Disclosure: an attacker can read all data the component handles, such as files, memory or secrets." : "Partial disclosure: an attacker can read some data, but cannot choose all of it.");
+      if (i !== "none") out.push(i === "high" ? "Tampering: an attacker can change any data the component handles." : "Partial tampering: an attacker can change some data, but cannot control all of it.");
+      if (a !== "none") out.push(a === "high" ? "Denial of service: an attacker can stop the component, for example crash it or exhaust its memory." : "Degraded service: an attacker can slow the component down or disrupt it in part.");
+      if (!out.length) out.push("No direct impact on the vulnerable component's own data or service.");
+    }
+    out.push("CVSS: " + levelsText(cia) + ".", GENERAL);
+    return out.join("\n");
+  }
+
   // levelsText spells out the CVSS impact metrics behind impactText.
   function levelsText(cia) {
     return "confidentiality " + cia[0] + ", integrity " + cia[1] + ", availability " + cia[2];
@@ -175,15 +222,16 @@
     prob: bucket(r),
     title: summary(r.details.description),
     irank: impactRank(r),
+    affected: r.affected || "version",
     text: [r.package, ...(r.packages || []), r.version, r.ecosystem, r.status, r.advisory || "",
-      r.details.description || "", impactText(r.details.cia), r.details.access || "",
+      r.details.description || "", impactText(r.details.cia), r.details.access || "", AFF_LABEL[r.affected || "version"], AFF_NOTE[r.affected || "version"],
       ...(r.details.cwes || []), ...r.ids, ...r.found, ...r.locations].join("\n").toLowerCase(),
   }));
   const ecosystems = [...new Set(rows.map((r) => r.ecosystem))].sort();
   const locations = D.locations;
   const locationLabel = Object.fromEntries(locations.map((l) => [l.name, l.label]));
 
-  const defaults = () => ({ q: "", state: "open", prob: new Set(PROB), sev: new Set(SEV), eco: new Set(ecosystems), kev: false, overdue: false,
+  const defaults = () => ({ q: "", state: "open", prob: new Set(PROB), sev: new Set(SEV), aff: new Set(AFF), eco: new Set(ecosystems), kev: false, overdue: false,
     fix: "", loc: "", sort: "epss", dir: -1 });
   let state = defaults();
   const expanded = new Set();
@@ -196,6 +244,7 @@
     if (state.state !== d.state) p.set("state", state.state);
     if (state.prob.size !== PROB.length) p.set("prob", [...state.prob].join(","));
     if (state.sev.size !== SEV.length) p.set("sev", [...state.sev].join(","));
+    if (state.aff.size !== AFF.length) p.set("aff", [...state.aff].join(","));
     if (state.eco.size !== ecosystems.length) p.set("eco", [...state.eco].join(","));
     if (state.kev) p.set("kev", "1");
     if (state.overdue) p.set("due", "1");
@@ -212,6 +261,7 @@
     if (STATES.some(([k]) => k === p.get("state"))) s.state = p.get("state");
     if (p.has("prob")) s.prob = new Set(p.get("prob").split(",").filter((x) => PROB.includes(x)));
     if (p.has("sev")) s.sev = new Set(p.get("sev").split(",").filter((x) => SEV.includes(x)));
+    if (p.has("aff")) s.aff = new Set(p.get("aff").split(",").filter((x) => AFF.includes(x)));
     if (p.has("eco")) s.eco = new Set(p.get("eco").split(",").filter((x) => ecosystems.includes(x)));
     s.kev = p.get("kev") === "1";
     s.overdue = p.get("due") === "1" && hasDeadlines;
@@ -243,6 +293,7 @@
     if (skip !== "state" && state.state !== "all" && r.state !== state.state) return false;
     if (skip !== "prob" && !state.prob.has(r.prob)) return false;
     if (skip !== "sev" && !state.sev.has(r.severity)) return false;
+    if (skip !== "aff" && !state.aff.has(r.affected)) return false;
     if (skip !== "eco" && !state.eco.has(r.ecosystem)) return false;
     if (skip !== "kev" && state.kev && !r.kev) return false;
     if (skip !== "overdue" && state.overdue && !r.overdue) return false;
@@ -265,6 +316,7 @@
       case "found": c = a.found.length - b.found.length; break;
       case "epss": c = probRank(a) - probRank(b) || a.rank - b.rank; break;
       case "impact": c = a.irank - b.irank || a.rank - b.rank; break;
+      case "affected": c = AFF.indexOf(b.affected) - AFF.indexOf(a.affected) || probRank(a) - probRank(b); break;
       case "severity": c = a.rank - b.rank || (a.state === "open") - (b.state === "open") || a.kev - b.kev; break;
       default: c = probRank(a) - probRank(b) || a.rank - b.rank;
     }
@@ -432,8 +484,9 @@
       " · " + (hasDeadlines ? "deadlines set" : "no deadlines");
     const settings = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => settings.append(el("dt", { text: term }), el("dd", null, ...value));
-    add("Severity", "From the advisory, with the CVSS base score beside it.");
-    add("Impact", "What an attack could do and who can attack, from the CVSS vector: full compromise, disclosure, tampering or denial of service; remote without a login, remote with one, or local. For Go, whether govulncheck found the vulnerable code called or linked.");
+    add("Severity", "The rating of the record that matched: the distribution's own for its packages, GitHub's for a GHSA, NVD's otherwise. Hover it to see who rated it. The CVSS base score sits beside it; a score in another band names its source, such as NVD 6.5.");
+    add("Impact", "From the CVSS vector, so it describes the vulnerability wherever it occurs, not your product. What an attack could do: full compromise, disclosure, tampering, denial of service, or partial forms of them. Who can attack: remote, unauthenticated (anyone who can send it data over a network, without a login or anyone's help); remote, needs login; remote, needs user action; adjacent network; local; physical. Hover the words for more.");
+    add("Affected", "How strongly your product is affected. Confirmed: govulncheck traced a call from your Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. By version: the installed version is in the vulnerable range, and nothing checked the code; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
     add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
     add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
       ? "known exploited counts as likely, EPSS of at least " + percent(POSSIBLE) + " as possible"
@@ -473,6 +526,15 @@
         onclick: changed(() => { state.sev.has(s) ? state.sev.delete(s) : state.sev.add(s); }),
         ondblclick: changed(() => { state.sev = new Set([s]); }) },
       el("span", { class: "dot", style: "background: " + sevColor(s) }), SEV_LABEL[s], el("span", { class: "n", text: fmt(n) }));
+    }).filter(Boolean));
+    // Only the values the rows have: the other states' values would show 0.
+    $("affected").replaceChildren(...AFF.map((a) => {
+      const n = rows.filter((r) => r.affected === a && passes(r, "aff")).length;
+      if (!n && state.aff.has(a)) return null;
+      return el("button", { class: "chip toggle", "aria-pressed": String(state.aff.has(a)), title: AFF_HINT[a] + "\nClick: show or hide. Double-click: only this.",
+        onclick: changed(() => { state.aff.has(a) ? state.aff.delete(a) : state.aff.add(a); }),
+        ondblclick: changed(() => { state.aff = new Set([a]); }) },
+      el("span", { class: "dot", style: "background: var(" + AFF_VAR[a] + ")" }), AFF_CHIP[a], el("span", { class: "n", text: fmt(n) }));
     }).filter(Boolean));
     $("ecosystems").replaceChildren(...(ecosystems.length > 1 ? ecosystems.map((e) => {
       const n = rows.filter((r) => r.ecosystem === e && passes(r, "eco")).length;
@@ -565,20 +627,28 @@
   }
 
   // impactCell shows what an attack could do and who can attack, from the
-  // CVSS vector, and govulncheck's verdict on Go code.
+  // CVSS vector: facts about the vulnerability, the same in any product.
   function impactCell(r) {
     const x = r.details || {};
     const td = el("td", { class: "impact" });
     if (x.cia) {
-      td.append(el("span", { class: "impact-what" + (x.cia.includes("high") ? " serious" : ""), title: levelsText(x.cia), text: impactText(x.cia) }));
+      td.append(el("span", { class: "impact-what" + (x.cia.includes("high") ? " serious" : ""), title: impactHint(x.cia), text: impactText(x.cia) }));
     } else {
       td.append(el("span", { class: "impact-what unscored", title: "No CVSS vector in the data: what an attack could do is unknown", text: "not scored" }));
     }
-    const who = el("span", { class: "impact-who" });
-    if (x.access) who.append(el("span", { class: x.access === "remote, unauthenticated" ? "remote" : "", title: (x.conditions || []).join(", "), text: x.access }));
-    if (r.reach === "called" || r.reach === "present") who.append(el("span", { class: "reach reach-" + r.reach, title: REACH_LONG[r.reach], text: r.reach === "called" ? "code called" : "code linked" }));
-    if (who.childNodes.length) td.append(who);
+    if (x.access) {
+      td.append(el("span", { class: "impact-who" + (x.access === "remote, unauthenticated" ? " remote" : ""), title: accessHint(x),
+        text: x.access + ((x.conditions || []).includes("hard to exploit") ? ", hard to exploit" : "") }));
+    }
     return td;
+  }
+
+  // affectedCell says how strongly the product is affected, and from what
+  // evidence: govulncheck for Go, the version for everything else.
+  function affectedCell(r) {
+    const a = r.affected || "version";
+    return el("td", { class: "affected aff-" + a, title: AFF_LABEL[a] + ", " + AFF_NOTE[a] + ": " + AFF_HINT[a] },
+      el("span", { class: "aff-what", text: AFF_LABEL[a] }), el("span", { class: "aff-why", text: AFF_NOTE[a] }));
   }
 
   // severityCell shows the severity with who rated it on hover, and the CVSS
@@ -697,12 +767,17 @@
     const x = r.details || {};
     const risk = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => risk.append(el("dt", { text: term }), el("dd", null, ...value));
+    const aff = r.affected || "version";
+    add("Affected", el("b", { text: AFF_LABEL[aff] }), ", " + AFF_NOTE[aff], el("span", { class: "muted", text: " · " + AFF_HINT[aff] }));
     add("Severity", el("b", { text: SEV_LABEL[r.severity] }), r.severity_from ? ", rated by " + r.severity_from : "",
       scoreDisagrees(r) ? el("span", { class: "muted", text: " · " + (cvssFrom(x.cvss_source) || "CVSS") + " scores it " + x.cvss_score.toFixed(1) + ", " + scoreBand(x.cvss_score) }) : null);
     // The CVSS vector in words, once: what an attack does, then who can attack
     // and what else it needs. The row shows the same words, shortened.
     if (x.cia) add("Impact", el("b", { text: impactText(x.cia) }), el("span", { class: "muted", text: " · " + levelsText(x.cia) }));
-    if (x.access) add("Attack", [x.access, ...(x.conditions || [])].join(", "));
+    if (x.access) {
+      add("Attack", el("b", { text: x.access }), ...(x.conditions || []).map((c) => el("span", { title: CONDITION_HINT[c] || "", text: ", " + c })),
+        el("span", { class: "muted", text: " · " + (ACCESS_HINT[x.access] || "") }));
+    }
     const source = cvssFrom(x.cvss_source);
     if (x.cvss) add("CVSS", el("b", { text: x.cvss_score ? x.cvss_score.toFixed(1) : "" }), " ", el("span", { class: "mono", text: x.cvss }), source ? el("span", { class: "muted", text: " · " + source }) : null);
     const exploited = [];
@@ -716,7 +791,6 @@
       exploited.push("EPSS " + percent(r.epss) + " chance in the next 30 days" + (x.epss_percentile ? " (" + percentile(x.epss_percentile) + ")" : ""));
     }
     add("Exploitation", ...(exploited.length ? exploited : [el("span", { class: "muted", text: "No known exploitation; no EPSS score" })]));
-    if (r.reach) add("Code", REACH_LONG[r.reach]);
     if (x.cwes && x.cwes.length) {
       add("Weakness", el("div", { class: "idlist" }, ...x.cwes.map((c) => {
         const m = /^CWE-(\d+)/.exec(c);
@@ -730,7 +804,7 @@
       x.description ? el("p", { class: "desc", text: x.description }) : null,
       el("div", { class: "detail-cols" }, section("Risk", risk), section("Fix", ...fixAdvice(r))),
       section("Where", ...whereTable(r)));
-    return el("tr", { class: "detail" }, el("td", { colspan: "8" }, body));
+    return el("tr", { class: "detail" }, el("td", { colspan: "9" }, body));
   }
 
   function renderRows() {
@@ -749,14 +823,15 @@
       severityCell(r), vuln, impactCell(r), probCell(r),
       el("td", null, el("span", { class: "pkg", text: r.package }), el("span", { class: "ver", text: r.version }), el("span", { class: "eco", text: r.ecosystem }),
         r.packages ? el("span", { class: "also", title: "Built from the same source package, and fixed by the same update", text: "also " + r.packages.join(", ") }) : null),
-      fixCell(r), foundCell(r));
+      affectedCell(r), fixCell(r), foundCell(r));
       body.append(tr);
       if (open) body.append(detailRow(r));
     }
     $("findings").tBodies[0].replaceWith(body);
     $("showing").textContent = shown.length === rows.length ? "Showing all " + plural(rows.length, "row", "rows") : "Showing " + fmt(shown.length) + " of " + plural(rows.length, "row", "rows");
     const d = defaults();
-    $("reset").hidden = !(state.q || state.state !== d.state || state.prob.size !== PROB.length || state.sev.size !== SEV.length || state.eco.size !== ecosystems.length ||
+    $("reset").hidden = !(state.q || state.state !== d.state || state.prob.size !== PROB.length || state.sev.size !== SEV.length || state.aff.size !== AFF.length ||
+      state.eco.size !== ecosystems.length ||
       state.kev || state.overdue || state.fix || state.loc);
     const empty = $("empty");
     empty.hidden = shown.length > 0;
@@ -783,7 +858,7 @@
     th.addEventListener("click", changed(() => {
       const k = th.dataset.sort;
       if (state.sort === k) state.dir = -state.dir;
-      else { state.sort = k; state.dir = ["severity", "impact", "found", "epss"].includes(k) ? -1 : 1; }
+      else { state.sort = k; state.dir = ["severity", "impact", "affected", "found", "epss"].includes(k) ? -1 : 1; }
     }));
   }
   document.addEventListener("keydown", (e) => {
