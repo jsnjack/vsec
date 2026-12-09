@@ -69,5 +69,12 @@ A release job, run in a clone of the product with the release tag fetched:
 secscan scan "$TAG" > findings.tsv
 ```
 
+For a page to keep as a build artifact, add `--format html`; it writes the
+HTML report to stdout instead of TSV ([reports.md](reports.md#the-html-report)):
+
+```
+secscan report product-a "$TAG" --format html > findings.html
+```
+
 Registry credentials come from `podman login` with a pull-only robot account
 ([scan.md](scan.md#images-from-a-registry)).

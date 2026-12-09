@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} · secscan</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span>secscan</div>
+  <h1 id="title"></h1>
+  <p id="details" class="details"></p>
+  <ul id="notes" class="notes" hidden></ul>
+</header>
+<main>
+  <section id="summary" class="cards" aria-label="Summary"></section>
+  <section id="locations-panel" class="panel" hidden>
+    <details id="locations-box">
+      <summary><h2>Where</h2><span id="locations-hint" class="muted"></span></summary>
+      <table id="locations" class="grid compact"></table>
+    </details>
+  </section>
+  <section class="panel findings-panel" aria-label="Findings">
+    <div class="toolbar">
+      <div class="search">
+        <input id="q" type="search" placeholder="Filter by package, vulnerability or location  ( / )" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="states" class="segmented" role="radiogroup" aria-label="Status"></div>
+      <select id="location" aria-label="Location"></select>
+    </div>
+    <div class="toolbar chips-row">
+      <div id="severities" class="chips" aria-label="Severity"></div>
+      <span class="sep"></span>
+      <div id="ecosystems" class="chips" aria-label="Ecosystem"></div>
+      <span class="sep"></span>
+      <div class="chips">
+        <button id="kev" class="chip toggle kev-toggle" aria-pressed="false" title="Only vulnerabilities in CISA's Known Exploited Vulnerabilities catalog">Known exploited</button>
+        <button id="fixable" class="chip toggle" aria-pressed="false" title="Only findings with a released fix">Has a fix</button>
+      </div>
+    </div>
+    <div class="showing"><span id="showing"></span><button id="reset" class="link-button" hidden>Clear filters</button></div>
+    <div class="table-wrap">
+      <table id="findings" class="grid findings">
+        <thead><tr>
+          <th data-sort="severity" class="col-sev">Severity</th>
+          <th data-sort="package">Package</th>
+          <th data-sort="id">Vulnerability</th>
+          <th data-sort="status">Status</th>
+          <th data-sort="found">Found in</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="empty" class="empty" hidden></p>
+    </div>
+  </section>
+  <section id="files-panel" class="panel" hidden>
+    <details>
+      <summary><h2>Scanned</h2><span id="files-hint" class="muted"></span></summary>
+      <table id="files" class="grid compact"></table>
+    </details>
+  </section>
+</main>
+<footer id="footer"></footer>
+<script>const DATA = {{.Data}};</script>
+<script>{{.JS}}</script>
+</body>
+</html>

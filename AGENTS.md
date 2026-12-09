@@ -63,7 +63,7 @@ internal/fedora/      Bodhi sync, Fedora advisory store, Fedora RPM matcher.
 internal/findings/    Merges matcher output: alias graph, filters, deduplication, labels.
 internal/datasync/    `update`: runs every data source in parallel and records a snapshot.
 internal/store/       SQLite: inventories index, data snapshots, findings history, Fedora data.
-internal/report/      Terminal table, TSV and the Markdown CI summary.
+internal/report/      Terminal table, TSV, the HTML report and the Markdown CI summary.
 ```
 
 ---
@@ -102,8 +102,9 @@ secscan rescan                       # match every saved inventory against the n
 secscan report <product> <release>   # open findings of a saved release
 ```
 
-Flags: only the standard ones on the root command, `--config`/`-c`,
-`--debug`/`-d`, `--trace` and `--version`.
+Flags: the standard ones on the root command, `--config`/`-c`,
+`--debug`/`-d`, `--trace` and `--version`; and `--format html|tsv` on `scan`
+and `report`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report)).
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
 stale data, a data source that failed to update and an image that could not be

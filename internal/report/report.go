@@ -28,11 +28,11 @@ type Header struct {
 
 // File is one file or base image a source scan found.
 type File struct {
-	Path      string // relative to the scanned directory, or an image reference
-	Ecosystem string // python, npm, go, …, image for a base image, container
-	Packages  int    // packages read from it; -1 when it is not read itself
-	Note      string // what else to know, such as the manifests a lockfile pins
-	Warn      bool   // its dependencies are not checked, or it could not be read
+	Path      string `json:"path"`           // relative to the scanned directory, or an image reference
+	Ecosystem string `json:"ecosystem"`      // python, npm, go, …, image for a base image, container
+	Packages  int    `json:"packages"`       // packages read from it; -1 when it is not read itself
+	Note      string `json:"note,omitempty"` // what else to know, such as the manifests a lockfile pins
+	Warn      bool   `json:"warn,omitempty"` // its dependencies are not checked, or it could not be read
 }
 
 // Counts summarises a list of findings.
@@ -107,6 +107,7 @@ type row struct {
 	inImages  bool // found in images
 	open      bool
 	kev       bool
+	members   []int // indexes of its findings in the list rows was given
 }
 
 // noFix reports whether f is open and its vendor has no fix, or will not fix it.
@@ -121,7 +122,7 @@ func rows(list []findings.Finding) []row {
 	locs := map[int]map[string]bool{}
 	wontFix := map[int]int{}
 	var out []row
-	for _, f := range list {
+	for fi, f := range list {
 		group := f.ID
 		switch {
 		case noFix(f):
@@ -142,6 +143,7 @@ func rows(list []findings.Finding) []row {
 			out = append(out, r)
 		}
 		r := &out[i]
+		r.members = append(r.members, fi)
 		if !ids[i][f.ID] && f.FixState == findings.FixWontFix {
 			wontFix[i]++
 		}

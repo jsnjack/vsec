@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -16,16 +17,23 @@ import (
 )
 
 func reportCommand() *cobra.Command {
-	return &cobra.Command{
+	var format string
+	cmd := &cobra.Command{
 		Use:   "report <product> <release>",
 		Short: "Print the open findings of a saved release",
 		Long: `Print the open findings of a saved release from the findings history, as of
 the last scan or rescan. Run secscan rescan first for the newest data.
 
 On a terminal the findings are printed as a table; otherwise as TSV on stdout,
-with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.`,
+with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
+
+--format html writes a page to read in a browser: on a terminal it is saved
+under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
+			if err := checkFormat(format); err != nil {
+				return err
+			}
 			ctx := c.Context()
 			product, release := args[0], args[1]
 			dbPath, err := store.DefaultPath()
@@ -74,11 +82,20 @@ with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.`,
 				details = append(details, display.Plural(never, "inventories")+" never matched")
 			}
 			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations"}
-			if display.Interactive(stdout) {
+			switch {
+			case format == formatHTML && display.Interactive(stdout):
+				page, err := htmlPage(ctx, st, hist)
+				if err != nil {
+					return err
+				}
+				if err := writeHTML(h, list, page, product+"-"+release, false); err != nil {
+					return err
+				}
+			case format == "" && display.Interactive(stdout):
 				if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, list); err != nil {
 					return err
 				}
-			} else {
+			default:
 				c := report.Count(list)
 				fields := append([]any{"product", product, "release", release, "commit", r.Commit, "images", images}, countFields(c)...)
 				if !oldest.IsZero() {
@@ -87,7 +104,15 @@ with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.`,
 				if _, err := fmt.Fprintln(stderr, "result=ok "+display.Logfmt(fields...)); err != nil {
 					return fmt.Errorf("write result: %w", err)
 				}
-				if err := report.TSV(stdout, list); err != nil {
+				if format == formatHTML {
+					page, err := htmlPage(ctx, st, hist)
+					if err != nil {
+						return err
+					}
+					if err := report.HTML(stdout, h, list, page); err != nil {
+						return err
+					}
+				} else if err := report.TSV(stdout, list); err != nil {
 					return err
 				}
 			}
@@ -97,4 +122,26 @@ with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.`,
 			return nil
 		},
 	}
+	addFormatFlag(cmd, &format)
+	return cmd
+}
+
+// htmlPage gives the HTML report of a saved release when each finding was
+// first seen.
+func htmlPage(ctx context.Context, st *store.Store, hist []store.History) (report.Page, error) {
+	page := report.Page{Generated: time.Now(), Version: Version, FirstSeen: map[string]time.Time{}}
+	snapshots := map[int64]time.Time{}
+	for _, h := range hist {
+		t, ok := snapshots[h.FirstSeen]
+		if !ok {
+			snap, err := st.Snapshot(ctx, h.FirstSeen)
+			if err != nil {
+				return page, err
+			}
+			t = snap.Time
+			snapshots[h.FirstSeen] = t
+		}
+		page.FirstSeen[h.Key()] = t
+	}
+	return page, nil
 }
