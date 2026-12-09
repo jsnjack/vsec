@@ -101,6 +101,7 @@ type Finding struct {
 	Paths         []string  // files the package was found in
 	FixDate       time.Time // when the fix was released; zero when unknown
 	Details       Details
+	GoReport      int // golang/vulndb issue the advisory was written from: GO-YYYY-<GoReport> is the same vulnerability
 }
 
 // Details describe a vulnerability: the same for every finding of one id. They

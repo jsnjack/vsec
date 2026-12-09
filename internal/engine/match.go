@@ -106,6 +106,9 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 		}
 	}
 	f.Details = detailsOf(meta)
+	if meta != nil {
+		f.GoReport = findings.GoReportOf(meta.URLs)
+	}
 	f.Details.Status = recordStatus(v.Status)
 	// The distribution's advisory, such as ALSA-2025:9431 or RHSA-2025:9431.
 	for _, a := range v.Advisories {

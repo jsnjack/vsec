@@ -229,6 +229,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
   them, so govulncheck must record them as "not affected".
 - Grype's database lacks some Go vulnerability database entries (for example
   GO-2026-6278); the govulncheck run covers them.
+- A new GO id and the GHSA copied from it carry no alias of each other for
+  days, so one vulnerability showed as two rows that disagreed. The merge
+  joins them through the golang/vulndb issue the GHSA links to
+  (`findings.GoReportOf`), which the GO id is numbered after.
 - Grype attaches severity, KEV and EPSS only to its own matches. A finding only
   govulncheck reports would show unknown severity and no KEV even for a
   known-exploited CVE; `engine.Enrich` looks its ids up after merging.

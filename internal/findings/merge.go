@@ -1,7 +1,9 @@
 package findings
 
 import (
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -123,6 +125,59 @@ func shipped(f Finding, notShipped []string, testOnly map[string]bool) bool {
 
 func ids(f Finding) []string { return append([]string{f.ID}, f.Aliases...) }
 
+// links names what ties f to another id of the same vulnerability without
+// being an id itself: the golang/vulndb issue a Go report is numbered after.
+// GitHub copies new Go reports into advisories that link to that issue, and
+// for days neither lists the other as an alias, so GHSA-8r27-mm5g-38ww and
+// GO-2026-6905 showed as two vulnerabilities.
+func links(f Finding) []string {
+	var out []string
+	if f.GoReport > 0 {
+		out = append(out, goReportKey(f.GoReport))
+	}
+	for _, id := range ids(f) {
+		if n := goReportNumber(id); n > 0 {
+			out = append(out, goReportKey(n))
+		}
+	}
+	return out
+}
+
+func goReportKey(n int) string { return "golang/vulndb#" + strconv.Itoa(n) }
+
+// goReportNumber returns the golang/vulndb issue a Go id is numbered after:
+// 6905 for GO-2026-6905; 0 for any other id.
+func goReportNumber(id string) int {
+	rest, ok := strings.CutPrefix(id, "GO-")
+	if !ok {
+		return 0
+	}
+	_, num, ok := strings.Cut(rest, "-")
+	if !ok {
+		return 0
+	}
+	n, err := strconv.Atoi(num)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+var goReportURL = regexp.MustCompile(`^https?://github\.com/golang/vulndb/issues/(\d+)/?$`)
+
+// GoReportOf returns the golang/vulndb issue that one of an advisory's
+// reference URLs names, or 0.
+func GoReportOf(urls []string) int {
+	for _, u := range urls {
+		if m := goReportURL.FindStringSubmatch(u); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
 // crossCheck compares Grype's RPM findings with the Fedora matcher's, and
 // enriches each Fedora finding Grype confirms: it names Grype as a matcher, and
 // takes Grype's severity when Bodhi gave none and Grype's KEV, EPSS and
@@ -183,7 +238,7 @@ func dedupe(all []Finding) []Finding {
 	owner := map[string]int{}
 	for i, f := range all {
 		base := f.Inventory + "\x00" + f.Location + "\x00" + pkgKey(f.Ecosystem, f.Package, f.Version)
-		for _, id := range ids(f) {
+		for _, id := range append(ids(f), links(f)...) {
 			key := base + "\x00" + id
 			if j, ok := owner[key]; ok {
 				parent[find(i)] = find(j)
@@ -235,6 +290,7 @@ func combine(a, b Finding) Finding {
 	out := primary
 	out.Matchers = union(a.Matchers, b.Matchers)
 	out.Aliases = union(ids(a), ids(b))
+	out.GoReport = max(a.GoReport, b.GoReport)
 	out.Paths = union(a.Paths, b.Paths)
 	out.Severity = max(a.Severity, b.Severity)
 	out.KEV = a.KEV || b.KEV

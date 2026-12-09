@@ -82,9 +82,14 @@ scan's result line. On the first test both flagged the same 28 source packages.
 ## Alias graph
 
 Advisories for one vulnerability carry different ids: CVE, GHSA, GO, PYSEC,
-FEDORA. `internal/advisory` joins them from the aliases in each source, so a
+FEDORA. `findings.Merge` joins them from the aliases in each source, so a
 finding is one vulnerability with all its ids, and the customer's CVE id always
 finds it.
+
+A new Go report and the GitHub advisory copied from it list no alias of each
+other for days, as GO-2026-6905 and GHSA-8r27-mm5g-38ww did. The advisory links
+to the golang/vulndb issue that the GO id is numbered after
+(`github.com/golang/vulndb/issues/6905`), so that link joins them too.
 
 ## Filters
 

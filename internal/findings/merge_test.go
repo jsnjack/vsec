@@ -157,3 +157,45 @@ func TestParseSeverity(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeGoReport(t *testing.T) {
+	ar := func(f Finding) Finding {
+		f.Ecosystem, f.Package, f.Version = inventory.Go, "github.com/blakesmith/ar", "v0.0.0-20190502131153-809d4375e1fb"
+		return f
+	}
+	ghsa := ar(Finding{ID: "GHSA-8r27-mm5g-38ww", GoReport: 6905, Matchers: []string{MatcherGrype}, Severity: High, FixState: FixNone,
+		Details: Details{CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"}})
+	goID := ar(Finding{ID: "GO-2026-6905", Matchers: []string{MatcherGovulncheck}, Reachability: ReachCalled, FixState: FixNone})
+	other := ar(Finding{ID: "GO-2026-7000", Matchers: []string{MatcherGovulncheck}, Reachability: ReachCalled})
+
+	res := Merge(Input{Grype: []Finding{ghsa}, Govuln: []Finding{goID, other}})
+	if len(res.Findings) != 2 {
+		t.Fatalf("got %d findings, want the advisory merged with GO-2026-6905 and GO-2026-7000 apart: %+v", len(res.Findings), res.Findings)
+	}
+	f := res.Findings[0]
+	if f.ID != "GO-2026-6905" || !reflect.DeepEqual(f.Aliases, []string{"GHSA-8r27-mm5g-38ww"}) {
+		t.Errorf("ids = %s %v, want GO-2026-6905 with the advisory as alias", f.ID, f.Aliases)
+	}
+	if f.Severity != High || f.Reachability != ReachCalled || f.Details.CVSS == "" {
+		t.Errorf("merged finding lost the advisory's severity or govulncheck's reachability: %+v", f)
+	}
+}
+
+func TestGoReportOf(t *testing.T) {
+	cases := map[string]int{
+		"https://github.com/golang/vulndb/issues/6905":  6905,
+		"https://github.com/golang/vulndb/issues/6905/": 6905,
+		"https://github.com/blakesmith/ar/issues/16":    0,
+		"https://github.com/golang/vulndb/pull/6905":    0,
+	}
+	for url, want := range cases {
+		if got := GoReportOf([]string{url}); got != want {
+			t.Errorf("GoReportOf(%s) = %d, want %d", url, got, want)
+		}
+	}
+	for id, want := range map[string]int{"GO-2026-6905": 6905, "GO-2022-0969": 969, "GHSA-8r27-mm5g-38ww": 0, "GO-x": 0} {
+		if got := goReportNumber(id); got != want {
+			t.Errorf("goReportNumber(%s) = %d, want %d", id, got, want)
+		}
+	}
+}
