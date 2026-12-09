@@ -22,31 +22,43 @@
       <table id="locations" class="grid compact"></table>
     </details>
   </section>
+  <section id="policy-panel" class="panel">
+    <details id="policy-box">
+      <summary><h2>How priorities are decided</h2><span id="policy-hint" class="muted"></span></summary>
+      <div id="policy" class="policy"></div>
+    </details>
+  </section>
   <section class="panel findings-panel" aria-label="Findings">
     <div class="toolbar">
       <div class="search">
         <input id="q" type="search" placeholder="Filter by package, vulnerability or location  ( / )" autocomplete="off" spellcheck="false">
       </div>
       <div id="states" class="segmented" role="radiogroup" aria-label="Status"></div>
+      <select id="epss" aria-label="Chance of exploitation (EPSS)" title="EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days"></select>
+      <select id="fix" aria-label="Fix"></select>
       <select id="location" aria-label="Location"></select>
     </div>
     <div class="toolbar chips-row">
+      <div id="priorities" class="chips" aria-label="Priority"></div>
+      <span class="sep"></span>
       <div id="severities" class="chips" aria-label="Severity"></div>
       <span class="sep"></span>
       <div id="ecosystems" class="chips" aria-label="Ecosystem"></div>
       <span class="sep"></span>
       <div class="chips">
         <button id="kev" class="chip toggle kev-toggle" aria-pressed="false" title="Only vulnerabilities in CISA's Known Exploited Vulnerabilities catalog">Known exploited</button>
-        <button id="fixable" class="chip toggle" aria-pressed="false" title="Only findings with a released fix">Has a fix</button>
+        <button id="overdue" class="chip toggle overdue-toggle" aria-pressed="false" title="Only open findings past their deadline" hidden>Overdue</button>
       </div>
     </div>
     <div class="showing"><span id="showing"></span><button id="reset" class="link-button" hidden>Clear filters</button></div>
     <div class="table-wrap">
       <table id="findings" class="grid findings">
         <thead><tr>
+          <th data-sort="priority" class="col-pri" title="How urgent the fix is: see How priorities are decided">Priority</th>
           <th data-sort="severity" class="col-sev">Severity</th>
           <th data-sort="package">Package</th>
           <th data-sort="id">Vulnerability</th>
+          <th data-sort="epss" class="num" title="EPSS: the chance of exploitation anywhere in the next 30 days">EPSS</th>
           <th data-sort="status">Status</th>
           <th data-sort="found">Found in</th>
         </tr></thead>

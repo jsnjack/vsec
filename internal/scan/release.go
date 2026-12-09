@@ -14,6 +14,7 @@ import (
 	"github.com/jsnjack/secscan/internal/config"
 	"github.com/jsnjack/secscan/internal/datasync"
 	"github.com/jsnjack/secscan/internal/display"
+	"github.com/jsnjack/secscan/internal/findings"
 	"github.com/jsnjack/secscan/internal/gitrepo"
 	"github.com/jsnjack/secscan/internal/inventory"
 	"github.com/jsnjack/secscan/internal/registry"
@@ -152,6 +153,7 @@ func scanRelease(ctx context.Context, env *Env, d *Data, tag string) (*Outcome, 
 		Details: []string{"commit " + p.commit[:7], display.Plural(len(p.names), "images")},
 		Unit:    "locations",
 		Saved:   true,
+		Policy:  p.product.Policy,
 	}
 	task.Progress(0, len(p.names), "images")
 
@@ -336,4 +338,28 @@ func releaseSource(ctx context.Context, env *Env, d *Data, p *releasePlan, out *
 	text, fields := sourceText(src)
 	task.Done(text, fields...)
 	return m, nil
+}
+
+// ReleasePolicy returns the priority settings of a saved release without
+// scanning it: the user config's for the product, with the product's
+// .secscan.toml at the release commit on top when dir is in a clone that has
+// that commit, as a release scan reads them.
+func ReleasePolicy(ctx context.Context, cfg *config.Config, dir, product, commit string) (findings.Policy, error) {
+	policy := cfg.Resolve(&config.ProductFile{Product: product}, "").Policy
+	top, err := gitrepo.Top(ctx, dir)
+	if err != nil {
+		return policy, nil // not in a clone: the user config alone
+	}
+	data, ok, err := gitrepo.Show(ctx, top, commit, config.RepoFile)
+	if err != nil || !ok {
+		return policy, err
+	}
+	pf, err := config.ParseProductFile(data, config.RepoFile+" at "+commit[:min(7, len(commit))])
+	if err != nil {
+		return policy, err
+	}
+	if p := cfg.Resolve(pf, gitrepo.Origin(ctx, top)); p.Name == product {
+		return p.Policy, nil
+	}
+	return policy, nil // a clone of another product
 }

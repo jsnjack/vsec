@@ -144,7 +144,7 @@ func scanImage(ctx context.Context, env *Env, d *Data, ref string) (*Outcome, er
 	}
 	text, fields := imageText(m, stored)
 	task.Done(text, fields...)
-	out := &Outcome{Saved: true, Unit: "images"}
+	out := &Outcome{Saved: true, Unit: "images", Policy: env.Config.Policy()}
 	if err := matchSaved(ctx, env, d, []*inventory.Manifest{m}, out); err != nil {
 		return nil, err
 	}

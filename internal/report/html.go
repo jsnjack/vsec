@@ -18,6 +18,7 @@ type Page struct {
 	Generated time.Time
 	Version   string               // secscan's version, for the footer
 	FirstSeen map[string]time.Time // Finding.Key → first seen in the findings history
+	Policy    findings.Policy      // priority settings: EPSS threshold, deadlines, exposure
 }
 
 //go:embed page.html
@@ -69,6 +70,15 @@ type pageData struct {
 	Locations []pageLocation    `json:"locations"`
 	Files     []File            `json:"files,omitempty"`
 	URLs      map[string]string `json:"urls"`
+	Policy    pagePolicy        `json:"policy"`
+}
+
+// pagePolicy shows the priority settings in force, so a reader can tell why
+// a finding got its priority.
+type pagePolicy struct {
+	EPSS      float64           `json:"epss"`
+	Deadlines map[string]int    `json:"deadlines,omitempty"` // severity → days
+	Exposure  map[string]string `json:"exposure,omitempty"`
 }
 
 type pageCounts struct {
@@ -79,6 +89,8 @@ type pageCounts struct {
 	NotShipped int            `json:"not_shipped"`
 	NotPresent int            `json:"not_present"`
 	Locations  int            `json:"locations"`
+	ByPriority map[string]int `json:"by_priority"` // open findings by priority key
+	Overdue    int            `json:"overdue"`     // open findings past their deadline
 }
 
 // pageRow is a row of the terminal table, with the findings it stands for.
@@ -92,13 +104,37 @@ type pageRow struct {
 	Status    string        `json:"status"`
 	State     string        `json:"state"` // open, not-shipped or not-affected
 	Fixable   bool          `json:"fixable,omitempty"`
+	FixRoute  string        `json:"fix_route,omitempty"` // rebuild, patch, minor, major or upgrade
+	FixDate   string        `json:"fix_date,omitempty"`  // when the fix was released
 	KEV       bool          `json:"kev,omitempty"`
 	EPSS      float64       `json:"epss,omitempty"`
 	Advisory  string        `json:"advisory,omitempty"`
 	NVD       bool          `json:"nvd,omitempty"`
+	Priority  string        `json:"priority"` // act-now, next-release, track or not-affected
+	Reasons   []string      `json:"reasons,omitempty"`
+	Due       string        `json:"due,omitempty"`      // the earliest deadline of its open findings
+	DueDays   int           `json:"due_days,omitempty"` // days left until Due; negative when overdue
+	Overdue   bool          `json:"overdue,omitempty"`
+	Details   pageDetails   `json:"details"`
 	Found     []string      `json:"found"`     // files of a source scan, or images
 	Locations []string      `json:"locations"` // inventories: "source" or an image
 	Findings  []pageFinding `json:"findings"`
+}
+
+// pageDetails describe the row's vulnerability, for its expanded view.
+type pageDetails struct {
+	Description string   `json:"description,omitempty"`
+	CVSS        string   `json:"cvss,omitempty"`
+	CVSSScore   float64  `json:"cvss_score,omitempty"`
+	CVSSSource  string   `json:"cvss_source,omitempty"`
+	Attack      string   `json:"attack,omitempty"` // who can attack, from the CVSS vector
+	Impact      string   `json:"impact,omitempty"` // what an attack could do
+	CWEs        []string `json:"cwes,omitempty"`   // "CWE-400 Uncontrolled resource consumption"
+	Percentile  float64  `json:"epss_percentile,omitempty"`
+	KEVAdded    string   `json:"kev_added,omitempty"`
+	KEVDue      string   `json:"kev_due,omitempty"`
+	Ransomware  bool     `json:"ransomware,omitempty"`
+	Status      string   `json:"status,omitempty"` // rejected, disputed or analyzing
 }
 
 type pageFinding struct {
@@ -112,6 +148,9 @@ type pageFinding struct {
 	KEV          bool     `json:"kev,omitempty"`
 	EPSS         float64  `json:"epss,omitempty"`
 	FirstSeen    string   `json:"first_seen,omitempty"`
+	Priority     string   `json:"priority"`
+	Exposure     string   `json:"exposure,omitempty"`
+	Due          string   `json:"due,omitempty"`
 }
 
 // pageLocation counts one inventory's open findings by severity.
@@ -121,6 +160,7 @@ type pageLocation struct {
 	Open       int            `json:"open"`
 	BySeverity map[string]int `json:"by_severity"`
 	KEV        int            `json:"kev,omitempty"`
+	Exposure   string         `json:"exposure,omitempty"`
 }
 
 func severityKey(s findings.Severity) string { return strings.ToLower(s.String()) }
@@ -136,20 +176,28 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		Version:   p.Version,
 		Counts: pageCounts{
 			Open: c.Open, KEV: c.KEV, Fixable: c.Fixable, NotShipped: c.NotShipped,
-			NotPresent: c.NotPresent, Locations: c.Locations, BySeverity: map[string]int{},
+			NotPresent: c.NotPresent, Locations: c.Locations, BySeverity: map[string]int{}, ByPriority: map[string]int{},
 		},
 		Rows:      []pageRow{},
 		Locations: []pageLocation{},
 		URLs:      map[string]string{},
+		Policy:    pagePolicy{EPSS: p.Policy.EPSS, Exposure: p.Policy.Exposure},
 	}
 	for s, n := range c.BySeverity {
 		d.Counts.BySeverity[severityKey(s)] = n
+	}
+	for s, days := range p.Policy.Deadlines {
+		if d.Policy.Deadlines == nil {
+			d.Policy.Deadlines = map[string]int{}
+		}
+		d.Policy.Deadlines[severityKey(s)] = days
 	}
 	link := func(id string) {
 		if u := URL(id); u != "" {
 			d.URLs[id] = u
 		}
 	}
+	today := p.Generated.UTC().Truncate(24 * time.Hour)
 	for _, r := range rows(list) {
 		pr := pageRow{
 			Severity: severityKey(r.severity), Package: r.pkg, Version: displayVersion(r.version),
@@ -158,23 +206,60 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		}
 		idSet, locations := map[string]bool{}, map[string]bool{}
 		shipped := false
+		var best findings.Assessment
+		var due time.Time
+		bestSet := false
 		for _, i := range r.members {
 			f := list[i]
+			a := p.Policy.Assess(f)
 			pf := pageFinding{
 				Location: f.Location, ID: f.ID, Paths: f.Paths, Status: fixText(f), Matchers: f.Matchers,
 				Data: f.Data, Reachability: f.Reachability, KEV: f.KEV, EPSS: f.EPSS,
+				Priority: a.Priority.Key(), Exposure: a.Exposure,
 			}
-			if t, ok := p.FirstSeen[f.Key()]; ok && !t.IsZero() {
-				pf.FirstSeen = t.UTC().Format(time.DateOnly)
+			first := p.FirstSeen[f.Key()]
+			if !first.IsZero() {
+				pf.FirstSeen = first.UTC().Format(time.DateOnly)
+			}
+			if days := p.Policy.Deadlines[f.Severity]; days > 0 && f.Open() && !first.IsZero() {
+				fd := first.UTC().Truncate(24*time.Hour).AddDate(0, 0, days)
+				pf.Due = fd.Format(time.DateOnly)
+				if due.IsZero() || fd.Before(due) {
+					due = fd
+				}
+			}
+			if !bestSet || a.Priority > best.Priority {
+				best, bestSet = a, true
+			}
+			if f.Open() {
+				d.Counts.ByPriority[a.Priority.Key()]++
+				if pf.Due != "" && pf.Due < today.Format(time.DateOnly) {
+					d.Counts.Overdue++
+				}
 			}
 			pr.Findings = append(pr.Findings, pf)
 			pr.EPSS = max(pr.EPSS, f.EPSS)
 			pr.Fixable = pr.Fixable || (f.Open() && f.FixState == findings.FixAvailable && releasedFix(f) != "")
+			if route := fixRoute(f); route != "" && (pr.FixRoute == "" || routeRank[route] < routeRank[pr.FixRoute]) {
+				pr.FixRoute = route
+			}
+			if !f.FixDate.IsZero() && f.FixState == findings.FixAvailable {
+				if fd := f.FixDate.UTC().Format(time.DateOnly); pr.FixDate == "" || fd < pr.FixDate {
+					pr.FixDate = fd
+				}
+			}
+			pr.Details.fill(f)
 			shipped = shipped || f.Shipped
 			locations[f.Location] = true
 			for _, id := range ids(f) {
 				idSet[id] = true
 			}
+		}
+		pr.Priority, pr.Reasons = best.Priority.Key(), best.Reasons
+		if !due.IsZero() {
+			pr.Due = due.Format(time.DateOnly)
+			pr.DueDays = int(due.Sub(today).Hours() / 24)
+			pr.Overdue = due.Before(today)
 		}
 		switch {
 		case r.open:
@@ -192,8 +277,46 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		d.Rows = append(d.Rows, pr)
 	}
 	d.Locations = locationCounts(list)
+	for i := range d.Locations {
+		d.Locations[i].Exposure = p.Policy.ExposureOf(d.Locations[i].Name)
+	}
 	d.Files = h.Files
 	return d
+}
+
+// fill takes the details of one of the row's findings where the row has none.
+func (d *pageDetails) fill(f findings.Finding) {
+	x := f.Details
+	if d.Description == "" {
+		d.Description = x.Description
+	}
+	if d.CVSS == "" && x.CVSS != "" {
+		v := findings.ParseCVSS(x.CVSS)
+		d.CVSS, d.CVSSScore, d.CVSSSource = x.CVSS, x.CVSSScore, x.CVSSSource
+		d.Attack, d.Impact = v.Attack(), v.Impact()
+	}
+	if len(d.CWEs) == 0 {
+		for _, c := range x.CWEs {
+			if strings.HasPrefix(c, "NVD-CWE-") { // NVD's "no information" and "other"
+				continue
+			}
+			if name := cweNames[c]; name != "" {
+				c += " " + name
+			}
+			d.CWEs = append(d.CWEs, c)
+		}
+	}
+	d.Percentile = max(d.Percentile, x.EPSSPercentile)
+	if d.KEVAdded == "" && !x.KEVAdded.IsZero() {
+		d.KEVAdded = x.KEVAdded.UTC().Format(time.DateOnly)
+	}
+	if d.KEVDue == "" && !x.KEVDue.IsZero() {
+		d.KEVDue = x.KEVDue.UTC().Format(time.DateOnly)
+	}
+	d.Ransomware = d.Ransomware || x.Ransomware
+	if d.Status == "" {
+		d.Status = x.Status
+	}
 }
 
 func ids(f findings.Finding) []string { return append([]string{f.ID}, f.Aliases...) }

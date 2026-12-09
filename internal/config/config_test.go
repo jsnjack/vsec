@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jsnjack/secscan/internal/findings"
 )
 
 func TestNormalizeRemote(t *testing.T) {
@@ -48,14 +50,14 @@ func TestResolve(t *testing.T) {
 	}{
 		{"user config only, by remote", nil, "https://github.com/example/product-a", Product{
 			Name: "product-a", ReleaseTags: "v*", ImagesFile: "images.txt",
-			ImageRef: "old.example.com/{image}:{commit}", NotShipped: []string{"**/requirements_test.txt"},
+			ImageRef: "old.example.com/{image}:{commit}", NotShipped: []string{"**/requirements_test.txt"}, Policy: findings.DefaultPolicy(),
 		}},
 		{"repo file wins key by key", repo, "", Product{
 			Name: "product-a", ReleaseTags: "v*", ImagesFile: "images.txt",
-			ImageRef: "registry.example.com/{image}:{commit}", NotShipped: []string{"**/requirements_test.txt"},
+			ImageRef: "registry.example.com/{image}:{commit}", NotShipped: []string{"**/requirements_test.txt"}, Policy: findings.DefaultPolicy(),
 		}},
-		{"unknown repository", nil, "https://github.com/example/other", Product{}},
-		{"repo file alone", &ProductFile{Product: "product-b", ImagesFile: ptr("list.txt")}, "", Product{Name: "product-b", ImagesFile: "list.txt"}},
+		{"unknown repository", nil, "https://github.com/example/other", Product{Policy: findings.DefaultPolicy()}},
+		{"repo file alone", &ProductFile{Product: "product-b", ImagesFile: ptr("list.txt")}, "", Product{Name: "product-b", ImagesFile: "list.txt", Policy: findings.DefaultPolicy()}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -78,6 +80,12 @@ func TestParseProductFile(t *testing.T) {
 		{"typo named", "image_refs = \"x\"\n", "unknown key image_refs"},
 		{"vendored without version", "[[vendored]]\nname = \"x\"\necosystem = \"npm\"\n", "needs name, ecosystem and version"},
 		{"pattern without version", "[[vendored]]\nname = \"x\"\necosystem = \"npm\"\nversion = \"1\"\nurl_pattern = \"x/\"\n", "must contain {version}"},
+		{"priority", "[priority]\nepss = 0.05\n[priority.deadlines]\ncritical = 15\n[priority.exposure]\ngateway = \"internet\"\n\"*\" = \"internal\"\n", ""},
+		{"epss as a percentage", "[priority]\nepss = 10\n", "between 0 and 1"},
+		{"unknown severity", "[priority.deadlines]\nsevere = 10\n", "priority.deadlines.severe"},
+		{"zero days", "[priority.deadlines]\nhigh = 0\n", "above 0"},
+		{"unknown exposure", "[priority.exposure]\ngateway = \"public\"\n", "use \"internet\" or \"internal\""},
+		{"priority typo", "[priority]\ndeadline = 3\n", "unknown key priority.deadline"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -87,6 +95,33 @@ func TestParseProductFile(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
 				t.Fatalf("error = %v, want it to contain %q", err, c.wantErr)
+			}
+		})
+	}
+}
+
+func TestResolvePolicy(t *testing.T) {
+	user := &Config{
+		Priority: &Priority{EPSS: ptr(0.2), Deadlines: map[string]int{"critical": 30, "high": 60}},
+		Products: map[string]UserProduct{"product-a": {Priority: &Priority{Exposure: map[string]string{"*": "internal"}}}},
+	}
+	repo := &ProductFile{Product: "product-a", Priority: &Priority{Deadlines: map[string]int{"critical": 15}, Exposure: map[string]string{"gateway": "internet"}}}
+	cases := []struct {
+		name string
+		got  findings.Policy
+		want findings.Policy
+	}{
+		{"no product: the user config's table", user.Policy(), findings.Policy{EPSS: 0.2, Deadlines: map[findings.Severity]int{findings.Critical: 30, findings.High: 60}}},
+		{"product section on top", user.Resolve(&ProductFile{Product: "product-a"}, "").Policy, findings.Policy{EPSS: 0.2,
+			Deadlines: map[findings.Severity]int{findings.Critical: 30, findings.High: 60}, Exposure: map[string]string{"*": "internal"}}},
+		{"each table replaced whole", user.Resolve(repo, "").Policy, findings.Policy{EPSS: 0.2,
+			Deadlines: map[findings.Severity]int{findings.Critical: 15}, Exposure: map[string]string{"gateway": "internet"}}},
+		{"defaults", (&Config{}).Policy(), findings.DefaultPolicy()},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if !reflect.DeepEqual(c.got, c.want) {
+				t.Errorf("policy = %+v, want %+v", c.got, c.want)
 			}
 		})
 	}
@@ -148,4 +183,4 @@ func TestRef(t *testing.T) {
 	}
 }
 
-func ptr(s string) *string { return &s }
+func ptr[T any](v T) *T { return &v }

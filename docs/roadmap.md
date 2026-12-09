@@ -30,3 +30,9 @@ documents describe how they fit; this list keeps them in one place.
 | Release scans from outside the clone | Name a product and tag anywhere, using the `remote` from the config |
 | Other image platforms | Scan every platform of a multi-platform image, not only linux/amd64 |
 | Settings for the layer cache and workers | Cache age and parallel image count, once the defaults are measured |
+| Go call paths | govulncheck's source mode at the release commit: the call path to each vulnerable function, as evidence for "called but the input is trusted" |
+| Direct or transitive dependency | From the lockfiles: whether we bump a package ourselves or wait for the library that pulls it in |
+| Package origin | Base image, our Containerfile or our lockfile, from Syft's layers: rebuild, or change our files |
+| CISA Vulnrichment | SSVC exploitation (none, proof of concept, active) and automatable, for the priority |
+| Red Hat VEX statements | Red Hat's "not affected" decisions and impact statements, which often apply to Fedora and AlmaLinux builds |
+| Priority in the TSV and the CI summary | Once the HTML report's priorities have proved right |

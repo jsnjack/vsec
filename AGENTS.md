@@ -169,6 +169,9 @@ secscan reads the logins `podman login` and `docker login` already saved.
   whether vulnerable code is present.
 - The findings history stores first-seen and last-seen snapshots per finding,
   not daily copies.
+- A finding's priority is a rule over named signals (KEV, EPSS, the CVSS
+  attack and impact, the image's exposure), not a score, and the HTML report
+  prints the signals that decided it ([docs/matching.md](docs/matching.md#priority)).
 - Company-specific settings (registries, products, customers) live in the
   product repository's `.secscan.toml` or the user config, never in this
   repository.

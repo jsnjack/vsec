@@ -39,7 +39,8 @@ type Outcome struct {
 	Saved       bool
 	Changes     store.Change
 	Inventories int
-	Files       []report.File // what a source scan read
+	Files       []report.File   // what a source scan read
+	Policy      findings.Policy // the product's priority settings, for the HTML report
 	mu          sync.Mutex
 }
 
@@ -211,7 +212,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 		return nil, err
 	}
 	top := t.top
-	out := &Outcome{Title: tildePath(dir)}
+	out := &Outcome{Title: tildePath(dir), Policy: env.Config.Policy()}
 	product := config.Product{}
 	var commit string
 	if top != "" {
@@ -220,6 +221,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 			return nil, err
 		}
 		product = env.Config.Resolve(pf, gitrepo.Origin(ctx, top))
+		out.Policy = product.Policy
 		changes, err := gitrepo.Changes(ctx, top)
 		if err != nil {
 			return nil, err
@@ -364,7 +366,7 @@ func scanInput(ctx context.Context, env *Env, d *Data, input, label string) (*Ou
 		u.GoFiles = append(u.GoFiles, goFile{File: b.File, Path: b.Path})
 	}
 	task.Done(display.Plural(len(u.Packages), "packages")+" · "+display.Plural(len(bins), "Go binaries"), "packages", len(u.Packages), "go_binaries", len(bins))
-	out := &Outcome{Title: label, Details: []string{"not saved"}}
+	out := &Outcome{Title: label, Details: []string{"not saved"}, Policy: env.Config.Policy()}
 	return out, matchUnsaved(ctx, env, d, u, out)
 }
 
@@ -389,7 +391,7 @@ func scanSBOM(ctx context.Context, env *Env, d *Data, path string) (*Outcome, er
 		return nil, err
 	}
 	task.Done(display.Plural(len(u.Packages), "packages"), "packages", len(u.Packages))
-	out := &Outcome{Title: tildePath(path), Details: []string{"not saved"}}
+	out := &Outcome{Title: tildePath(path), Details: []string{"not saved"}, Policy: env.Config.Policy()}
 	return out, matchUnsaved(ctx, env, d, u, out)
 }
 

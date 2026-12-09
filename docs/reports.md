@@ -69,20 +69,42 @@ Without a desktop, as over SSH, the path is printed to open by hand. When
 stdout is not a terminal the page is written to stdout, as in CI:
 `secscan report product-a v1.4.2 --format html > report.html`.
 
-The page holds the same rows as the table, with more to explore:
+The page holds the same rows as the table, with what it takes to decide
+whether to fix a finding now, later, or accept the risk:
 
-- Cards for the open findings by severity, known exploited, with a released
-  fix, not shipped and not affected. They count each finding once per
-  location, as the result line does; a click filters the table.
-- Where: each image and the source files with their open findings by
-  severity, the worst first; a click shows only that location.
-- Filters by text, status (open by default), severity, ecosystem, known
-  exploited, released fix and location, with counts. They are kept in the
-  page's URL, so a reload or a shared link keeps them. Columns sort on a click.
-- A click on a row shows every id with its link, KEV and EPSS, and each
-  finding behind the row: location, files, status, matchers, data source,
-  whether the vulnerable code is used and, for a saved release, when it was
-  first seen.
+- A priority for each row, with the signals that decided it: act now, next
+  release, track or not affected ([matching.md](matching.md#priority)). The
+  table sorts by priority, then severity, then EPSS. A row covering several
+  images takes the highest priority of its findings.
+- An EPSS column: the chance that the vulnerability is exploited anywhere in
+  the next 30 days, with its percentile among all scored CVEs. A vulnerability
+  without a CVE id has none.
+- The fix route beside a released fix: `rebuild` for a distribution package,
+  which rebuilding the image with today's updates fixes, or `patch`, `minor`
+  or `major` for the smallest upgrade to a fixed version.
+- With deadlines set ([config.md](config.md#priority)), the deadline of each
+  open finding of a saved scan, counted from when the findings history first
+  had it, and whether it is overdue.
+- Cards for the open findings by severity, act now, next release, known
+  exploited, overdue (with deadlines), with a released fix, and not affected.
+  They count each finding once per location, as the result line does; a
+  click filters the table.
+- Where: each image and the source files with their exposure and open
+  findings by severity, the worst first; a click shows only that location.
+- How priorities are decided: the rules, and the EPSS threshold, exposure and
+  deadlines in force.
+- Filters by text, status (open by default), priority, severity, ecosystem,
+  minimum EPSS, fix route, known exploited, overdue and location, with
+  counts. They are kept in the page's URL, so a reload or a shared link keeps
+  them. Columns sort on a click.
+- A click on a row shows why it has its priority, the description, every id
+  with its link, who can attack and what an attack could do (from the CVSS
+  vector), the CVSS score and who scored it, the weakness types (CWE), KEV
+  dates and ransomware use, EPSS with its percentile, a disputed or rejected
+  CVE, when the fix was released and the deadline; then each finding behind
+  the row: location, exposure, files, priority, status, matchers, data
+  source, whether the vulnerable code is used and, for a saved scan, when it
+  was first seen.
 - The Scanned section of a directory scan.
 
 The page is self-contained: styles, script and data are inline, nothing loads

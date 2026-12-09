@@ -89,7 +89,13 @@ func runScan(ctx context.Context, input, format string) error {
 	if strings.Contains(name, "/") {
 		name = path.Base(name)
 	}
-	if err := printFindings(d, header, out.Findings, c, fields, len(out.Failures) > 0, format, name); err != nil {
+	page := report.Page{Generated: time.Now(), Version: Version, Policy: out.Policy}
+	if format == formatHTML && out.Saved {
+		if page, err = savedPage(ctx, env, out); err != nil {
+			return fail(d, "Scan", err)
+		}
+	}
+	if err := printFindings(d, header, out.Findings, c, fields, len(out.Failures) > 0, format, name, page); err != nil {
 		return err
 	}
 	header.Notes = append(append([]string{}, out.Failures...), out.Warnings...)
@@ -102,12 +108,29 @@ func runScan(ctx context.Context, input, format string) error {
 	return nil
 }
 
+// savedPage gives the HTML report of a saved scan when the findings history
+// first saw each finding, so deadlines count from then.
+func savedPage(ctx context.Context, env *scan.Env, out *scan.Outcome) (report.Page, error) {
+	set := map[string]bool{}
+	var ids []string
+	for _, f := range out.Findings {
+		if f.Inventory != "" && !set[f.Inventory] {
+			set[f.Inventory] = true
+			ids = append(ids, f.Inventory)
+		}
+	}
+	hist, err := env.Store.OpenFindings(ctx, ids)
+	if err != nil {
+		return report.Page{}, err
+	}
+	return htmlPage(ctx, env.Store, hist, out.Policy)
+}
+
 // printFindings prints findings to stdout: a table on a terminal, where the
 // table's own result line ends the output, and TSV otherwise, with the result
 // as a logfmt line on stderr. --format html writes the HTML report instead,
 // named after name; --format tsv prints TSV on a terminal too.
-func printFindings(d *display.Display, h report.Header, list []findings.Finding, c report.Counts, fields []any, failed bool, format, name string) error {
-	page := report.Page{Generated: time.Now(), Version: Version}
+func printFindings(d *display.Display, h report.Header, list []findings.Finding, c report.Counts, fields []any, failed bool, format, name string, page report.Page) error {
 	if format == formatHTML && display.Interactive(stdout) {
 		closeDisplay(d)
 		return writeHTML(h, list, page, name, failed)

@@ -109,7 +109,7 @@ two locations.
 | data | advisory, NVD (less precise), Fedora advisory store |
 | reachability | called, present, not present, unknown |
 | fix | fixed in version X, fixed in installed build, no fix yet |
-| priority | from severity, plus known-exploited (KEV) and EPSS from the Grype database |
+| priority | act now, next release, track, not affected; see [Priority](#priority) |
 
 Grype attaches severity, KEV and EPSS only to its own matches. A finding only
 govulncheck reports carries none of them, and a Fedora finding Grype does not
@@ -137,6 +137,27 @@ fixed version.
 
 The store keeps the details once per vulnerability id, in the `vulnerabilities`
 table, as the newest data gave them ([data.md](data.md#the-local-store)).
+
+## Priority
+
+`findings.Assess` rates each finding by how likely an attack is, what it could
+do and who can reach the image: CISA's SSVC decision tree reduced to the
+signals secscan has. It prints the signals that decided it, so nobody has to
+trust an opaque score.
+
+| Priority | When |
+|---|---|
+| Act now | Known exploited (KEV), or EPSS at or above the policy's (10 % by default), in an image the internet may reach |
+| Next release | Exploited, in an internal image; or anyone on the network can exploit it without a login or a user's help (CVSS `AV:N/PR:N/UI:N`) and it reads or changes data, or stops an internet-facing service; without a CVSS vector, critical, or high in an internet-facing image |
+| Track | Everything else still open: fix it with the routine rebuild or upgrade, or accept the risk with a reason |
+| Not affected | Not shipped, vulnerable code not used, or the CVE was rejected |
+
+- A disputed CVE that is not known exploited is tracked at most.
+- An image without an exposure setting counts as internet-facing, so a
+  missing setting never hides an urgent finding.
+- The EPSS threshold, the exposure of each image and the fix deadlines are
+  settings ([config.md](config.md#priority)). Only the HTML report shows
+  priorities ([reports.md](reports.md#the-html-report)).
 
 ## Findings history
 

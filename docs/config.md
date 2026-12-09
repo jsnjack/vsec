@@ -51,6 +51,7 @@ not_shipped = ["**/requirements_test.txt", "**/requirements_dev.txt"]
 |---|---|---|
 | `archive` | `~/.local/share/secscan/archive` | Where inventories are kept ([inventory.md](inventory.md#archive-layout)) |
 | `max_age` | `36h` | Oldest vulnerability data `scan`, `rescan` and `report` accept ([data.md](data.md#freshness)) |
+| `priority` | EPSS 10 %, no deadlines, no exposure | Priority settings for every product and for targets that are not a product, such as an image ([Priority](#priority)) |
 | `products.<name>` | None | Product settings below, plus `remote` |
 
 ## Product settings
@@ -82,3 +83,45 @@ patches = ["viewer-fix.patch"]
 | `image_ref` | Template from image name to reference; `{image}`, `{commit}` and `{tag}` are replaced |
 | `not_shipped` | Globs for lockfiles whose packages are not shipped, such as test requirements |
 | `[[vendored]]` | Files shipped without a package manager ([inventory.md](inventory.md#vendored-files)) |
+| `[priority]` | How the HTML report rates findings for this product ([Priority](#priority)) |
+
+## Priority
+
+The HTML report gives every finding a priority: act now, next release, track
+or not affected ([matching.md](matching.md#priority)). Three settings decide
+it, in a `[priority]` table:
+
+```toml
+[priority]
+epss = 0.1             # EPSS from which a finding counts as likely exploited
+
+[priority.deadlines]   # days to fix an open finding, by severity
+critical = 15
+high = 30
+medium = 90
+low = 180
+
+[priority.exposure]    # who can reach each image: internet or internal
+gateway = "internet"
+"*" = "internal"       # every other image, and the source files
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `epss` | `0.1` | A finding with an EPSS at or above it counts as likely exploited, as a known exploited one does; `0` turns EPSS off |
+| `deadlines.<severity>` | None | Days to fix an open finding of that severity (`critical`, `high`, `medium`, `low`, `negligible`, `unknown`), counted from when a saved scan first had it; the report marks findings past it as overdue |
+| `exposure.<image>` | None | `internet` or `internal`; `*` covers every other image. An image without a setting counts as internet-facing |
+
+An exposure key is an image name as in `images_file`, or the last part of a
+scanned image reference without its tag, such as `gateway` for
+`registry.example.com/project/gateway:v1.4.2`.
+
+The table can appear at the top of the user config, in a `[products.<name>]`
+section and in `.secscan.toml`, and they apply in that order: `epss` replaces
+the value before it, and `deadlines` and `exposure` each replace the whole
+table. Deadlines are company policy, so they usually belong at the top of the
+user config; exposure belongs to the product.
+
+`secscan report` reads the settings from the user config and, when it runs in
+a clone of the product, from `.secscan.toml` at the release's commit, as the
+release scan does.

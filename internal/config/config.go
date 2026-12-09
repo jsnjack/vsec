@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/jsnjack/secscan/internal/findings"
 )
 
 // RepoFile is the name of the product settings file in a repository.
@@ -24,8 +26,16 @@ const RepoFile = ".secscan.toml"
 type Config struct {
 	Archive  string                 `toml:"archive"`
 	MaxAge   Duration               `toml:"max_age"`
+	Priority *Priority              `toml:"priority"` // defaults for every product and target
 	Products map[string]UserProduct `toml:"products"`
 	Path     string                 `toml:"-"` // the file it was read from, "" for defaults
+}
+
+// Priority is a [priority] table: how the HTML report rates findings.
+type Priority struct {
+	EPSS      *float64          `toml:"epss"`      // EPSS from which a finding counts as likely exploited
+	Deadlines map[string]int    `toml:"deadlines"` // days to fix, by severity
+	Exposure  map[string]string `toml:"exposure"`  // image name or "*" → internet or internal
 }
 
 // UserProduct is a [products.<name>] section of the user config.
@@ -36,6 +46,7 @@ type UserProduct struct {
 	ImageRef    *string    `toml:"image_ref"`
 	NotShipped  []string   `toml:"not_shipped"`
 	Vendored    []Vendored `toml:"vendored"`
+	Priority    *Priority  `toml:"priority"`
 }
 
 // ProductFile is a product's .secscan.toml.
@@ -46,6 +57,7 @@ type ProductFile struct {
 	ImageRef    *string    `toml:"image_ref"`
 	NotShipped  []string   `toml:"not_shipped"`
 	Vendored    []Vendored `toml:"vendored"`
+	Priority    *Priority  `toml:"priority"`
 }
 
 // Vendored describes files shipped without a package manager.
@@ -66,6 +78,7 @@ type Product struct {
 	ImageRef    string
 	NotShipped  []string
 	Vendored    []Vendored
+	Policy      findings.Policy // from the [priority] tables
 }
 
 // Duration is a time.Duration written as "36h" in TOML.
@@ -111,8 +124,14 @@ func Load(path string, explicit bool) (*Config, error) {
 	if err := cfg.applyDefaults(); err != nil {
 		return nil, err
 	}
+	if err := cfg.Priority.validate(path); err != nil {
+		return nil, err
+	}
 	for name, p := range cfg.Products {
 		if err := validateVendored(p.Vendored, path); err != nil {
+			return nil, fmt.Errorf("product %s: %w", name, err)
+		}
+		if err := p.Priority.validate(path); err != nil {
 			return nil, fmt.Errorf("product %s: %w", name, err)
 		}
 	}
@@ -166,6 +185,9 @@ func ParseProductFile(data []byte, name string) (*ProductFile, error) {
 	if err := validateVendored(pf.Vendored, name); err != nil {
 		return nil, err
 	}
+	if err := pf.Priority.validate(name); err != nil {
+		return nil, err
+	}
 	return pf, nil
 }
 
@@ -203,6 +225,63 @@ func validateVendored(entries []Vendored, name string) error {
 	return nil
 }
 
+// severityNames are the keys of [priority.deadlines].
+var severityNames = map[string]findings.Severity{
+	"critical": findings.Critical, "high": findings.High, "medium": findings.Medium,
+	"low": findings.Low, "negligible": findings.Negligible, "unknown": findings.Unknown,
+}
+
+func (p *Priority) validate(name string) error {
+	if p == nil {
+		return nil
+	}
+	if p.EPSS != nil && (*p.EPSS < 0 || *p.EPSS > 1) {
+		return fmt.Errorf("%s: priority.epss %v must be between 0 and 1, such as 0.1 for 10%%", name, *p.EPSS)
+	}
+	for k, days := range p.Deadlines {
+		if _, ok := severityNames[k]; !ok {
+			return fmt.Errorf("%s: priority.deadlines.%s: use critical, high, medium, low, negligible or unknown", name, k)
+		}
+		if days <= 0 {
+			return fmt.Errorf("%s: priority.deadlines.%s must be a number of days above 0", name, k)
+		}
+	}
+	for k, e := range p.Exposure {
+		if e != findings.ExposureInternet && e != findings.ExposureInternal {
+			return fmt.Errorf("%s: priority.exposure.%s = %q: use %q or %q", name, k, e, findings.ExposureInternet, findings.ExposureInternal)
+		}
+	}
+	return nil
+}
+
+// apply puts the keys p sets on top of the policy: epss replaces, and the
+// deadlines and exposure tables each replace the whole table.
+func (p *Priority) apply(pol *findings.Policy) {
+	if p == nil {
+		return
+	}
+	if p.EPSS != nil {
+		pol.EPSS = *p.EPSS
+	}
+	if p.Deadlines != nil {
+		pol.Deadlines = map[findings.Severity]int{}
+		for k, days := range p.Deadlines {
+			pol.Deadlines[severityNames[k]] = days
+		}
+	}
+	if p.Exposure != nil {
+		pol.Exposure = p.Exposure
+	}
+}
+
+// Policy returns the priority settings for a target that is not a product,
+// such as an image: the user config's [priority] table.
+func (c *Config) Policy() findings.Policy {
+	pol := findings.DefaultPolicy()
+	c.Priority.apply(&pol)
+	return pol
+}
+
 // Resolve merges the product settings for a repository: the user config section
 // whose remote matches originURL, then repo on top. repo is nil when the scanned
 // commit has no .secscan.toml.
@@ -232,7 +311,9 @@ func (c *Config) Resolve(repo *ProductFile, originURL string) Product {
 		}
 	}
 	p.Name = name
+	p.Policy = c.Policy()
 	if user != nil {
+		user.Priority.apply(&p.Policy)
 		p.ReleaseTags = deref(user.ReleaseTags)
 		p.ImagesFile = deref(user.ImagesFile)
 		p.ImageRef = deref(user.ImageRef)
@@ -255,6 +336,7 @@ func (c *Config) Resolve(repo *ProductFile, originURL string) Product {
 		if repo.Vendored != nil {
 			p.Vendored = repo.Vendored
 		}
+		repo.Priority.apply(&p.Policy)
 	}
 	return p
 }

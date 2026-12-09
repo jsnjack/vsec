@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"sort"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/jsnjack/secscan/internal/display"
 	"github.com/jsnjack/secscan/internal/findings"
 	"github.com/jsnjack/secscan/internal/report"
+	"github.com/jsnjack/secscan/internal/scan"
 	"github.com/jsnjack/secscan/internal/store"
 
 	"github.com/spf13/cobra"
@@ -84,7 +86,7 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations"}
 			switch {
 			case format == formatHTML && display.Interactive(stdout):
-				page, err := htmlPage(ctx, st, hist)
+				page, err := releasePage(ctx, st, hist, product, r.Commit)
 				if err != nil {
 					return err
 				}
@@ -105,7 +107,7 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 					return fmt.Errorf("write result: %w", err)
 				}
 				if format == formatHTML {
-					page, err := htmlPage(ctx, st, hist)
+					page, err := releasePage(ctx, st, hist, product, r.Commit)
 					if err != nil {
 						return err
 					}
@@ -126,10 +128,24 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 	return cmd
 }
 
-// htmlPage gives the HTML report of a saved release when each finding was
-// first seen.
-func htmlPage(ctx context.Context, st *store.Store, hist []store.History) (report.Page, error) {
-	page := report.Page{Generated: time.Now(), Version: Version, FirstSeen: map[string]time.Time{}}
+// releasePage gives the HTML report of a saved release, with the priority
+// settings the release scan would read.
+func releasePage(ctx context.Context, st *store.Store, hist []store.History, product, commit string) (report.Page, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return report.Page{}, fmt.Errorf("find current directory: %w", err)
+	}
+	policy, err := scan.ReleasePolicy(ctx, settings, cwd, product, commit)
+	if err != nil {
+		return report.Page{}, err
+	}
+	return htmlPage(ctx, st, hist, policy)
+}
+
+// htmlPage gives the HTML report of saved findings when each was first seen,
+// and the priority settings to rate them with.
+func htmlPage(ctx context.Context, st *store.Store, hist []store.History, policy findings.Policy) (report.Page, error) {
+	page := report.Page{Generated: time.Now(), Version: Version, FirstSeen: map[string]time.Time{}, Policy: policy}
 	snapshots := map[int64]time.Time{}
 	for _, h := range hist {
 		t, ok := snapshots[h.FirstSeen]
