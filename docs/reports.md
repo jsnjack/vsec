@@ -125,7 +125,9 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - Filters by text, status (open by default), probability, severity,
   affected, ecosystem, fix route, known exploited, overdue and location, with
   counts. They are kept in the page's URL, so a reload or a shared link keeps
-  them. Columns sort on a click.
+  them. Columns sort on a click. A search word matches the start of a word,
+  so "ws" finds the ws package and not "allows"; a click on a package name
+  shows only that package (`package:ws` in the search box).
 - A click on a row shows the whole description, then:
   - Risk: whether the product is affected and the evidence; the severity
     and who rated it; the impact in the row's words with the CVSS levels

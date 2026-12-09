@@ -299,9 +299,22 @@
     if (skip !== "overdue" && state.overdue && !r.overdue) return false;
     if (skip !== "fix" && !fixPasses(r, state.fix)) return false;
     if (skip !== "loc" && state.loc && !r.locations.includes(state.loc)) return false;
-    if (skip !== "q" && state.q) {
-      for (const word of state.q.toLowerCase().split(/\s+/)) {
-        if (word && !r.text.includes(word)) return false;
+    if (skip !== "q" && state.q && !queryPasses(r, state.q)) return false;
+    return true;
+  }
+
+  // queryPasses reports whether r has every word of the search box at the
+  // start of a word, so that "ws" finds the ws package and not "allows".
+  // "package:NAME" matches the package name exactly, as a click on a row's
+  // package sets it.
+  function queryPasses(r, q) {
+    for (const word of q.toLowerCase().split(/\s+/)) {
+      if (!word) continue;
+      const pkg = /^package:(.+)$/.exec(word);
+      if (pkg) {
+        if (r.package.toLowerCase() !== pkg[1] && !(r.packages || []).some((p) => p.toLowerCase() === pkg[1])) return false;
+      } else if (!new RegExp("(^|[^a-z0-9])" + word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(r.text)) {
+        return false;
       }
     }
     return true;
@@ -821,7 +834,9 @@
       const tr = el("tr", { class: "row" + (open ? " open-row" : "") + (r.state === "open" ? "" : " dim"), "aria-expanded": String(open),
         onclick: () => { open ? expanded.delete(r.index) : expanded.add(r.index); renderRows(); } },
       severityCell(r), vuln, impactCell(r), probCell(r),
-      el("td", null, el("span", { class: "pkg", text: r.package }), el("span", { class: "ver", text: r.version }), el("span", { class: "eco", text: r.ecosystem }),
+      el("td", null, el("span", { class: "pkg", role: "button", title: "Show only " + r.package,
+        onclick: (e) => { e.stopPropagation(); state.q = "package:" + r.package; saveHash(); render(); } }, r.package),
+      el("span", { class: "ver", text: r.version }), el("span", { class: "eco", text: r.ecosystem }),
         r.packages ? el("span", { class: "also", title: "Built from the same source package, and fixed by the same update", text: "also " + r.packages.join(", ") }) : null),
       affectedCell(r), fixCell(r), foundCell(r));
       body.append(tr);
