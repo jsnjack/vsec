@@ -111,6 +111,14 @@ two locations.
 | fix | fixed in version X, fixed in installed build, no fix yet |
 | priority | from severity, plus known-exploited (KEV) and EPSS from the Grype database |
 
+Grype attaches severity, KEV and EPSS only to its own matches. A finding only
+govulncheck reports carries none of them, and a Fedora finding Grype does not
+confirm has Bodhi's severity but no KEV or EPSS. After merging,
+`engine.Enrich` looks up such a finding's GitHub advisory and CVE ids in the
+Grype database, GitHub's first, and fills in what is missing; it also fills in
+the severity of any finding that has none. A Go vulnerability database id
+(`GO-…`) has no record there, so a finding with no other id stays unknown.
+
 ## Findings history
 
 Each saved scan and each rescan uses the newest data snapshot. A finding that appears for the first

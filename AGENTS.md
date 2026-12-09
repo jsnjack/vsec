@@ -205,6 +205,9 @@ secscan reads the logins `podman login` and `docker login` already saved.
   them, so govulncheck must record them as "not affected".
 - Grype's database lacks some Go vulnerability database entries (for example
   GO-2026-6278); the govulncheck run covers them.
+- Grype attaches severity, KEV and EPSS only to its own matches. A finding only
+  govulncheck reports would show unknown severity and no KEV even for a
+  known-exploited CVE; `engine.Enrich` looks its ids up after merging.
 - Fedora's own Go toolchain reports versions such as `go1.27.4-X:nodwarf5`.
   Grype then finds no standard library vulnerabilities at all (0 instead of 68
   for the same release), and govulncheck misreads them too.

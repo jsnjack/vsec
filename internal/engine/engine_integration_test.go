@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/jsnjack/secscan/internal/findings"
 	"github.com/jsnjack/secscan/internal/inventory"
 	"github.com/jsnjack/secscan/internal/registry"
 )
@@ -176,5 +177,24 @@ func TestIntegrationFedoraGoVersion(t *testing.T) {
 	}
 	if fedora != plain {
 		t.Errorf("Fedora version string gives %d stdlib findings, plain gives %d", fedora, plain)
+	}
+}
+
+// A finding only govulncheck reports gets its severity, KEV and EPSS from the
+// Grype database by its CVE and GitHub ids.
+func TestIntegrationEnrich(t *testing.T) {
+	db := integrationDB(t)
+	fs := []findings.Finding{{
+		ID: "CVE-2023-44487", Aliases: []string{"GHSA-qppj-fm5r-hxr3", "GO-2023-2102"},
+		Ecosystem: inventory.Go, Package: "golang.org/x/net", Version: "v0.16.0",
+		Matchers: []string{findings.MatcherGovulncheck},
+	}}
+	if err := db.Enrich(fs); err != nil {
+		t.Fatal(err)
+	}
+	f := fs[0]
+	t.Logf("severity %v, KEV %v, EPSS %v", f.Severity, f.KEV, f.EPSS)
+	if f.Severity == findings.Unknown || !f.KEV || f.EPSS == 0 {
+		t.Errorf("CVE-2023-44487 was not enriched: severity %v, KEV %v, EPSS %v", f.Severity, f.KEV, f.EPSS)
 	}
 }

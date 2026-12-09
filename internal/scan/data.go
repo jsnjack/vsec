@@ -205,6 +205,9 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		in.Grype = append(in.Grype, vf...)
 	}
 	out.Result = findings.Merge(in)
+	if err := d.Grype.Enrich(out.Result.Findings); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
