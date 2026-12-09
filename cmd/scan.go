@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/report"
-	"github.com/jsnjack/secscan/internal/scan"
-	"github.com/jsnjack/secscan/internal/target"
+	"github.com/jsnjack/vsec/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/scan"
+	"github.com/jsnjack/vsec/internal/target"
 
 	"github.com/spf13/cobra"
 )
@@ -44,13 +44,13 @@ are printed as TSV on stdout, progress and the result as logfmt on stderr, and
 a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format html writes a page to read in a browser: on a terminal it is saved
-under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
-		Example: `  secscan scan                                  # the current directory
-  secscan scan shop@v1.4.2                      # a release, from any directory
-  secscan scan v1.4.2                           # a release, inside a clone of shop
-  secscan scan ghcr.io/acme/shop:1.4.2          # one image from its registry
-  secscan scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
-  secscan scan shop@v1.4.2 --format html`,
+under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
+		Example: `  vsec scan                                  # the current directory
+  vsec scan shop@v1.4.2                      # a release, from any directory
+  vsec scan v1.4.2                           # a release, inside a clone of shop
+  vsec scan ghcr.io/acme/shop:1.4.2          # one image from its registry
+  vsec scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
+  vsec scan shop@v1.4.2 --format html`,
 		RunE: func(c *cobra.Command, args []string) error {
 			if err := checkFormat(format); err != nil {
 				return err

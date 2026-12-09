@@ -2,7 +2,7 @@
 // or one commit ships.
 package inventory
 
-// Ecosystems of packages, as secscan names them. Syft's other package types keep
+// Ecosystems of packages, as vsec names them. Syft's other package types keep
 // Syft's own name, such as terraform.
 const (
 	RPM      = "rpm"

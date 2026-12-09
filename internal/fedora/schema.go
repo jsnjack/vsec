@@ -11,7 +11,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/diagnostics"
 )
 
 const schema = `

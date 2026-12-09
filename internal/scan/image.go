@@ -10,12 +10,12 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/engine"
-	"github.com/jsnjack/secscan/internal/govuln"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/registry"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/engine"
+	"github.com/jsnjack/vsec/internal/govuln"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // ImageName returns the short name of an image reference: its last path element
@@ -55,7 +55,7 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 	if total, err = registry.Size(img.Image); err != nil {
 		return nil, false, err
 	}
-	binDir, err := os.MkdirTemp("", "secscan-bin-")
+	binDir, err := os.MkdirTemp("", "vsec-bin-")
 	if err != nil {
 		return nil, false, fmt.Errorf("create binary directory: %w", err)
 	}

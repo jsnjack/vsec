@@ -9,7 +9,7 @@ import (
 
 // Priority says how urgent a finding is, from how likely an attack is, what it
 // could do and who can reach the image: CISA's SSVC decision tree, reduced to
-// the signals secscan has.
+// the signals vsec has.
 type Priority int
 
 // Priorities, lowest first.

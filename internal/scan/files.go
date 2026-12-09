@@ -8,11 +8,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jsnjack/secscan/internal/discover"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/registry"
-	"github.com/jsnjack/secscan/internal/report"
+	"github.com/jsnjack/vsec/internal/discover"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/report"
 )
 
 // baseImage is an image that Containerfiles or compose files pull.

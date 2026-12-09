@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/engine"
-	"github.com/jsnjack/secscan/internal/fedora"
-	"github.com/jsnjack/secscan/internal/govuln"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/engine"
+	"github.com/jsnjack/vsec/internal/fedora"
+	"github.com/jsnjack/vsec/internal/govuln"
+	"github.com/jsnjack/vsec/internal/store"
 
 	"github.com/spf13/cobra"
 )
@@ -50,7 +50,7 @@ func updateCommand() *cobra.Command {
 			fields := []any{"sources", sum.Sources, "changed", sum.Changed, "failed", sum.Failed, "duration", elapsed}
 			switch {
 			case ctx.Err() != nil:
-				finish(d, display.Cancelled, fmt.Sprintf("Update cancelled after %s; run secscan update again to resume", elapsed), append(fields, "error", "cancelled")...)
+				finish(d, display.Cancelled, fmt.Sprintf("Update cancelled after %s; run vsec update again to resume", elapsed), append(fields, "error", "cancelled")...)
 				return ErrReported
 			case sum.Snapshot == nil && err != nil:
 				return fail(d, "Update", err)
@@ -91,7 +91,7 @@ func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *
 				}
 			}
 		}
-		task.Warn("Bodhi's release list failed; syncing the releases synced before: "+err.Error(), "run secscan update again")
+		task.Warn("Bodhi's release list failed; syncing the releases synced before: "+err.Error(), "run vsec update again")
 		return sortedReleases(set)
 	}
 	for _, r := range current {

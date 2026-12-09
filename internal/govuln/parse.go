@@ -9,12 +9,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // message is one value of govulncheck's -format json stream. Only the fields
-// secscan reads are declared.
+// vsec reads are declared.
 type message struct {
 	Config *struct {
 		ScanMode  string `json:"scan_mode"`

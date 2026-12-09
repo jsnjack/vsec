@@ -12,8 +12,8 @@ for release_os in linux darwin; do
   for release_arch in amd64 arm64; do
     echo "Building $release_os/$release_arch" >&2
     CGO_ENABLED=0 GOOS="$release_os" GOARCH="$release_arch" \
-      go build -trimpath -ldflags="-X github.com/jsnjack/secscan/cmd.Version=$release_version" -o "$release_stage/secscan" .
-    tar -czf "dist/secscan_${release_os}_${release_arch}.tar.gz" -C "$release_stage" secscan -C "$PWD" README.md
+      go build -trimpath -ldflags="-X github.com/jsnjack/vsec/cmd.Version=$release_version" -o "$release_stage/vsec" .
+    tar -czf "dist/vsec_${release_os}_${release_arch}.tar.gz" -C "$release_stage" vsec -C "$PWD" README.md
   done
 done
-(cd dist && sha256sum secscan_{linux,darwin}_{amd64,arm64}.tar.gz > checksums.txt)
+(cd dist && sha256sum vsec_{linux,darwin}_{amd64,arm64}.tar.gz > checksums.txt)

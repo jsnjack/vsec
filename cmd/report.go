@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/report"
-	"github.com/jsnjack/secscan/internal/scan"
-	"github.com/jsnjack/secscan/internal/store"
-	"github.com/jsnjack/secscan/internal/target"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/scan"
+	"github.com/jsnjack/vsec/internal/store"
+	"github.com/jsnjack/vsec/internal/target"
 
 	"github.com/spf13/cobra"
 )
@@ -27,17 +27,17 @@ func reportCommand() *cobra.Command {
 		Use:   "report <product>@<release>",
 		Short: "Print the open findings of a saved release",
 		Long: `Print the open findings of a saved release from the findings history, as of
-the last scan or rescan. Run secscan rescan first for the newest data. The
-release is named as in secscan scan, product@release; "report product release"
+the last scan or rescan. Run vsec rescan first for the newest data. The
+release is named as in vsec scan, product@release; "report product release"
 works too.
 
 On a terminal the findings are printed as a table; otherwise as TSV on stdout,
 with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format html writes a page to read in a browser: on a terminal it is saved
-under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
-		Example: `  secscan report shop@v1.4.2
-  secscan report shop@v1.4.2 --format html`,
+under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
+		Example: `  vsec report shop@v1.4.2
+  vsec report shop@v1.4.2 --format html`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(c *cobra.Command, args []string) error {
 			if err := checkFormat(format); err != nil {
@@ -62,7 +62,7 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 				return err
 			}
 			if r == nil {
-				return datasync.WithFix(fmt.Errorf("release %s %s is not saved", product, release), "run secscan scan "+product+"@"+release)
+				return datasync.WithFix(fmt.Errorf("release %s %s is not saved", product, release), "run vsec scan "+product+"@"+release)
 			}
 			ids := make([]string, 0, len(r.Inventories))
 			images, artifacts := 0, 0

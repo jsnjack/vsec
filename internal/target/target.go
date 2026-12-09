@@ -69,7 +69,7 @@ type Lookup struct {
 	// IsTag reports whether tag is a tag of the git repository around the
 	// current directory.
 	IsTag func(ctx context.Context, tag string) (bool, error)
-	// IsProduct reports whether name is a product secscan has settings for.
+	// IsProduct reports whether name is a product vsec has settings for.
 	IsProduct func(ctx context.Context, name string) bool
 }
 
@@ -123,7 +123,7 @@ func Detect(ctx context.Context, input, cwd string, look Lookup) (Target, error)
 		}
 	}
 	if isRelease {
-		return Target{}, fmt.Errorf("%q: secscan has no settings for product %s; add a [products.%s] section with its remote to the user config", input, product, product)
+		return Target{}, fmt.Errorf("%q: vsec has no settings for product %s; add a [products.%s] section with its remote to the user config", input, product, product)
 	}
 	if _, err := name.ParseReference(input); err == nil && looksLikeImage(input) {
 		return Target{Kind: Image, Input: input}, nil

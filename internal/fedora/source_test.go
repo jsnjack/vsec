@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/datasync"
+	"github.com/jsnjack/vsec/internal/datasync"
 )
 
 var syncNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)

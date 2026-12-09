@@ -17,7 +17,7 @@ documents describe how they fit; this list keeps them in one place.
 | `site build` | Static report site; per-customer sites after that |
 | `status` | Data ages and expired accepted risks without updating |
 | Base image inventories | Daily scan of what the next release would ship |
-| Source inventories on every push | CI runs `secscan scan` in each clean checkout of the main branch, for fixes merged but not released; needs a shared store |
+| Source inventories on every push | CI runs `vsec scan` in each clean checkout of the main branch, for fixes merged but not released; needs a shared store |
 | Back-fill | Inventories of every release still in the registry |
 | Accepted risks | Reviewed TOML file, applied during matching, exported as OpenVEX |
 | Red Hat Bugzilla trackers | Fedora CVEs with no Fedora fix yet |

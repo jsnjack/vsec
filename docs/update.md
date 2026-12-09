@@ -1,9 +1,9 @@
-# secscan update
+# vsec update
 
-`secscan update` refreshes every vulnerability data source, in parallel, and
+`vsec update` refreshes every vulnerability data source, in parallel, and
 records a data snapshot. It is the only command that talks to Bodhi and the
 other data sources; `scan`, `rescan` and `report` work from what it stored.
-It changes data only: `secscan rescan` applies the new data to the saved
+It changes data only: `vsec rescan` applies the new data to the saved
 inventories ([scan.md](scan.md#rescan)).
 
 ## Sources
@@ -44,7 +44,7 @@ pool:
 | The older history | Bodhi's RSS feed, 1,000 updates a page in 5 s; only the updates whose title or notes name a CVE are then fetched as JSON by alias | 19,289 updates, 20 pages |
 
 Bodhi gives the GA date (`released_on`) only from Fedora 44 on; for an older
-release secscan takes 15 months before its end of life, 1.5 to 2.5 months before
+release vsec takes 15 months before its end of life, 1.5 to 2.5 months before
 the GA for Fedora 40 to 43. A release before its GA, such as Rawhide, is read
 whole as JSON.
 
@@ -110,14 +110,14 @@ A failed source shows its error and a fix on the next line, as in grm:
 
 ```
   ✗ Fedora 45            connection reset after 4 attempts                   41s
-      Fix: run secscan update again; the pages already fetched are kept.
+      Fix: run vsec update again; the pages already fetched are kept.
   ✗ Update failed for 1 of 4 sources after 41s · previous data kept · exit status 1
 ```
 
 Ctrl-C ends with a yellow line:
 
 ```
-  ■ Update cancelled after 12s; run secscan update again to resume
+  ■ Update cancelled after 12s; run vsec update again to resume
 ```
 
 Rules shared with the other commands:

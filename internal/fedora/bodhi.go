@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/diagnostics"
 )
 
 // DefaultURL is Bodhi's production API.
@@ -184,7 +184,7 @@ func (p *Pool) attempt(ctx context.Context, target, accept string, decode func(i
 		return fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Accept", accept)
-	req.Header.Set("User-Agent", "secscan")
+	req.Header.Set("User-Agent", "vsec")
 	started := time.Now()
 	resp, err := p.client.Do(req)
 	if err != nil {
@@ -275,7 +275,7 @@ func (p *Pool) SyncReleases(ctx context.Context) ([]int, error) {
 	return out, nil
 }
 
-// bodhiUpdate is the part of a Bodhi update secscan reads. Raw keeps the whole
+// bodhiUpdate is the part of a Bodhi update vsec reads. Raw keeps the whole
 // object for the store.
 type bodhiUpdate struct {
 	Alias        string       `json:"alias"`
@@ -313,7 +313,7 @@ type updatesPage struct {
 	Total   int               `json:"total"`
 }
 
-// releaseInfo is the part of a Bodhi release secscan reads.
+// releaseInfo is the part of a Bodhi release vsec reads.
 type releaseInfo struct {
 	State      string  `json:"state"`
 	ReleasedOn *string `json:"released_on"`
@@ -425,7 +425,7 @@ func (p *Pool) getUpdates(ctx context.Context, q url.Values) ([]bodhiUpdate, err
 	return updates, nil
 }
 
-// rssFeed is the part of Bodhi's RSS feed secscan reads: the update's link, which
+// rssFeed is the part of Bodhi's RSS feed vsec reads: the update's link, which
 // ends in its alias, its title, and its notes rendered as HTML. The feed has no
 // type, builds with epochs or bugs.
 type rssFeed struct {

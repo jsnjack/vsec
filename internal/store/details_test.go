@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 func TestDetailsRoundTrip(t *testing.T) {
@@ -57,7 +57,7 @@ func TestDetailsRoundTrip(t *testing.T) {
 // TestOpenAddsColumns opens a store created before fix_date existed.
 func TestOpenAddsColumns(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "secscan.db")
+	path := filepath.Join(t.TempDir(), "vsec.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatal(err)

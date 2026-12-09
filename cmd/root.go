@@ -13,14 +13,14 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/diagnostics"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/registry"
-	"github.com/jsnjack/secscan/internal/scan"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/scan"
+	"github.com/jsnjack/vsec/internal/store"
 
 	"github.com/spf13/cobra"
 )
@@ -44,7 +44,7 @@ var (
 )
 
 var root = &cobra.Command{
-	Use:           "secscan",
+	Use:           "vsec",
 	Short:         "Find known vulnerabilities in what a product ships, and keep them for every release",
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -54,7 +54,7 @@ func init() {
 	root.Version = Version
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.Flags().Bool("version", false, "Print the version and exit")
-	root.PersistentFlags().StringVarP(&configPath, "config", "c", "", "User config file (default: XDG secscan/config.toml)")
+	root.PersistentFlags().StringVarP(&configPath, "config", "c", "", "User config file (default: XDG vsec/config.toml)")
 	root.PersistentFlags().BoolVarP(&debug, "debug", "d", false, "Verbose diagnostics on stderr")
 	root.PersistentFlags().BoolVar(&trace, "trace", false, "Detailed diagnostics in "+diagnostics.TracePath())
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
@@ -92,9 +92,9 @@ func Execute() error {
 		return err
 	}
 	if fix := datasync.FixOf(err); fix != "" {
-		return fmt.Errorf("secscan: %w\n  Fix: %s", err, fix)
+		return fmt.Errorf("vsec: %w\n  Fix: %s", err, fix)
 	}
-	return fmt.Errorf("secscan: %w", err)
+	return fmt.Errorf("vsec: %w", err)
 }
 
 // switchWriter sends diagnostics to stderr, or through the display while one is

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // Inventory is one saved inventory in the index.

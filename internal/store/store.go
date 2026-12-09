@@ -1,4 +1,4 @@
-// Package store keeps secscan's local SQLite database: data snapshots, the index of
+// Package store keeps vsec's local SQLite database: data snapshots, the index of
 // saved inventories and releases, and the findings history. Other packages, such as
 // the Fedora advisory store, add their own tables to the same database.
 package store
@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/diagnostics"
 
 	// The pure-Go SQLite driver that Grype links. modernc.org/sqlite registers the
 	// same driver name, so importing it too panics at start.
@@ -119,34 +119,34 @@ CREATE TABLE IF NOT EXISTS wanted_fedora (
 );
 `
 
-// DefaultPath returns ~/.local/share/secscan/secscan.db, honouring XDG_DATA_HOME.
+// DefaultPath returns ~/.local/share/vsec/vsec.db, honouring XDG_DATA_HOME.
 func DefaultPath() (string, error) {
 	dir, err := DataDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "secscan.db"), nil
+	return filepath.Join(dir, "vsec.db"), nil
 }
 
-// DataDir returns ~/.local/share/secscan, honouring XDG_DATA_HOME.
+// DataDir returns ~/.local/share/vsec, honouring XDG_DATA_HOME.
 func DataDir() (string, error) {
 	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
-		return filepath.Join(dir, "secscan"), nil
+		return filepath.Join(dir, "vsec"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("find home directory: %w", err)
 	}
-	return filepath.Join(home, ".local", "share", "secscan"), nil
+	return filepath.Join(home, ".local", "share", "vsec"), nil
 }
 
-// CacheDir returns ~/.cache/secscan, honouring XDG_CACHE_HOME.
+// CacheDir returns ~/.cache/vsec, honouring XDG_CACHE_HOME.
 func CacheDir() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("find cache directory: %w", err)
 	}
-	return filepath.Join(dir, "secscan"), nil
+	return filepath.Join(dir, "vsec"), nil
 }
 
 // Open opens or creates the database at path and brings its schema up to date.

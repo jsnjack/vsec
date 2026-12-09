@@ -1,5 +1,5 @@
 // Package datasync runs every vulnerability data source in parallel for
-// `secscan update` and records the data snapshot.
+// `vsec update` and records the data snapshot.
 package datasync
 
 import (
@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // Progress receives a running source's progress; display.Task implements it.

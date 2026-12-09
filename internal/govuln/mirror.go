@@ -1,6 +1,6 @@
 // Package govuln runs govulncheck in-process against a local mirror of the Go
 // vulnerability database: binary extracts, binary and source scans, and the
-// mirror itself as a data source for `secscan update`.
+// mirror itself as a data source for `vsec update`.
 package govuln
 
 import (
@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/diagnostics"
-	"github.com/jsnjack/secscan/internal/display"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/display"
 )
 
 // DefaultBaseURL is the Go vulnerability database.
@@ -77,14 +77,14 @@ func (m *Mirror) Label() string { return "Go vulnerability db" }
 func CurrentDB(dir string) (string, error) {
 	name, err := os.ReadFile(filepath.Join(dir, currentFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", datasync.WithFix(fmt.Errorf("no Go vulnerability database in %s", dir), "run secscan update")
+		return "", datasync.WithFix(fmt.Errorf("no Go vulnerability database in %s", dir), "run vsec update")
 	}
 	if err != nil {
 		return "", fmt.Errorf("read current Go vulnerability database: %w", err)
 	}
 	db := filepath.Join(dir, strings.TrimSpace(string(name)))
 	if _, err := os.Stat(filepath.Join(db, "index", "db.json")); err != nil {
-		return "", datasync.WithFix(fmt.Errorf("incomplete vulnerability database %s: %w", db, err), "run secscan update")
+		return "", datasync.WithFix(fmt.Errorf("incomplete vulnerability database %s: %w", db, err), "run vsec update")
 	}
 	return db, nil
 }

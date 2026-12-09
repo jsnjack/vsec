@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // CatalogDir keeps npm development dependencies and names the lockfile entries

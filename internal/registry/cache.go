@@ -19,7 +19,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/diagnostics"
 )
 
 // LayerCache keeps compressed layers by digest. A layer is downloaded into a

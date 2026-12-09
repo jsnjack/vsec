@@ -201,7 +201,7 @@ func FetchRelease(ctx context.Context, dir, url, name string) (string, error) {
 	}
 	refspec := "+refs/tags/" + name + ":refs/tags/" + name
 	if fullCommit.MatchString(name) {
-		refspec = name + ":refs/secscan/" + name
+		refspec = name + ":refs/vsec/" + name
 	}
 	if err := fetch(ctx, dir, url, refspec); err != nil {
 		if !missingRef(err) {

@@ -1,6 +1,6 @@
 # Running in CI
 
-secscan runs mostly in CI, wakeci in particular. Without a terminal, or when
+vsec runs mostly in CI, wakeci in particular. Without a terminal, or when
 `CI`, `WAKE_BUILD_ID` or `GITHUB_ACTIONS` is set, every command switches to
 output that a script, a log search or an agent can read without parsing
 tables:
@@ -23,7 +23,7 @@ spaces are quoted.
 ```
 ok task=release product=app commit=aaa2dfb… images=20 stored=6 duration=48s
 failed task=image:gateway error="401 unauthorized" fix="run podman login registry.example.com" duration=0.3s
-warning msg="Fedora 43: no data, Grype's Fedora data used instead; run secscan update, then secscan rescan"
+warning msg="Fedora 43: no data, Grype's Fedora data used instead; run vsec update, then vsec rescan"
 progress task=image:worker done=112 total=193 unit=MB status=cataloguing elapsed=30s
 result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 high=3 medium=7 low=2 negligible=0 unknown=0 kev=0 not_shipped=4 not_present=9 new=2 gone=1 warnings=1 failures=0 snapshot=2026-12-08T12:40:00Z
 ```
@@ -44,7 +44,7 @@ One row per finding, all ecosystems, sorted by severity. Columns:
 severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory url
 ```
 
-`url` is the page that explains the id ([reports.md](reports.md#secscan-report)).
+`url` is the page that explains the id ([reports.md](reports.md#vsec-report)).
 New columns are added at the end, so column numbers stay valid.
 
 Lists are comma-separated; values never contain tabs or newlines. `open` is
@@ -60,15 +60,15 @@ takes about 10 minutes ([update.md](update.md#display-without-a-terminal)), and
 config ([config.md](config.md)).
 
 ```
-secscan update && secscan rescan > new-findings.tsv
+vsec update && vsec rescan > new-findings.tsv
 ```
 
-A release job needs no clone: secscan fetches the tag from the product's
+A release job needs no clone: vsec fetches the tag from the product's
 `remote` ([config.md](config.md#remotes)), so the job needs only git access to
 it, such as a deploy key:
 
 ```
-secscan scan "product-a@$TAG" > findings.tsv
+vsec scan "product-a@$TAG" > findings.tsv
 ```
 
 A job that builds what a release ships can save it as it goes, with the
@@ -76,14 +76,14 @@ references it pushed or the binaries it built
 ([scan.md](scan.md#releases-named-with---as)):
 
 ```
-secscan scan . "registry.example.com/project/web:$TAG" dist/cli_linux_amd64 --as "product-a@$TAG"
+vsec scan . "registry.example.com/project/web:$TAG" dist/cli_linux_amd64 --as "product-a@$TAG"
 ```
 
 For a page to keep as a build artifact, add `--format html`; it writes the
 HTML report to stdout instead of TSV ([reports.md](reports.md#the-html-report)):
 
 ```
-secscan report "product-a@$TAG" --format html > findings.html
+vsec report "product-a@$TAG" --format html > findings.html
 ```
 
 Registry credentials come from `podman login` with a pull-only robot account

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 func storedUpdate(alias, typ, severity, pushed, notes string, builds []bodhiBuild, bugs ...bodhiBug) bodhiUpdate {

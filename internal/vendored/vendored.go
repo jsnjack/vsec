@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // Result is what the check found that does not fail it.

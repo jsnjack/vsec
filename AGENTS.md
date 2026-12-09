@@ -7,17 +7,17 @@
 
 ## Overview
 
-secscan finds known vulnerabilities in what a product ships and keeps the
-result for every release over time. `secscan scan` takes any target: the
+vsec finds known vulnerabilities in what a product ships and keeps the
+result for every release over time. `vsec scan` takes any target: the
 current directory, a release tag, an image in a registry, an SBOM. For a
 release it takes an inventory once: one SBOM per container image, a compact
 extract of every Go binary, and the lockfiles at the release commit.
-`secscan rescan` later matches the saved inventories against fresh
+`vsec rescan` later matches the saved inventories against fresh
 vulnerability data, so old releases are rescanned without pulling their images
 again.
 
 Grype and Syft, used as Go libraries, catalogue packages and match the common
-ecosystems. secscan builds its own data and matching where they fall short:
+ecosystems. vsec builds its own data and matching where they fall short:
 Fedora RPMs (from Bodhi), Go reachability (govulncheck), and vendored files.
 It is used by developers and support to answer customer scan reports and to
 produce ISO 27001 evidence.
@@ -31,13 +31,13 @@ describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 
 | Working on | Read first |
 |---|---|
-| `secscan update`: data sources, parallel fetching, the live display | [docs/update.md](docs/update.md) |
-| `secscan scan` and `rescan`: targets, directory walks, release scans, registries, what is saved | [docs/scan.md](docs/scan.md) |
-| The user config and the product's `.secscan.toml` | [docs/config.md](docs/config.md) |
+| `vsec update`: data sources, parallel fetching, the live display | [docs/update.md](docs/update.md) |
+| `vsec scan` and `rescan`: targets, directory walks, release scans, registries, what is saved | [docs/scan.md](docs/scan.md) |
+| The user config and the product's `.vsec.toml` | [docs/config.md](docs/config.md) |
 | Vulnerability data, the Fedora advisory store, freshness, the local store | [docs/data.md](docs/data.md) |
 | Inventories: images, lockfiles, Go extracts, vendored files | [docs/inventory.md](docs/inventory.md) |
 | Matching: Grype, the Fedora matcher, govulncheck, filters, labels | [docs/matching.md](docs/matching.md) |
-| `secscan report` and the report formats | [docs/reports.md](docs/reports.md) |
+| `vsec report` and the report formats | [docs/reports.md](docs/reports.md) |
 | Output in CI: logfmt, TSV, the wakeci summary, exit status | [docs/ci.md](docs/ci.md) |
 | Commands and flags planned for later | [docs/roadmap.md](docs/roadmap.md) |
 
@@ -49,7 +49,7 @@ describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 main.go               Entry point; calls cmd.Execute.
 cmd/                  Cobra commands and flags; parsing, wiring and output choice only.
 internal/diagnostics/ slog setup: --debug on stderr, --trace to the trace log.
-internal/config/      Reads the user config and .secscan.toml, and merges them.
+internal/config/      Reads the user config and .vsec.toml, and merges them.
 internal/display/     Live terminal display and logfmt output, shared by all commands.
 internal/target/      Decides what a scan target is: directory, file, release or image.
 internal/gitrepo/     git: top directory, ignored paths, tags, files at a commit, git archive, release mirrors.
@@ -91,17 +91,17 @@ internal/report/      Terminal table, TSV, the HTML report and the Markdown CI s
 ## Build & Run
 
 Standard targets from the standards Makefile template: `make check`,
-`make build`, `make test`, `make release` (via grm to jsnjack/secscan),
+`make build`, `make test`, `make release` (via grm to jsnjack/vsec),
 `make standards`.
 
 Commands. Start with these; add commands and flags only when a real use needs
 them ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
-secscan update                       # refresh all vulnerability data, in parallel
-secscan scan [TARGET...]             # directory (default .), product@version, image or SBOM
-secscan rescan                       # match every saved inventory against the newest data
-secscan report <product>@<release>   # open findings of a saved release
+vsec update                       # refresh all vulnerability data, in parallel
+vsec scan [TARGET...]             # directory (default .), product@version, image or SBOM
+vsec rescan                       # match every saved inventory against the newest data
+vsec report <product>@<release>   # open findings of a saved release
 ```
 
 Flags: the standard ones on the root command, `--config`/`-c`,
@@ -120,10 +120,10 @@ and a Markdown summary in `$WAKE_SUMMARY` ([docs/ci.md](docs/ci.md)).
 ## Configuration
 
 Two TOML files ([docs/config.md](docs/config.md)): the user config
-`~/.config/secscan/config.toml` holds machine settings and default product
-settings, and `.secscan.toml` in the product repository holds product settings
+`~/.config/vsec/config.toml` holds machine settings and default product
+settings, and `.vsec.toml` in the product repository holds product settings
 and wins over the user config. Registry credentials are never stored there:
-secscan reads the logins `podman login` and `docker login` already saved.
+vsec reads the logins `podman login` and `docker login` already saved.
 
 ---
 
@@ -141,7 +141,7 @@ secscan reads the logins `podman login` and `docker login` already saved.
   under the cache directory, and never fetch a tag they already hold: release
   tags do not move, and the first fetch of a large repository stays one tree.
 - `rescan` is its own command, so `update` only changes data. The daily job
-  runs `secscan update && secscan rescan`.
+  runs `vsec update && vsec rescan`.
 - Only fixed states are saved: releases, clean commits, registry images by
   digest, and what `--as` names (files and SBOMs by their SHA-256). Other scans
   are printed only, so the history never mixes in work that
@@ -151,7 +151,7 @@ secscan reads the logins `podman login` and `docker login` already saved.
 - An image reference is fetched from its registry, never from a local Docker
   or Podman daemon unless the target says `podman:` or `docker:`, so the scan
   sees what was pushed.
-- Settings are TOML in two files. A product's `.secscan.toml` is read at the
+- Settings are TOML in two files. A product's `.vsec.toml` is read at the
   scanned commit and wins; the user config supplies defaults and covers
   releases tagged before the file existed.
 - `update` runs every data source in parallel and fetches pages within a source
@@ -161,7 +161,7 @@ secscan reads the logins `podman login` and `docker login` already saved.
   `NO_COLOR` respected. No TUI framework.
 - Grype and Syft are linked as Go libraries, and only `internal/engine` imports
   them, because their Go API is 0.x and an upgrade should touch one package.
-- secscan stores inventories, not images: release images never change, so a
+- vsec stores inventories, not images: release images never change, so a
   rescan needs no registry access and survives registry cleanup. Image
   inventories are stored by digest, so an image shared by releases is stored
   once.
@@ -169,11 +169,11 @@ secscan reads the logins `podman login` and `docker login` already saved.
   release images share their Fedora base layers.
 - Both lockfiles and images are scanned, because each sees packages the other
   cannot ([docs/inventory.md](docs/inventory.md#what-each-side-sees)).
-- Fedora RPMs are matched by secscan's own Fedora matcher on its own Bodhi
+- Fedora RPMs are matched by vsec's own Fedora matcher on its own Bodhi
   data; Grype's Fedora matches are kept as a cross-check. Grype's Fedora data
   misses CVE ids that appear only in update notes and lags Bodhi by a day.
-- secscan does not build its own copy of the whole Grype database. Anchore
-  rebuilds it daily from many sources; secscan owns only the data it can do
+- vsec does not build its own copy of the whole Grype database. Anchore
+  rebuilds it daily from many sources; vsec owns only the data it can do
   better.
 - Go dependencies come from binary build info, never from `go.sum`, which
   lists module versions that are not linked.
@@ -185,7 +185,7 @@ secscan reads the logins `podman login` and `docker login` already saved.
   attack and impact, the image's exposure), not a score, and the HTML report
   prints the signals that decided it ([docs/matching.md](docs/matching.md#priority)).
 - Company-specific settings (registries, products, customers) live in the
-  product repository's `.secscan.toml` or the user config, never in this
+  product repository's `.vsec.toml` or the user config, never in this
   repository.
 - The store uses the pure-Go SQLite driver that Grype already depends on, so
   there is one SQLite implementation and no cgo.
@@ -209,7 +209,7 @@ secscan reads the logins `podman login` and `docker login` already saved.
   (worktrees under `.claude/worktrees`, clones, submodules), so exclude those
   too (`gitrepo.Nested`), or Syft walks their `node_modules`.
 - Grype's default for an image reference tries local daemons before the
-  registry; secscan must not.
+  registry; vsec must not.
 - Grype's Fedora data is captured around 00:20 UTC, and Fedora pushes stable
   updates around 01:00–01:30 UTC, so Grype sees them a day later.
 - Fedora's `updateinfo.xml` drops superseded updates; it cannot provide
@@ -237,7 +237,7 @@ secscan reads the logins `podman login` and `docker login` already saved.
   `modernc.org/sqlite` registers the same driver name, and importing both
   panics at start.
 - go-containerregistry's filesystem cache writes straight to the final path,
-  so an interrupted or concurrent download leaves a broken layer. secscan's
+  so an interrupted or concurrent download leaves a broken layer. vsec's
   `registry.LayerCache` downloads to a temporary file, checks the digest and
   renames it, one download per digest at a time.
 - Grype's `curator.Status()` hashes the whole 3.6 GB database on every call.

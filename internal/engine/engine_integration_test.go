@@ -9,18 +9,18 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/registry"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/registry"
 )
 
-// These tests need an installed Grype database (SECSCAN_GRYPE_DB, the directory
+// These tests need an installed Grype database (VSEC_GRYPE_DB, the directory
 // that holds 6/vulnerability.db) and, for the image case, network access.
 func integrationDB(t *testing.T) *DB {
 	t.Helper()
-	dir := os.Getenv("SECSCAN_GRYPE_DB")
+	dir := os.Getenv("VSEC_GRYPE_DB")
 	if dir == "" || testing.Short() {
-		t.Skip("set SECSCAN_GRYPE_DB to run integration tests")
+		t.Skip("set VSEC_GRYPE_DB to run integration tests")
 	}
 	db, err := OpenDB(dir)
 	if err != nil {
@@ -78,7 +78,7 @@ func TestIntegrationDirectory(t *testing.T) {
 
 func TestIntegrationRegistryImage(t *testing.T) {
 	db := integrationDB(t)
-	ref := os.Getenv("SECSCAN_TEST_IMAGE")
+	ref := os.Getenv("VSEC_TEST_IMAGE")
 	if ref == "" {
 		ref = "quay.io/fedora/fedora-minimal:44"
 	}

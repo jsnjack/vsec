@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jsnjack/secscan/internal/config"
+	"github.com/jsnjack/vsec/internal/config"
 )
 
 func TestCheck(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 
 	"github.com/anchore/grype/grype/vulnerability"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 func TestEnrich(t *testing.T) {

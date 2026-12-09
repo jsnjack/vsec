@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // Matcher matches installed RPMs against the Fedora advisory store. It loads a

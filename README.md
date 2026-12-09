@@ -1,6 +1,6 @@
-# secscan
+# vsec
 
-secscan finds known vulnerabilities in what a product ships (Fedora and
+vsec finds known vulnerabilities in what a product ships (Fedora and
 AlmaLinux RPMs, Go, Python and npm packages, in images and in lockfiles) and
 keeps the result for every release, so old releases are rescanned against new
 data without pulling their images again.
@@ -15,23 +15,23 @@ versions are not pinned.
 ## Install
 
 ```
-grm install jsnjack/secscan
+grm install jsnjack/vsec
 ```
 
 ## Use
 
 ```
-secscan update                       # refresh all vulnerability data, in parallel
-secscan scan [TARGET...]             # directory (default .), product@version, image or SBOM
-secscan rescan                       # match every saved inventory against the newest data
-secscan report <product>@<release>   # open findings of a saved release
+vsec update                       # refresh all vulnerability data, in parallel
+vsec scan [TARGET...]             # directory (default .), product@version, image or SBOM
+vsec rescan                       # match every saved inventory against the newest data
+vsec report <product>@<release>   # open findings of a saved release
 ```
 
 The first `update` syncs the whole Fedora advisory history from Bodhi, which
 takes about 10 minutes; later runs take seconds. Registry images are read with
 the logins `podman login` and `docker login` saved.
 
-A product describes itself in `.secscan.toml` at the top of its repository:
+A product describes itself in `.vsec.toml` at the top of its repository:
 
 ```toml
 product = "app"
@@ -47,17 +47,17 @@ and the user config names where its repository is:
 remote = "git@github.com:example/app.git"
 ```
 
-`secscan scan app@v1.2.0` then fetches the tag, scans the release's images and
+`vsec scan app@v1.2.0` then fetches the tag, scans the release's images and
 source, saves them, and prints the findings, from any directory; inside a clone
-`secscan scan v1.2.0` does the same. Parts that no setting describes, such as
+`vsec scan v1.2.0` does the same. Parts that no setting describes, such as
 a binary built in CI, are saved with `--as`:
-`secscan scan . dist/app_linux_amd64 --as app@v1.2.0`. See
+`vsec scan . dist/app_linux_amd64 --as app@v1.2.0`. See
 [docs/config.md](docs/config.md) for every setting and
 [docs/scan.md](docs/scan.md) for every target.
 
 ## In CI
 
-Without a terminal, or with `CI` or `WAKE_BUILD_ID` set, secscan prints logfmt
+Without a terminal, or with `CI` or `WAKE_BUILD_ID` set, vsec prints logfmt
 lines on stderr, the findings as TSV on stdout, and appends a Markdown summary
 to `$WAKE_SUMMARY` and `$GITHUB_STEP_SUMMARY`. It exits 1 on any error. See
 [docs/ci.md](docs/ci.md).
@@ -65,6 +65,6 @@ to `$WAKE_SUMMARY` and `$GITHUB_STEP_SUMMARY`. It exits 1 on any error. See
 ## Build
 
 ```
-make build   # bin/secscan
+make build   # bin/vsec
 make check   # format, vet, build, test, lint
 ```

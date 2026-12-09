@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // Fix routes: what fixing a finding takes, cheapest first.
@@ -13,7 +13,7 @@ const (
 	routePatch   = "patch"   // a patch release of the same minor version
 	routeMinor   = "minor"   // a newer minor version
 	routeMajor   = "major"   // a newer major version, which may break callers
-	routeUpgrade = "upgrade" // versions secscan cannot compare
+	routeUpgrade = "upgrade" // versions vsec cannot compare
 )
 
 var routeRank = map[string]int{routeRebuild: 0, routePatch: 1, routeMinor: 2, routeMajor: 3, routeUpgrade: 4}

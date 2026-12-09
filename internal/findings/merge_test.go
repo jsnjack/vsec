@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 func TestMerge(t *testing.T) {

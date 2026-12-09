@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 func TestImageNames(t *testing.T) {

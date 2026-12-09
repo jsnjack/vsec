@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // fakeBodhi serves /updates/, /rss/updates/ and /releases/ like Bodhi: stable
@@ -210,7 +210,7 @@ func testPool(srv *httptest.Server, workers int) (*Pool, *[]time.Duration) {
 func testStore(t *testing.T) *store.Store {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "secscan.db"))
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "vsec.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

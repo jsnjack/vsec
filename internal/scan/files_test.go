@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jsnjack/secscan/internal/discover"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/report"
+	"github.com/jsnjack/vsec/internal/discover"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/report"
 )
 
 func TestDescribeFiles(t *testing.T) {

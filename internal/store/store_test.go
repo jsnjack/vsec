@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 func openTest(t *testing.T) *Store {
 	t.Helper()
-	st, err := Open(context.Background(), filepath.Join(t.TempDir(), "secscan.db"))
+	st, err := Open(context.Background(), filepath.Join(t.TempDir(), "vsec.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

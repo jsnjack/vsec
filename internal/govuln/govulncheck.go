@@ -17,8 +17,8 @@ import (
 
 	"golang.org/x/vuln/scan"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // scan.Command keeps no state between calls: each run parses its own flag set
@@ -72,7 +72,7 @@ func Extract(ctx context.Context, binary string, w io.Writer) error {
 func ScanBinary(ctx context.Context, dbDir, path string) ([]findings.Finding, error) {
 	// Scan a normalised extract rather than the file itself, so that a toolchain
 	// with a vendor suffix in its version still gets its standard library checked.
-	tmp, err := os.CreateTemp("", "secscan-extract-*.json")
+	tmp, err := os.CreateTemp("", "vsec-extract-*.json")
 	if err != nil {
 		return nil, fmt.Errorf("create extract file: %w", err)
 	}

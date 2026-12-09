@@ -14,15 +14,15 @@ import (
 
 	ggcrname "github.com/google/go-containerregistry/pkg/name"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/gitrepo"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/registry"
-	"github.com/jsnjack/secscan/internal/store"
-	"github.com/jsnjack/secscan/internal/target"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/gitrepo"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/store"
+	"github.com/jsnjack/vsec/internal/target"
 )
 
 // IsTag reports whether tag is a tag of the git repository at cwd; outside a
@@ -42,7 +42,7 @@ func IsTag(cwd string) func(ctx context.Context, tag string) (bool, error) {
 }
 
 // Lookup answers target.Detect's questions: the tags of the repository around
-// the current directory, and the products secscan has settings for.
+// the current directory, and the products vsec has settings for.
 func Lookup(env *Env) target.Lookup {
 	return target.Lookup{
 		IsTag: IsTag(env.Cwd),
@@ -57,7 +57,7 @@ func Lookup(env *Env) target.Lookup {
 }
 
 // cloneProduct returns the product of the clone around the current directory,
-// named by its .secscan.toml or by the user config's remote, and the clone's
+// named by its .vsec.toml or by the user config's remote, and the clone's
 // top; "" outside a clone of a known product.
 func cloneProduct(ctx context.Context, env *Env) (product, top string) {
 	top, err := gitrepo.Top(ctx, env.Cwd)
@@ -73,7 +73,7 @@ func cloneProduct(ctx context.Context, env *Env) (product, top string) {
 
 // releasePlan is what a release resolves to before anything is fetched.
 type releasePlan struct {
-	repo    string // the git directory the release is read from: a clone, or secscan's mirror
+	repo    string // the git directory the release is read from: a clone, or vsec's mirror
 	tag     string // the release as named: a tag, or a commit
 	commit  string
 	product config.Product
@@ -89,7 +89,7 @@ type imageSpec struct {
 }
 
 // releaseRepo returns the git directory to read a release from and its origin.
-// A release named product@version is read from secscan's mirror of the
+// A release named product@version is read from vsec's mirror of the
 // product's remote, or from the clone around the current directory when the
 // product has no remote but the clone is of it. A bare tag is read from that
 // clone.
@@ -172,7 +172,7 @@ func planRelease(ctx context.Context, env *Env, product, version string, status 
 	p.product = env.Config.Resolve(pf, origin)
 	if p.product.Name == "" {
 		return nil, datasync.WithFix(fmt.Errorf("no product settings for this repository at %s", version),
-			"add product = \"<name>\" to .secscan.toml, or a [products.<name>] section with this remote to "+userConfigName(env))
+			"add product = \"<name>\" to .vsec.toml, or a [products.<name>] section with this remote to "+userConfigName(env))
 	}
 	if p.old, err = env.Archive.Release(p.product.Name, version); err != nil {
 		return nil, err
@@ -463,7 +463,7 @@ func releaseSource(ctx context.Context, env *Env, d *Data, p *releasePlan, out *
 		return m, nil
 	}
 	task.Status("git archive")
-	dir, err := os.MkdirTemp("", "secscan-src-")
+	dir, err := os.MkdirTemp("", "vsec-src-")
 	if err != nil {
 		task.Fail(err, "")
 		return nil, fmt.Errorf("create source directory: %w", err)
@@ -499,8 +499,8 @@ func releaseSource(ctx context.Context, env *Env, d *Data, p *releasePlan, out *
 
 // ReleasePolicy returns the priority settings of a saved release without
 // scanning it: the user config's for the product, with the product's
-// .secscan.toml at the release commit on top, as a release scan reads them.
-// The file is read from secscan's mirror of the product when it holds the
+// .vsec.toml at the release commit on top, as a release scan reads them.
+// The file is read from vsec's mirror of the product when it holds the
 // commit, or else from the clone around dir.
 func ReleasePolicy(ctx context.Context, cfg *config.Config, cacheDir, dir, product, commit string) (findings.Policy, error) {
 	policy := cfg.Resolve(&config.ProductFile{Product: product}, "").Policy

@@ -1,5 +1,5 @@
-// Package config reads secscan's two TOML files: the user config with machine
-// settings and default product settings, and a product's .secscan.toml, which
+// Package config reads vsec's two TOML files: the user config with machine
+// settings and default product settings, and a product's .vsec.toml, which
 // wins key by key.
 package config
 
@@ -16,11 +16,11 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // RepoFile is the name of the product settings file in a repository.
-const RepoFile = ".secscan.toml"
+const RepoFile = ".vsec.toml"
 
 // Config is the user config.
 type Config struct {
@@ -49,7 +49,7 @@ type UserProduct struct {
 	Priority    *Priority  `toml:"priority"`
 }
 
-// ProductFile is a product's .secscan.toml.
+// ProductFile is a product's .vsec.toml.
 type ProductFile struct {
 	Product     string     `toml:"product"`
 	ReleaseTags *string    `toml:"release_tags"`
@@ -98,13 +98,13 @@ func (d *Duration) UnmarshalText(b []byte) error {
 // MarshalText formats the duration.
 func (d Duration) MarshalText() ([]byte, error) { return []byte(time.Duration(d).String()), nil }
 
-// DefaultPath returns ~/.config/secscan/config.toml, honouring XDG_CONFIG_HOME.
+// DefaultPath returns ~/.config/vsec/config.toml, honouring XDG_CONFIG_HOME.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("find config directory: %w", err)
 	}
-	return filepath.Join(dir, "secscan", "config.toml"), nil
+	return filepath.Join(dir, "vsec", "config.toml"), nil
 }
 
 // Load reads the user config at path. A missing file gives the defaults unless the
@@ -152,7 +152,7 @@ func (c *Config) applyDefaults() error {
 		if dataHome == "" {
 			dataHome = filepath.Join(home, ".local", "share")
 		}
-		c.Archive = filepath.Join(dataHome, "secscan", "archive")
+		c.Archive = filepath.Join(dataHome, "vsec", "archive")
 	}
 	archive, err := expandHome(c.Archive)
 	if err != nil {
@@ -179,10 +179,10 @@ func expandHome(p string) (string, error) {
 	return filepath.Join(home, strings.TrimPrefix(p, "~")), nil
 }
 
-// ParseProductFile reads a .secscan.toml. name is used in error messages.
+// ParseProductFile reads a .vsec.toml. name is used in error messages.
 func ParseProductFile(data []byte, name string) (*ProductFile, error) {
 	pf := &ProductFile{}
-	hint := "machine settings and remote belong in the user config, ~/.config/secscan/config.toml"
+	hint := "machine settings and remote belong in the user config, ~/.config/vsec/config.toml"
 	if err := decodeStrict(data, pf, name, hint); err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func (c *Config) Policy() findings.Policy {
 
 // Resolve merges the product settings for a repository: the user config section
 // whose remote matches originURL, then repo on top. repo is nil when the scanned
-// commit has no .secscan.toml.
+// commit has no .vsec.toml.
 func (c *Config) Resolve(repo *ProductFile, originURL string) Product {
 	var p Product
 	name := ""

@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/diagnostics"
 )
 
 func traceErr(msg string, err error) {

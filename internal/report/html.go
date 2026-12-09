@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // Page holds what the HTML report shows beside the findings.
 type Page struct {
 	Generated time.Time
-	Version   string               // secscan's version, for the footer
+	Version   string               // vsec's version, for the footer
 	FirstSeen map[string]time.Time // Finding.Key → first seen in the findings history
 	Policy    findings.Policy      // priority settings: EPSS threshold, deadlines, exposure
 }

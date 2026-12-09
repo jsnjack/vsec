@@ -1,4 +1,4 @@
-// Package fedora keeps secscan's Fedora advisory store: it syncs stable updates from
+// Package fedora keeps vsec's Fedora advisory store: it syncs stable updates from
 // Bodhi, attributes CVE ids to the builds they fix, and matches installed RPMs
 // against them.
 package fedora

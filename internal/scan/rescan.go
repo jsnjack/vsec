@@ -6,10 +6,10 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/report"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // RescanResult is what a rescan matched and changed.

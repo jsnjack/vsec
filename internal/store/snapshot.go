@@ -23,7 +23,7 @@ type SourceState struct {
 type Snapshot struct {
 	ID      int64
 	Time    time.Time
-	Version string // secscan version
+	Version string // vsec version
 	Sources []SourceState
 }
 

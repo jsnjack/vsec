@@ -36,7 +36,7 @@ How a release tag becomes a commit and a list of image digests is in
 ## Image inventory
 
 - Syft catalogues the image from the registry by digest, as a library, reading
-  layers through secscan's layer cache ([scan.md](scan.md#images-from-a-registry)).
+  layers through vsec's layer cache ([scan.md](scan.md#images-from-a-registry)).
   The SBOM is stored in Syft's own JSON format, which keeps everything Grype needs;
   CycloneDX is exported from it on demand.
 - The Fedora release comes from the image's `/etc/os-release`.
@@ -68,7 +68,7 @@ How a release tag becomes a commit and a list of image digests is in
     it, without counting build and test tools as open findings.
 
   The manifest records both (`test_only`), so a rescan labels them the same
-  way. Syft marks no package as a development dependency, so secscan runs its
+  way. Syft marks no package as a development dependency, so vsec runs its
   lockfile cataloguer a second time without them and compares. For a
   `yarn.lock` below the root of the scan, Syft reads the root's `package.json`
   instead of the one beside the lockfile, so all its packages count as
@@ -87,7 +87,7 @@ How a release tag becomes a commit and a list of image digests is in
 Some files ship without any package manager: a release archive downloaded in a
 Containerfile, or a library copied into the repository. They have no package
 metadata, so no scanner can see them. The product describes them as
-`[[vendored]]` entries in its `.secscan.toml`:
+`[[vendored]]` entries in its `.vsec.toml`:
 
 ```toml
 [[vendored]]
@@ -125,7 +125,7 @@ image ([scan.md](scan.md#releases-named-with---as)).
 
 Each manifest lists every file with its SHA-256, the references it was fetched
 by (images) or the commit (sources), the Fedora release, and the versions of
-secscan, Syft, Grype and govulncheck that produced it. An existing inventory is
+vsec, Syft, Grype and govulncheck that produced it. An existing inventory is
 never overwritten.
 
 ## Back-fill (later)

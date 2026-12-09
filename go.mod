@@ -1,4 +1,4 @@
-module github.com/jsnjack/secscan
+module github.com/jsnjack/vsec
 
 go 1.27.4
 

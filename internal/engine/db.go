@@ -25,13 +25,13 @@ import (
 	"github.com/wagoodman/go-partybus"
 	"github.com/wagoodman/go-progress"
 
-	"github.com/jsnjack/secscan/internal/datasync"
+	"github.com/jsnjack/vsec/internal/datasync"
 )
 
-// RequiredProviders must be in every Grype database secscan installs.
+// RequiredProviders must be in every Grype database vsec installs.
 var RequiredProviders = []string{"fedora", "github", "govulndb", "nvd"}
 
-// MaxDBAge is the oldest Grype database build secscan accepts, Grype's own default.
+// MaxDBAge is the oldest Grype database build vsec accepts, Grype's own default.
 const MaxDBAge = 5 * 24 * time.Hour
 
 // DB is an open Grype database.
@@ -42,7 +42,7 @@ type DB struct {
 	dir      string
 }
 
-// DBDir returns where the Grype database lives under secscan's cache directory.
+// DBDir returns where the Grype database lives under vsec's cache directory.
 func DBDir(cacheDir string) string { return filepath.Join(cacheDir, "grype") }
 
 func dbFile(dir string) string {
@@ -54,11 +54,11 @@ func dbFile(dir string) string {
 func OpenDB(dir string) (*DB, error) {
 	path := dbFile(dir)
 	if _, err := os.Stat(path); err != nil {
-		return nil, datasync.WithFix(fmt.Errorf("no Grype database at %s: %w", path, err), "run secscan update")
+		return nil, datasync.WithFix(fmt.Errorf("no Grype database at %s: %w", path, err), "run vsec update")
 	}
 	desc, err := v6.ReadDescription(path)
 	if err != nil || desc == nil {
-		return nil, datasync.WithFix(fmt.Errorf("read Grype database description: %w", errors.Join(err, errNoDescription(desc))), "run secscan update")
+		return nil, datasync.WithFix(fmt.Errorf("read Grype database description: %w", errors.Join(err, errNoDescription(desc))), "run vsec update")
 	}
 	rdr, err := v6.NewReader(v6.Config{DBDirPath: filepath.Dir(path)})
 	if err != nil {
@@ -103,10 +103,10 @@ func (d *DB) Providers() ([]string, error) {
 	return names, nil
 }
 
-// DBSource is the Grype database as a data source for `secscan update`.
+// DBSource is the Grype database as a data source for `vsec update`.
 type DBSource struct {
 	Dir     string
-	Version string // secscan version, sent as the user agent
+	Version string // vsec version, sent as the user agent
 }
 
 // ID implements datasync.Source.
@@ -119,7 +119,7 @@ func (s DBSource) Label() string { return "Grype database" }
 // Grype's installer downloads into a temporary directory and replaces the
 // installed database only after its checksum and schema checks pass.
 func (s DBSource) Sync(ctx context.Context, p datasync.Progress) (datasync.Result, error) {
-	id := clio.Identification{Name: "secscan", Version: s.Version}
+	id := clio.Identification{Name: "vsec", Version: s.Version}
 	dist := v6dist.DefaultConfig()
 	dist.ID = id
 	dist.RequireUpdateCheck = true
@@ -153,7 +153,7 @@ func (s DBSource) Sync(ctx context.Context, p datasync.Progress) (datasync.Resul
 	case out = <-done:
 	}
 	if out.err != nil {
-		return datasync.Result{}, datasync.WithFix(fmt.Errorf("update Grype database: %w", out.err), "run secscan update again; the installed database is kept")
+		return datasync.Result{}, datasync.WithFix(fmt.Errorf("update Grype database: %w", out.err), "run vsec update again; the installed database is kept")
 	}
 	db, err := OpenDB(s.Dir)
 	if err != nil {
@@ -165,7 +165,7 @@ func (s DBSource) Sync(ctx context.Context, p datasync.Progress) (datasync.Resul
 		return datasync.Result{}, err
 	}
 	if missing := missingProviders(providers); len(missing) > 0 {
-		return datasync.Result{}, datasync.WithFix(fmt.Errorf("the Grype database lacks providers %s", strings.Join(missing, ", ")), "report this; secscan needs those providers")
+		return datasync.Result{}, datasync.WithFix(fmt.Errorf("the Grype database lacks providers %s", strings.Join(missing, ", ")), "report this; vsec needs those providers")
 	}
 	version := db.schema
 	if meta, err := v6.ReadImportMetadata(afero.NewOsFs(), filepath.Dir(dbFile(s.Dir))); err == nil && meta != nil {

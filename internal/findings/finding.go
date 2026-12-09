@@ -59,7 +59,7 @@ const (
 const (
 	DataAdvisory = "advisory" // GitHub, Go and other advisory databases
 	DataNVD      = "nvd"      // NVD CPE matching, less precise
-	DataFedora   = "fedora"   // secscan's Fedora advisory store
+	DataFedora   = "fedora"   // vsec's Fedora advisory store
 )
 
 // Reachability of Go findings, from govulncheck.

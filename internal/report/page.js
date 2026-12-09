@@ -324,7 +324,7 @@
       $("files").replaceChildren(el("thead", null, el("tr", null, el("th", { text: "Ecosystem" }), el("th", { text: "File" }), el("th", { class: "num", text: "Packages" }), el("th", { text: "" }))), body);
     }
 
-    $("footer").textContent = "Generated " + D.generated + (D.version ? " by secscan " + D.version : "") +
+    $("footer").textContent = "Generated " + D.generated + (D.version ? " by vsec " + D.version : "") +
       ". The cards count each finding once per location; a table row is one package version and vulnerability, wherever it was found.";
   }
 
@@ -349,7 +349,7 @@
     if (names.length || exposure["*"]) {
       add("Exposure", names.map((n) => n + ": " + exposure[n]).join(" · ") + (exposure["*"] ? (names.length ? " · " : "") + "every other image: " + exposure["*"] : ""));
     } else {
-      add("Exposure", "Not set, so every image counts as reachable from the internet. Set [priority.exposure] in .secscan.toml.");
+      add("Exposure", "Not set, so every image counts as reachable from the internet. Set [priority.exposure] in .vsec.toml.");
     }
     if (hasDeadlines) {
       add("Deadlines", SEV.filter((s) => p.deadlines[s]).map((s) => SEV_LABEL[s] + " " + plural(p.deadlines[s], "day", "days")).join(" · ") + ", counted from when a saved release first had the finding");

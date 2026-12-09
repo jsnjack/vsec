@@ -21,11 +21,11 @@ history; an unsaved scan only prints its findings.
   including cataloguing.
 - RPMs of other distributions, such as AlmaLinux and RHEL, are matched by Grype
   alone. Syft writes an RPM's epoch into its version when it knows it
-  (`2:1.35-9.el10_1`); secscan adds the epoch from the RPM header only when the
+  (`2:1.35-9.el10_1`); vsec adds the epoch from the RPM header only when the
   version lacks one. The distribution's advisory (`ALSA-2026:100685`) is kept
   and shown next to the fix. Checked on 2026-12-08 with almalinux:10: 502 open
   findings, 59 with a fix.
-- Grype's fixed versions of Go modules lack the `v` (`1.2.7`); secscan writes
+- Grype's fixed versions of Go modules lack the `v` (`1.2.7`); vsec writes
   them as Go and govulncheck do: `v1.2.7`, and `go1.27.5` for the standard
   library.
 
@@ -142,7 +142,7 @@ table, as the newest data gave them ([data.md](data.md#the-local-store)).
 
 `findings.Assess` rates each finding by how likely an attack is, what it could
 do and who can reach the image: CISA's SSVC decision tree reduced to the
-signals secscan has. It prints the signals that decided it, so nobody has to
+signals vsec has. It prints the signals that decided it, so nobody has to
 trust an opaque score.
 
 | Priority | When |

@@ -1,13 +1,13 @@
 # Reports
 
-## secscan report
+## vsec report
 
-`secscan report <product>@<release>` (or `secscan report <product> <release>`)
+`vsec report <product>@<release>` (or `vsec report <product> <release>`)
 prints the open findings of one saved release from the findings history in the
 store. It reads nothing from the
 network and needs no vulnerability data: it shows the findings as of the last
 scan or rescan, and the header says when that was (`matched 2026-12-08 12:40
-UTC`). Run `secscan update && secscan rescan` first for current findings. `secscan scan` prints the same layout for
+UTC`). Run `vsec update && vsec rescan` first for current findings. `vsec scan` prints the same layout for
 any target ([scan.md](scan.md)), with a header that names the target and
 whether it was saved.
 
@@ -64,11 +64,11 @@ line.
 
 `--format html` on `scan` or `report` writes the findings as one page to read
 in a browser. On a terminal it is saved as
-`~/.cache/secscan/reports/<target>.html`, such as `product-a-v1.4.2.html`, and
+`~/.cache/vsec/reports/<target>.html`, such as `product-a-v1.4.2.html`, and
 opened in the desktop's browser; the result line and the page's path follow.
 Without a desktop, as over SSH, the path is printed to open by hand. When
 stdout is not a terminal the page is written to stdout, as in CI:
-`secscan report product-a v1.4.2 --format html > report.html`.
+`vsec report product-a v1.4.2 --format html > report.html`.
 
 The page holds the same rows as the table, with what it takes to decide
 whether to fix a finding now, later, or accept the risk:

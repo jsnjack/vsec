@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/jsnjack/secscan/cmd"
-	"github.com/jsnjack/secscan/internal/diagnostics"
+	"github.com/jsnjack/vsec/cmd"
+	"github.com/jsnjack/vsec/internal/diagnostics"
 )
 
 func main() {

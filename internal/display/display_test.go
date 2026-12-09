@@ -37,19 +37,19 @@ func TestPlainOutput(t *testing.T) {
 	var out syncBuffer
 	d := newDisplay(&out, false, false, func() int { return 100 }, fixedClock())
 	d.Task("grype-db", "Grype database").Done("current", "built", "2026-12-08", "changed", false)
-	d.Task("fedora-44", "Fedora 44").Fail(errors.New("503 from Bodhi"), "run secscan update again")
+	d.Task("fedora-44", "Fedora 44").Fail(errors.New("503 from Bodhi"), "run vsec update again")
 	d.Task("fedora-45", "Fedora 45").Fail(context.Canceled, "")
 	d.Task("web", "web").Warn("not in the registry", "", "ref", "registry.example.com/web:1")
-	d.Warn("Fedora 43: no data", "run secscan update")
+	d.Warn("Fedora 43: no data", "run vsec update")
 	if err := d.Finish(Failed, "Update failed", "sources", 4, "failed", 1); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
 		"ok task=grype-db built=2026-12-08 changed=false duration=0.0s",
-		`failed task=fedora-44 error="503 from Bodhi" fix="run secscan update again" duration=0.0s`,
+		`failed task=fedora-44 error="503 from Bodhi" fix="run vsec update again" duration=0.0s`,
 		"cancelled task=fedora-45 duration=0.0s",
 		"warning task=web ref=registry.example.com/web:1 duration=0.0s",
-		`warning msg="Fedora 43: no data" fix="run secscan update"`,
+		`warning msg="Fedora 43: no data" fix="run vsec update"`,
 		"result=failed sources=4 failed=1",
 	}
 	got := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")

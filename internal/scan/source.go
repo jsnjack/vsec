@@ -13,13 +13,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/engine"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/govuln"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/vendored"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/engine"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/govuln"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/vendored"
 	"golang.org/x/mod/modfile"
 )
 

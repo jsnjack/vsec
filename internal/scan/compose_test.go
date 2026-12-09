@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/store"
-	"github.com/jsnjack/secscan/internal/target"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/store"
+	"github.com/jsnjack/vsec/internal/target"
 )
 
 // cleanRepo makes a committed repository with one lockfile.
@@ -55,7 +55,7 @@ func TestSaveAsRefuses(t *testing.T) {
 		{"uncommitted changes", nil, []target.Target{dir(dirty)}, "has 1 changed file;"},
 		{"a subdirectory", nil, []target.Target{dir(filepath.Join(clean, "sub"))}, "is a subdirectory"},
 		{"not a repository", nil, []target.Target{dir(t.TempDir())}, "is not in a git repository"},
-		{"a clone of another product", nil, []target.Target{dir(other)}, "names product app in .secscan.toml, not shop"},
+		{"a clone of another product", nil, []target.Target{dir(other)}, "names product app in .vsec.toml, not shop"},
 		{"a release saved from its tag", tagged, []target.Target{dir(clean)}, "was saved from its tag"},
 		{"an image directory", nil, []target.Target{{Kind: target.Local, Input: "oci-dir:/tmp/x"}}, "cannot be saved with --as"},
 	}
@@ -93,7 +93,7 @@ func TestArtifactPartSBOM(t *testing.T) {
 	path := filepath.Join(dir, "shop.cdx.json")
 	writeFile(t, path, `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[`+
 		`{"type":"library","bom-ref":"a","name":"lodash","version":"4.17.20","purl":"pkg:npm/lodash@4.17.20"}]}`)
-	st, err := store.Open(ctx, filepath.Join(dir, "secscan.db"))
+	st, err := store.Open(ctx, filepath.Join(dir, "vsec.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

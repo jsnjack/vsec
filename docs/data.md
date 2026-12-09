@@ -1,7 +1,7 @@
 # Vulnerability data and the local store
 
-secscan matches inventories against four kinds of data. Grype's database covers
-most ecosystems; secscan keeps its own data where Grype's is incomplete or late.
+vsec matches inventories against four kinds of data. Grype's database covers
+most ecosystems; vsec keeps its own data where Grype's is incomplete or late.
 
 | Data | Source | Used for | Size and speed (measured 2026-12-08) |
 |---|---|---|---|
@@ -10,7 +10,7 @@ most ecosystems; secscan keeps its own data where Grype's is incomplete or late.
 | Fedora open CVE trackers | Red Hat Bugzilla | CVEs with no Fedora fix yet | Not measured yet |
 | Go vulnerability database mirror | vuln.go.dev | govulncheck | Not measured yet |
 
-`secscan update` refreshes all of it in parallel ([update.md](update.md)) and
+`vsec update` refreshes all of it in parallel ([update.md](update.md)) and
 ends by recording a data snapshot. Every finding refers to the snapshot that first and last produced it.
 
 ## Why Fedora needs its own data
@@ -81,7 +81,7 @@ name a CVE.
 - Requests retry with backoff on connection resets and 5xx answers; a sync
   that fails keeps the previous data and does not advance the sync date.
 - Run the daily sync after 02:00 UTC, when Fedora's daily push is done. Fixes
-  then reach secscan the same day.
+  then reach vsec the same day.
 
 `updateinfo.xml` from a Fedora mirror is not used for history, because it drops
 superseded updates (582 of 1,553 Fedora 44 security updates were present). It
@@ -98,7 +98,7 @@ before this is promised in reports.
 - `update` uses Grype's own database client (the code behind
   `grype db update`): it checks Anchore's listing, downloads the archive,
   verifies its SHA-256 checksum and installs it.
-- secscan installs into a new directory and switches only after checks pass:
+- vsec installs into a new directory and switches only after checks pass:
   the schema version is supported, the expected providers are present
   (fedora, github, govulndb, nvd), and probe lookups return known records. The
   previous database stays until the next successful update, for rollback.
@@ -115,8 +115,8 @@ implementation.
 
 - `scan` and `rescan` refuse to work when the Grype or Go database is older
   than `max_age` (default 36 hours; [config.md](config.md)). The error names
-  the stale source and ends with `Fix: run secscan update`. Grype's own default
-  limit is 5 days; secscan's is stricter.
+  the stale source and ends with `Fix: run vsec update`. Grype's own default
+  limit is 5 days; vsec's is stricter.
 - A Fedora release that is stale or was never synced does not stop a scan,
   because it matters only to images of that release. Those images get a
   warning: stale data is still used, and a release without data falls back to
@@ -128,13 +128,13 @@ implementation.
 
 ## The local store
 
-One SQLite file (`~/.local/share/secscan/secscan.db` by default). Downloaded data
+One SQLite file (`~/.local/share/vsec/vsec.db` by default). Downloaded data
 that can be fetched again (Grype database, Go database mirror) lives under
-`~/.cache/secscan/`.
+`~/.cache/vsec/`.
 
 | Table | Content |
 |---|---|
-| `snapshots` | id, time, Grype database build time and checksum, Go database time, Bodhi sync time, secscan version |
+| `snapshots` | id, time, Grype database build time and checksum, Go database time, Bodhi sync time, vsec version |
 | `inventories` | id, kind (image or source), image digest and the references it was fetched by, or product and commit; Fedora release, archive paths and SHA-256 of each file, tool versions, time taken |
 | `releases` | product, release tag, commit, time of the scan, and per image name the image inventory; the source inventory |
 | `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version and the date it was released, matcher(s), data source label, reachability, shipped flag, KEV, EPSS, first-seen snapshot, last-seen snapshot |
@@ -142,7 +142,7 @@ that can be fetched again (Grype database, Go database mirror) lives under
 | `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |
 | `fedora_trackers` | Open CVE trackers (later) |
 
-Opening a store adds the columns a newer secscan needs to its tables
+Opening a store adds the columns a newer vsec needs to its tables
 (`store.addedColumns`); `CREATE TABLE IF NOT EXISTS` alone would leave an older
 store without them. Findings saved before a column existed get its value at
 the next rescan with new data.

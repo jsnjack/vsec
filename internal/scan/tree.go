@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jsnjack/secscan/internal/discover"
-	"github.com/jsnjack/secscan/internal/gitrepo"
+	"github.com/jsnjack/vsec/internal/discover"
+	"github.com/jsnjack/vsec/internal/gitrepo"
 )
 
 // tree is what a scan reads in a directory: its files, and the Syft exclusions

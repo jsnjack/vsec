@@ -21,8 +21,8 @@ import (
 	syftpkg "github.com/anchore/syft/syft/pkg"
 	"github.com/anchore/syft/syft/sbom"
 
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // matchers are Grype's default matchers with the Grype CLI's default settings.
@@ -201,7 +201,7 @@ func (d *DB) MatchPackages(ctx context.Context, pkgs []inventory.Package, locati
 		sp.SetID()
 		coll.Add(sp)
 	}
-	s := &SBOM{s: &sbom.SBOM{Artifacts: sbom.Artifacts{Packages: coll}, Descriptor: sbom.Descriptor{Name: "secscan", Version: "vendored"}}}
+	s := &SBOM{s: &sbom.SBOM{Artifacts: sbom.Artifacts{Packages: coll}, Descriptor: sbom.Descriptor{Name: "vsec", Version: "vendored"}}}
 	return d.Match(ctx, s, location)
 }
 

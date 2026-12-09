@@ -14,10 +14,10 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
-	"github.com/jsnjack/secscan/internal/datasync"
+	"github.com/jsnjack/vsec/internal/datasync"
 )
 
-// Platform is the platform secscan takes from a multi-platform image index.
+// Platform is the platform vsec takes from a multi-platform image index.
 var Platform = v1.Platform{OS: "linux", Architecture: "amd64"}
 
 // Client reads images from registries. It is safe for concurrent use.
@@ -56,7 +56,7 @@ func (c *Client) Resolve(ctx context.Context, ref string, progress func(int64)) 
 		remote.WithContext(ctx),
 		remote.WithAuthFromKeychain(c.keychain),
 		remote.WithPlatform(Platform),
-		remote.WithUserAgent("secscan"),
+		remote.WithUserAgent("vsec"),
 	}
 	desc, err := remote.Get(r, opts...)
 	if err != nil {

@@ -10,10 +10,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/report"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/store"
 
 	"github.com/spf13/cobra"
 )
@@ -123,7 +123,7 @@ var openBrowser = func(path string) error {
 			return fmt.Errorf("no desktop session")
 		}
 	}
-	cmd := exec.Command(name, path) //nolint:gosec // a fixed opener and a path secscan wrote
+	cmd := exec.Command(name, path) //nolint:gosec // a fixed opener and a path vsec wrote
 	if err := cmd.Start(); err != nil {
 		return err
 	}

@@ -68,7 +68,7 @@ func Setup(debug, trace bool, stderr io.Writer) (*slog.Logger, io.Closer, error)
 
 // TracePath returns the trace log location in the temporary directory.
 func TracePath() string {
-	return filepath.Join(os.TempDir(), "secscan.log")
+	return filepath.Join(os.TempDir(), "vsec.log")
 }
 
 // openTrace refuses links planted in the shared temporary directory and truncates only

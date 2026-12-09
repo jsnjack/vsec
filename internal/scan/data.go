@@ -1,4 +1,4 @@
-// Package scan runs `secscan scan` and `secscan rescan`: it decides what to
+// Package scan runs `vsec scan` and `vsec rescan`: it decides what to
 // inventory, takes and saves inventories, matches them, and records the history.
 package scan
 
@@ -15,16 +15,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/engine"
-	"github.com/jsnjack/secscan/internal/fedora"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/govuln"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/registry"
-	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/engine"
+	"github.com/jsnjack/vsec/internal/fedora"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/govuln"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // Workers is how many images are fetched, or inventories matched, at a time.
@@ -66,7 +66,7 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 		return nil, err
 	}
 	if snap == nil {
-		return nil, datasync.WithFix(errors.New("no vulnerability data yet"), "run secscan update")
+		return nil, datasync.WithFix(errors.New("no vulnerability data yet"), "run vsec update")
 	}
 	stale, err := CheckFresh(snap, time.Duration(env.Config.MaxAge), time.Now())
 	if err != nil {
@@ -122,7 +122,7 @@ func CheckFresh(snap *store.Snapshot, maxAge time.Duration, now time.Time) (map[
 	}
 	if len(stale) > 0 {
 		sort.Strings(stale)
-		return nil, datasync.WithFix(fmt.Errorf("vulnerability data is older than %s: %s", maxAge, strings.Join(stale, ", ")), "run secscan update")
+		return nil, datasync.WithFix(fmt.Errorf("vulnerability data is older than %s: %s", maxAge, strings.Join(stale, ", ")), "run vsec update")
 	}
 	return fedoraStale, nil
 }
@@ -176,7 +176,7 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 				return out, err
 			}
 			if age := d.stale[release]; age != "" {
-				out.Warnings = append(out.Warnings, fmt.Sprintf("Fedora %d data is %s: the last secscan update could not sync it, so the newest fixes may be missing", release, age))
+				out.Warnings = append(out.Warnings, fmt.Sprintf("Fedora %d data is %s: the last vsec update could not sync it, so the newest fixes may be missing", release, age))
 			}
 		} else if w := d.fedoraMissing(ctx, release); w != "" {
 			out.Warnings = append(out.Warnings, w)
@@ -272,7 +272,7 @@ func (d *Data) fedoraMissing(ctx context.Context, release int) string {
 	if err := d.store.WantFedora(ctx, release); err != nil {
 		return err.Error()
 	}
-	return fmt.Sprintf("Fedora %d: no data yet, Grype's Fedora data used instead; the next secscan update syncs it, and secscan rescan then matches saved inventories again", release)
+	return fmt.Sprintf("Fedora %d: no data yet, Grype's Fedora data used instead; the next vsec update syncs it, and vsec rescan then matches saved inventories again", release)
 }
 
 // unitFromManifest reads a saved inventory for matching.
@@ -315,6 +315,6 @@ func unitFromManifest(m *inventory.Manifest) (unit, error) {
 // toolVersions records which tools took an inventory.
 func toolVersions(version string) map[string]string {
 	tools := engine.ToolVersions()
-	tools["secscan"] = version
+	tools["vsec"] = version
 	return tools
 }

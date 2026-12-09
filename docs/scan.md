@@ -1,27 +1,27 @@
-# secscan scan and rescan
+# vsec scan and rescan
 
-`secscan scan [TARGET...]` finds the vulnerabilities in its targets and prints
+`vsec scan [TARGET...]` finds the vulnerabilities in its targets and prints
 them in the report layout ([reports.md](reports.md)). With no argument it scans
 the current directory. Several targets are scanned one after another and
 reported together; `--as product@version` saves them as one release
 ([Releases named with --as](#releases-named-with---as)). It works from the data
-`secscan update` stored and refuses stale data ([data.md](data.md#freshness)).
+`vsec update` stored and refuses stale data ([data.md](data.md#freshness)).
 
 ```
-secscan scan                                  # the current directory
-secscan scan shop@v1.4.2                      # a release, from any directory
-secscan scan v1.4.2                           # a release, inside a clone of shop
-secscan scan ghcr.io/acme/shop:1.4.2          # one image from its registry
-secscan scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
+vsec scan                                  # the current directory
+vsec scan shop@v1.4.2                      # a release, from any directory
+vsec scan v1.4.2                           # a release, inside a clone of shop
+vsec scan ghcr.io/acme/shop:1.4.2          # one image from its registry
+vsec scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
 ```
 
-`secscan rescan` matches every saved inventory again against the newest data
+`vsec rescan` matches every saved inventory again against the newest data
 and updates the findings history. A daily job runs
-`secscan update && secscan rescan`.
+`vsec update && vsec rescan`.
 
 ## Targets
 
-secscan decides what each TARGET is in this order, and the first match wins:
+vsec decides what each TARGET is in this order, and the first match wins:
 
 | Order | TARGET | Detected as | What is scanned | Saved |
 |---|---|---|---|---|
@@ -36,14 +36,14 @@ Prefixes are Syft's (`dir:`, `file:`, `registry:`, `podman:`, `docker:`,
 `docker-archive:`, `oci-archive:`, `oci-dir:`) plus `sbom:` and `release:`.
 A prefix is needed only when detection would guess wrong, such as a directory
 named like a tag. A digest reference such as `alpine@sha256:…` is never a
-release: a version has no colon. `product@version` with a product secscan has
+release: a version has no colon. `product@version` with a product vsec has
 no settings for is an error that names the missing `[products.<name>]`
 section, not an image.
 
 An image reference always goes to the registry. Grype's default first asks a
 local Docker or Podman daemon, which is slower and may hold an image that was
 never pushed. Use `podman:name` to scan an image in local Podman storage, or
-`docker:name` for Docker: secscan exports it with `podman image save` (or
+`docker:name` for Docker: vsec exports it with `podman image save` (or
 `docker image save`) to a temporary archive and scans that, so no Podman
 socket or Docker API access is needed. Local images are never saved.
 
@@ -55,11 +55,11 @@ socket or Docker API access is needed. Local images are never saved.
   directories, Go binaries, and `var/lib/rpm` when the directory is a root
   filesystem. `go.sum` is ignored, because it lists module versions
   that are not linked.
-- Syft does not read `.gitignore`. Inside a git repository, secscan asks git
+- Syft does not read `.gitignore`. Inside a git repository, vsec asks git
   for the ignored paths (`git ls-files --others --ignored --exclude-standard
   --directory`) and passes them to Syft as exclusions, so `node_modules`,
   virtual environments and build output are skipped without configuration.
-- Before Syft runs, secscan lists the repository's files (`git ls-files
+- Before Syft runs, vsec lists the repository's files (`git ls-files
   --cached --others --exclude-standard`, or a walk outside git) and finds every
   dependency, lock and container file by name, also those Syft cannot read.
   The report's Scanned section lists each with its package count
@@ -74,7 +74,7 @@ socket or Docker API access is needed. Local images are never saved.
     flagged with the number of dependencies it declares; their versions are not
     checked.
 - Containerfiles (`Containerfile`, `Dockerfile`, `Containerfile.base`,
-  `api.dockerfile`) and compose files: secscan reads the `FROM` lines, with
+  `api.dockerfile`) and compose files: vsec reads the `FROM` lines, with
   `ARG` defaults and build stages resolved, and the `image:` keys of services
   that are not built. Every base image is pulled from its registry, catalogued
   and matched, in parallel with the source, and saved by digest like any
@@ -92,7 +92,7 @@ socket or Docker API access is needed. Local images are never saved.
   release scan, so a directory scan of a commit saves the same inventory.
 - When the target directory is itself ignored by git, such as `bin/` or
   `.venv/`, it is walked in full: pointing at it means it should be scanned.
-- Outside git, secscan skips `.git`, `node_modules`, `.venv`, `venv`,
+- Outside git, vsec skips `.git`, `node_modules`, `.venv`, `venv`,
   `__pycache__` and `.tox`. A repository it finds there, such as a project in a
   folder of projects, is listed through git from its own top, so its
   `.gitignore` files and its nested repositories are handled as above.
@@ -100,7 +100,7 @@ socket or Docker API access is needed. Local images are never saved.
   same list of files, so they agree on what was scanned. git applies the
   `.gitignore` files of every directory.
 - A directory scan reads the product settings in the repository's
-  `.secscan.toml` ([config.md](config.md)) for the shipped labels and the
+  `.vsec.toml` ([config.md](config.md)) for the shipped labels and the
   vendored entries.
 
 ## Release scans
@@ -109,18 +109,18 @@ A release is named `product@version`, such as `shop@v1.4.2`. The version is a
 tag, or a commit for a product that deploys without tagging. Inside a clone of
 the product, the bare tag (`v1.4.2`) names the same release.
 
-1. **The commit.** `product@version` is read from secscan's own mirror of the
+1. **The commit.** `product@version` is read from vsec's own mirror of the
    product's `remote` (user config), a bare repository in
-   `~/.cache/secscan/git/<product>.git`. secscan fetches only that tag, without
+   `~/.cache/vsec/git/<product>.git`. vsec fetches only that tag, without
    history (`git fetch --depth=1`), so the first release of a large repository
    downloads one tree. A tag the mirror already holds is not fetched again,
    because release tags do not move. A commit must be given in full to be
    fetched; the remote cannot resolve an abbreviation. A bare tag is resolved
-   in the clone around the current directory, which secscan does not fetch:
+   in the clone around the current directory, which vsec does not fetch:
    if the tag is missing, `git fetch --tags` first.
-2. **The product settings** are read from `.secscan.toml` at that commit,
+2. **The product settings** are read from `.vsec.toml` at that commit,
    merged with the user config ([config.md](config.md)). Old releases
-   therefore use their own settings. A `.secscan.toml` that names another
+   therefore use their own settings. A `.vsec.toml` that names another
    product than the one asked for is an error.
 3. **The images.** Each template in the product's `images` setting is filled
    with the release's values ([config.md](config.md#image-templates)). A
@@ -148,9 +148,9 @@ that no `images` setting describes: images from several repositories, a
 version that is not a git tag, a binary built in CI, SBOMs from another tool.
 
 ```
-secscan scan . ghcr.io/acme/shop:1.4.2 ghcr.io/acme/worker:1.4.2 --as shop@1.4.2
-secscan scan dist/shop_linux_amd64 --as shop@1.4.2
-secscan scan sbom:web.cdx.json sbom:worker.cdx.json --as shop@1.4.2
+vsec scan . ghcr.io/acme/shop:1.4.2 ghcr.io/acme/worker:1.4.2 --as shop@1.4.2
+vsec scan dist/shop_linux_amd64 --as shop@1.4.2
+vsec scan sbom:web.cdx.json sbom:worker.cdx.json --as shop@1.4.2
 ```
 
 | Target | Saved as | Reported under |
@@ -163,11 +163,11 @@ secscan scan sbom:web.cdx.json sbom:worker.cdx.json --as shop@1.4.2
   `containerd:` image cannot be saved: save it to an archive, or push it and
   give its registry reference.
 - The product needs no settings. A `[products.<name>]` section or the clone's
-  `.secscan.toml` adds `not_shipped`, `vendored` and `[priority]` as for any
+  `.vsec.toml` adds `not_shipped`, `vendored` and `[priority]` as for any
   release; `images` is not read.
 - Running the same command again changes nothing. A release saved already with
   other parts, or saved from its tag, is refused: give `--as` another version.
-- An SBOM from another tool lacks secscan's Go binary extracts, so govulncheck
+- An SBOM from another tool lacks vsec's Go binary extracts, so govulncheck
   cannot tell whether vulnerable Go code is reachable in it, and an image from
   a registry gives better results than its SBOM.
 
@@ -176,24 +176,24 @@ together; each is saved or not as when it is scanned alone.
 
 ## Images from a registry
 
-- **Credentials.** secscan reads the logins Podman and Docker already store,
+- **Credentials.** vsec reads the logins Podman and Docker already store,
   through go-containerregistry's default keychain: `$REGISTRY_AUTH_FILE`,
   `$XDG_RUNTIME_DIR/containers/auth.json` (where `podman login` writes),
   `~/.config/containers/auth.json`, and `$DOCKER_CONFIG` or
   `~/.docker/config.json`. Run `podman login <registry>` once; in CI, use a
-  robot account that can only pull. secscan never stores credentials, and
+  robot account that can only pull. vsec never stores credentials, and
   only reads from registries.
 - **No daemon.** The image manifest and layers are downloaded over HTTPS
   directly. Nothing is written to local Podman or Docker storage.
 - **Layer cache.** Every release image shares the same Fedora base layers, so
-  layers are cached in `~/.cache/secscan/layers`, keyed by digest
+  layers are cached in `~/.cache/vsec/layers`, keyed by digest
   (go-containerregistry's `pkg/v1/cache`). The cached image is handed to
   stereoscope with `image.New`, so Syft reads layers from the cache. A layer
   that two images need at the same time is downloaded once. Layers unused for
   14 days are removed at the end of a scan.
 - **Parallel.** 4 images are fetched and catalogued at a time. Stereoscope
   reads the layers of one image one after another.
-- **Platform.** From a multi-platform image index, secscan takes linux/amd64.
+- **Platform.** From a multi-platform image index, vsec takes linux/amd64.
 - **Fetched once.** After an image's inventory is saved, rescans read the
   inventory and never contact the registry again. A reference that already
   names a stored digest (`@sha256:…`) needs no network at all.
@@ -223,7 +223,7 @@ The report header says which applies, for example
 `commit aaa2dfb · saved` or `3 changed files · not saved`.
 
 When a scan meets a Fedora release that has no data yet, it prints
-`! Fedora 43: no data` with `Fix: run secscan update, then secscan rescan`;
+`! Fedora 43: no data` with `Fix: run vsec update, then vsec rescan`;
 `update` then syncs that release too ([update.md](update.md#sources)).
 
 ## Display
@@ -246,7 +246,7 @@ line while Syft walks, then the report.
 
 ## rescan
 
-`secscan rescan` matches every saved inventory against the newest snapshot, in
+`vsec rescan` matches every saved inventory against the newest snapshot, in
 parallel, and updates the findings history
 ([matching.md](matching.md#findings-history)). It reads only the archive and the
 local data: no registry, no git, no network. When no data source changed since

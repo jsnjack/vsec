@@ -14,15 +14,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/engine"
-	"github.com/jsnjack/secscan/internal/gitrepo"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/report"
-	"github.com/jsnjack/secscan/internal/store"
-	"github.com/jsnjack/secscan/internal/target"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/engine"
+	"github.com/jsnjack/vsec/internal/gitrepo"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/store"
+	"github.com/jsnjack/vsec/internal/target"
 )
 
 // RunAll scans several targets and reports their findings together. Each
@@ -121,7 +121,7 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 	out := &Outcome{Title: product + " " + version, Unit: "locations", Saved: true, Policy: settings.Policy}
 	task.Progress(0, len(targets), "parts")
 
-	// The source comes first: its .secscan.toml can change the product settings.
+	// The source comes first: its .vsec.toml can change the product settings.
 	parts := make([]part, len(targets))
 	commit := ""
 	for i, t := range targets {
@@ -242,7 +242,7 @@ func sameParts(a, b inventory.ReleaseRecord) bool {
 
 // sourcePart takes the source inventory of a release named with --as: the top
 // of a clean clone, saved at its commit under product. It returns the product
-// settings, with the clone's .secscan.toml on top of the user config.
+// settings, with the clone's .vsec.toml on top of the user config.
 func sourcePart(ctx context.Context, env *Env, d *Data, dir, product string, out *Outcome) (*inventory.Manifest, string, config.Product, error) {
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = resolved
@@ -363,7 +363,7 @@ func artifactPart(ctx context.Context, env *Env, t target.Target) (*inventory.Ma
 		}
 		files = map[string][]byte{inventory.SBOMFile: []byte(buf.String())}
 	} else {
-		binDir, err := os.MkdirTemp("", "secscan-bin-")
+		binDir, err := os.MkdirTemp("", "vsec-bin-")
 		if err != nil {
 			return fail(fmt.Errorf("create binary directory: %w", err))
 		}

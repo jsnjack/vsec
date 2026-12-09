@@ -5,9 +5,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/report"
-	"github.com/jsnjack/secscan/internal/scan"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/scan"
 
 	"github.com/spf13/cobra"
 )
@@ -24,7 +24,7 @@ are skipped.
 The findings that are new since the last match are printed: as a table on a
 terminal, otherwise as TSV on stdout with a Markdown summary appended to
 $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY. The daily job runs
-secscan update && secscan rescan.`,
+vsec update && vsec rescan.`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			ctx := c.Context()

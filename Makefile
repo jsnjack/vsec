@@ -1,4 +1,4 @@
-BINARY := secscan
+BINARY := vsec
 export PATH := $(PATH):$(shell go env GOPATH)/bin
 .NOTPARALLEL:
 
@@ -7,7 +7,7 @@ build:
 	@command -v monova >/dev/null || { echo 'Install monova: grm install jsnjack/monova'; exit 1; }
 	@mkdir -p bin
 	@version=dev; if git rev-parse --verify HEAD >/dev/null 2>&1; then version=$$(monova) || exit $$?; fi; \
-	CGO_ENABLED=0 go build -trimpath -ldflags="-X github.com/jsnjack/secscan/cmd.Version=$$version" -o bin/$(BINARY) .
+	CGO_ENABLED=0 go build -trimpath -ldflags="-X github.com/jsnjack/vsec/cmd.Version=$$version" -o bin/$(BINARY) .
 fmt:
 	@command -v goimports >/dev/null || { echo 'Install goimports: go install golang.org/x/tools/cmd/goimports@latest'; exit 1; }
 	goimports -w cmd internal main.go
@@ -15,10 +15,10 @@ vet:
 	go vet ./...
 test:
 	go test -race ./...
-# Needs the network and an installed Grype database: SECSCAN_GRYPE_DB names its
-# directory, such as ~/.cache/secscan/grype after secscan update.
+# Needs the network and an installed Grype database: VSEC_GRYPE_DB names its
+# directory, such as ~/.cache/vsec/grype after vsec update.
 integration:
-	SECSCAN_GRYPE_DB=$${SECSCAN_GRYPE_DB:-$$HOME/.cache/secscan/grype} go test -count=1 -run Integration ./internal/engine
+	VSEC_GRYPE_DB=$${VSEC_GRYPE_DB:-$$HOME/.cache/vsec/grype} go test -count=1 -run Integration ./internal/engine
 lint:
 	@command -v golangci-lint >/dev/null || { echo 'Install golangci-lint: grm install golangci/golangci-lint'; exit 1; }
 	golangci-lint run

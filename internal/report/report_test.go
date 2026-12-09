@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 func sample() []findings.Finding {
@@ -132,7 +132,7 @@ func TestMarkdown(t *testing.T) {
 		want []string
 	}{
 		{"notes and escaping", Header{Title: "app | v1", Notes: []string{"image web: 401 unauthorized"}}, sample(),
-			[]string{`### secscan: app \| v1`, "- ⚠️ image web: 401 unauthorized", "| **Total** | **3** |", "Critical and high findings (1)"}},
+			[]string{`### vsec: app \| v1`, "- ⚠️ image web: 401 unauthorized", "| **Total** | **3** |", "Critical and high findings (1)"}},
 		{"rows are capped", Header{Title: "big"}, many, []string{fmt.Sprintf("%d more in the full output", 5)}},
 	}
 	for _, tt := range tests {
@@ -163,7 +163,7 @@ func TestAppendSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(data, "### secscan: app"); n != 2 {
+	if n := strings.Count(data, "### vsec: app"); n != 2 {
 		t.Errorf("%d summaries, want 2 appended", n)
 	}
 }
@@ -220,7 +220,7 @@ func TestTerminalSourceScan(t *testing.T) {
 	if strings.Contains(out, "Fix first") {
 		t.Errorf("the Fix first section is back:\n%s", out)
 	}
-	// Languages first, then ecosystems secscan does not name, then base images
+	// Languages first, then ecosystems vsec does not name, then base images
 	// and container files.
 	last := -1
 	for _, eco := range []string{"python ", "npm ", "actions ", "image ", "container "} {

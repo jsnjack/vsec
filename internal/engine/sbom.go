@@ -28,8 +28,8 @@ import (
 	"github.com/anchore/syft/syft/source/stereoscopesource"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/jsnjack/secscan/internal/diagnostics"
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // SBOM is a Syft SBOM: what one directory, image or file contains.
@@ -41,7 +41,7 @@ type SBOM struct {
 // symbols are not captured: without them Grype keeps every Go advisory, and
 // govulncheck decides whether the vulnerable code is present.
 func sbomConfig(version string) *syft.CreateSBOMConfig {
-	cfg := syft.DefaultCreateSBOMConfig().WithTool("secscan", version)
+	cfg := syft.DefaultCreateSBOMConfig().WithTool("vsec", version)
 	cfg.Compliance.MissingVersion = cataloging.ComplianceActionDrop
 	return cfg
 }
@@ -182,7 +182,7 @@ type GoBinary struct {
 // binary it lists into binDir. ref is recorded in the SBOM; status receives the
 // current step.
 func CatalogImage(ctx context.Context, img v1.Image, ref, digest, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
-	tmp := file.NewTempDirGenerator("secscan")
+	tmp := file.NewTempDirGenerator("vsec")
 	defer func() {
 		if err := tmp.Cleanup(); err != nil {
 			traceErr("remove image temporary files", err)
@@ -333,7 +333,7 @@ func (s *SBOM) GoBinaries() []string {
 	return out
 }
 
-// Packages converts the SBOM into secscan's package list.
+// Packages converts the SBOM into vsec's package list.
 func (s *SBOM) Packages() []inventory.Package {
 	owned := map[artifact.ID]bool{}
 	for _, rel := range s.s.Relationships {
@@ -377,7 +377,7 @@ func ecosystem(p syftpkg.Package) string {
 	return ecosystemOf(p.Type, p.Name)
 }
 
-// ecosystems names Syft's package types as secscan does.
+// ecosystems names Syft's package types as vsec does.
 var ecosystems = map[syftpkg.Type]string{
 	syftpkg.RpmPkg:                  inventory.RPM,
 	syftpkg.PythonPkg:               inventory.Python,
@@ -400,7 +400,7 @@ var ecosystems = map[syftpkg.Type]string{
 	syftpkg.BinaryPkg:               inventory.Binary,
 }
 
-// ecosystemOf names a package's ecosystem; a type secscan does not name keeps
+// ecosystemOf names a package's ecosystem; a type vsec does not name keeps
 // Syft's name.
 func ecosystemOf(t syftpkg.Type, name string) string {
 	if t == syftpkg.GoModulePkg && name == "stdlib" {

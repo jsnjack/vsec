@@ -13,8 +13,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // Header describes what the findings belong to.
@@ -710,7 +710,7 @@ const maxSummaryRows = 150
 func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	c := Count(list)
 	var b strings.Builder
-	fmt.Fprintf(&b, "### secscan: %s\n\n", mdEscape(h.Title))
+	fmt.Fprintf(&b, "### vsec: %s\n\n", mdEscape(h.Title))
 	if len(h.Details) > 0 {
 		b.WriteString(mdEscape(strings.Join(h.Details, " · ")) + "\n\n")
 	}

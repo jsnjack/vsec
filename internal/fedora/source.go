@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/display"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/display"
 )
 
 // overlap is how far before the last sync a daily sync starts, to catch updates
@@ -21,7 +21,7 @@ import (
 // date_modified, so edits are caught by the same query.
 const overlap = 24 * time.Hour
 
-const retryFix = "run secscan update again; the pages already fetched are kept"
+const retryFix = "run vsec update again; the pages already fetched are kept"
 
 // Source syncs one Fedora release's stable updates from Bodhi into the store.
 type Source struct {

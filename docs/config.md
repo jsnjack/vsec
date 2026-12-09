@@ -1,24 +1,24 @@
 # Configuration
 
-secscan reads two TOML files. Neither holds credentials
+vsec reads two TOML files. Neither holds credentials
 ([scan.md](scan.md#images-from-a-registry)).
 
 | File | Holds | Written by |
 |---|---|---|
-| `~/.config/secscan/config.toml` (or `--config`) | Machine settings, and product settings as defaults | Each user or CI job |
-| `.secscan.toml` at the top of the product repository | Product settings | The product team, committed with the code |
+| `~/.config/vsec/config.toml` (or `--config`) | Machine settings, and product settings as defaults | Each user or CI job |
+| `.vsec.toml` at the top of the product repository | Product settings | The product team, committed with the code |
 
 ## Precedence
 
-For a product, secscan starts from the `[products.<name>]` section of the user
-config and applies the product's `.secscan.toml` on top. Every key present in
-`.secscan.toml` replaces the user config's value; lists are replaced, not
+For a product, vsec starts from the `[products.<name>]` section of the user
+config and applies the product's `.vsec.toml` on top. Every key present in
+`.vsec.toml` replaces the user config's value; lists are replaced, not
 merged.
 
-- A release scan reads `.secscan.toml` at the release commit, so an old
+- A release scan reads `.vsec.toml` at the release commit, so an old
   release uses the image list it shipped with. Releases tagged before the file
   existed use the user config alone; that is the reason both files exist.
-- A directory scan reads `.secscan.toml` from the working tree.
+- A directory scan reads `.vsec.toml` from the working tree.
 - Machine settings are allowed only in the user config. A product repository
   does not decide where a user's archive lives.
 - An unknown key in either file is an error that names the key and the file, so
@@ -26,7 +26,7 @@ merged.
 
 ## Which product a repository is
 
-1. `product` in the repository's `.secscan.toml`, read at the scanned commit.
+1. `product` in the repository's `.vsec.toml`, read at the scanned commit.
 2. Otherwise, the user config section whose `remote` matches the URL of the
    repository's `origin` remote. URLs are compared as host and path, without
    the scheme, user and `.git`.
@@ -36,7 +36,7 @@ merged.
 ## User config
 
 ```toml
-archive = "~/.local/share/secscan/archive"   # inventories; see inventory.md
+archive = "~/.local/share/vsec/archive"   # inventories; see inventory.md
 max_age = "36h"                              # refuse data older than this
 
 [products.product-a]
@@ -49,14 +49,14 @@ not_shipped = ["**/requirements_test.txt", "**/requirements_dev.txt"]
 
 | Key | Default | Meaning |
 |---|---|---|
-| `archive` | `~/.local/share/secscan/archive` | Where inventories are kept ([inventory.md](inventory.md#archive-layout)) |
+| `archive` | `~/.local/share/vsec/archive` | Where inventories are kept ([inventory.md](inventory.md#archive-layout)) |
 | `max_age` | `36h` | Oldest vulnerability data `scan`, `rescan` and `report` accept ([data.md](data.md#freshness)) |
 | `priority` | EPSS 10 %, no deadlines, no exposure | Priority settings for every product and for targets that are not a product, such as an image ([Priority](#priority)) |
 | `products.<name>` | None | Product settings below, plus `remote` |
 
 ## Product settings
 
-The same keys in `.secscan.toml` and in a `[products.<name>]` section:
+The same keys in `.vsec.toml` and in a `[products.<name>]` section:
 
 ```toml
 product = "product-a"
@@ -76,7 +76,7 @@ patches = ["viewer-fix.patch"]
 
 | Key | Meaning |
 |---|---|
-| `product` | The product's name in the archive and reports; `.secscan.toml` only |
+| `product` | The product's name in the archive and reports; `.vsec.toml` only |
 | `remote` | The repository's URL; user config only. It finds the settings of a clone by its `origin`, and `product@version` fetches releases from it ([Remotes](#remotes)) |
 | `release_tags` | Glob for the tags that are releases; used by back-fill and "fixed in release" |
 | `images` | The images a release ships, as reference templates ([Image templates](#image-templates)) |
@@ -119,11 +119,11 @@ reported under their whole repositories. `{name}` without `image_names`, or
 
 `images_file` and `image_ref` were replaced by `images` and `image_names`: write
 `image_ref` as a one-item `images` list with `{name}` for `{image}`, and
-`images_file` as `image_names`. secscan refuses the old keys and says so.
+`images_file` as `image_names`. vsec refuses the old keys and says so.
 
 ## Remotes
 
-`secscan scan product@version` fetches the release from `remote` into its own
+`vsec scan product@version` fetches the release from `remote` into its own
 bare mirror ([scan.md](scan.md#release-scans)), with git and the credentials
 git already has. A URL or an SSH address (`git@github.com:org/repo.git`) is
 used as written; the short form `github.com/org/repo` is fetched over HTTPS,
@@ -163,11 +163,11 @@ scanned image reference without its tag, such as `gateway` for
 `registry.example.com/project/gateway:v1.4.2`.
 
 The table can appear at the top of the user config, in a `[products.<name>]`
-section and in `.secscan.toml`, and they apply in that order: `epss` replaces
+section and in `.vsec.toml`, and they apply in that order: `epss` replaces
 the value before it, and `deadlines` and `exposure` each replace the whole
 table. Deadlines are company policy, so they usually belong at the top of the
 user config; exposure belongs to the product.
 
-`secscan report` reads the settings from the user config and, when it runs in
-a clone of the product, from `.secscan.toml` at the release's commit, as the
+`vsec report` reads the settings from the user config and, when it runs in
+a clone of the product, from `.vsec.toml` at the release's commit, as the
 release scan does.

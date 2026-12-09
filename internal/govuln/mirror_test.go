@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/datasync"
+	"github.com/jsnjack/vsec/internal/datasync"
 )
 
 type nopProgress struct{}
@@ -228,8 +228,8 @@ func TestCurrentDBMissing(t *testing.T) {
 			if err == nil {
 				t.Fatal("CurrentDB succeeded without a database")
 			}
-			if fix := datasync.FixOf(err); fix != "run secscan update" {
-				t.Errorf("fix = %q, want %q", fix, "run secscan update")
+			if fix := datasync.FixOf(err); fix != "run vsec update" {
+				t.Errorf("fix = %q, want %q", fix, "run vsec update")
 			}
 		})
 	}

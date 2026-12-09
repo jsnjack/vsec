@@ -12,18 +12,18 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/diagnostics"
-	"github.com/jsnjack/secscan/internal/discover"
-	"github.com/jsnjack/secscan/internal/display"
-	"github.com/jsnjack/secscan/internal/engine"
-	"github.com/jsnjack/secscan/internal/findings"
-	"github.com/jsnjack/secscan/internal/gitrepo"
-	"github.com/jsnjack/secscan/internal/inventory"
-	"github.com/jsnjack/secscan/internal/report"
-	"github.com/jsnjack/secscan/internal/store"
-	"github.com/jsnjack/secscan/internal/target"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/diagnostics"
+	"github.com/jsnjack/vsec/internal/discover"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/engine"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/gitrepo"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/store"
+	"github.com/jsnjack/vsec/internal/target"
 )
 
 // Outcome is the result of one scan.
@@ -238,7 +238,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "subdirectory · not saved")
 		case product.Name == "":
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "unknown product · not saved")
-			out.warn("no product settings for this repository: add .secscan.toml with product = \"<name>\" to save its scans")
+			out.warn("no product settings for this repository: add .vsec.toml with product = \"<name>\" to save its scans")
 		default:
 			out.Saved = true
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "saved")
@@ -340,7 +340,7 @@ func readProductFile(path string) (*config.ProductFile, error) {
 // saved: it may never have been shipped.
 func scanInput(ctx context.Context, env *Env, d *Data, input, label string) (*Outcome, error) {
 	task := env.Display.Task("input", label)
-	binDir, err := os.MkdirTemp("", "secscan-bin-")
+	binDir, err := os.MkdirTemp("", "vsec-bin-")
 	if err != nil {
 		return nil, fmt.Errorf("create binary directory: %w", err)
 	}

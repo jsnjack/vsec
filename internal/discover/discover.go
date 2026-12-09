@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // Ecosystems of the files found, named as the packages Syft reads from them.
@@ -56,7 +56,7 @@ const (
 	SkipUnresolved = "unresolved variable"
 )
 
-// kind describes a file name secscan knows.
+// kind describes a file name vsec knows.
 type kind struct {
 	ecosystem string
 	lockfile  bool
@@ -139,7 +139,7 @@ func isRequirements(name string) (lockfile, ok bool) {
 	return false, false
 }
 
-// Find reads the files in paths, relative to root, that secscan knows, sorted by
+// Find reads the files in paths, relative to root, that vsec knows, sorted by
 // path.
 func Find(root string, paths []string) []File {
 	have := map[string]string{} // lower-case path → path as found

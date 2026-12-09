@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // The page's data says what each row stands for: its state, every id with a
@@ -74,7 +74,7 @@ func TestHTMLEscapesData(t *testing.T) {
 	if strings.Count(page, "</script>") != 2 || strings.Contains(page, "<img") || strings.Contains(page, "<b>app") {
 		t.Fatalf("data escaped its element:\n%s", page[:min(len(page), 600)])
 	}
-	if !strings.Contains(page, "<title>&lt;b&gt;app&lt;/b&gt; v1 · secscan</title>") {
+	if !strings.Contains(page, "<title>&lt;b&gt;app&lt;/b&gt; v1 · vsec</title>") {
 		t.Error("the title is not escaped")
 	}
 	m := regexp.MustCompile(`const DATA = (.*);</script>`).FindStringSubmatch(page)

@@ -6,7 +6,7 @@ import (
 
 	"github.com/anchore/grype/grype/vulnerability"
 
-	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // detailsOf reads what the report needs about a vulnerability from its Grype

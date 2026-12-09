@@ -127,7 +127,7 @@ func TestRepository(t *testing.T) {
 	if err != nil || !ok || string(data) != "requests==2.19.0\n" {
 		t.Errorf("Show = %q, %v, %v", data, ok, err)
 	}
-	if _, ok, err := Show(ctx, dir, commit, ".secscan.toml"); err != nil || ok {
+	if _, ok, err := Show(ctx, dir, commit, ".vsec.toml"); err != nil || ok {
 		t.Errorf("Show(missing) = %v, %v", ok, err)
 	}
 

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsnjack/secscan/internal/config"
-	"github.com/jsnjack/secscan/internal/datasync"
-	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -35,7 +35,7 @@ func writeFile(t *testing.T, path, data string) {
 	}
 }
 
-// productRepo makes a repository with two releases: v1 before .secscan.toml
+// productRepo makes a repository with two releases: v1 before .vsec.toml
 // existed, and v2 with it.
 func productRepo(t *testing.T) string {
 	t.Helper()
