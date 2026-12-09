@@ -85,6 +85,8 @@ type Vector struct {
 	Confidentiality Level
 	Integrity       Level
 	Availability    Level
+	Hard            bool // high attack complexity, or in CVSS 4 attack requirements
+	Beyond          bool // the impact reaches beyond the vulnerable component (S:C; in CVSS 4 SC, SI or SA)
 }
 
 // ParseCVSS reads a CVSS vector of version 2, 3 or 4. An empty or unreadable
@@ -110,14 +112,19 @@ func ParseCVSS(s string) Vector {
 	case metrics["Au"] != "": // version 2: authentication, no user interaction metric
 		v.Privileges = map[string]string{"N": "N", "S": "L", "M": "H"}[metrics["Au"]]
 		v.Interaction = "N"
+		v.Hard = metrics["AC"] == "H"
 		v2 := func(x string) Level { return map[string]Level{"C": LevelHigh, "P": LevelLow}[x] }
 		v.Confidentiality, v.Integrity, v.Availability = v2(metrics["C"]), v2(metrics["I"]), v2(metrics["A"])
 	case metrics["VC"] != "": // version 4: impact on the vulnerable system
 		v.Privileges, v.Interaction = metrics["PR"], metrics["UI"]
 		v.Confidentiality, v.Integrity, v.Availability = level(metrics["VC"]), level(metrics["VI"]), level(metrics["VA"])
+		v.Hard = metrics["AC"] == "H" || metrics["AT"] == "P"
+		v.Beyond = level(metrics["SC"]) != LevelNone || level(metrics["SI"]) != LevelNone || level(metrics["SA"]) != LevelNone
 	default:
 		v.Privileges, v.Interaction = metrics["PR"], metrics["UI"]
 		v.Confidentiality, v.Integrity, v.Availability = level(metrics["C"]), level(metrics["I"]), level(metrics["A"])
+		v.Hard = metrics["AC"] == "H"
+		v.Beyond = metrics["S"] == "C"
 	}
 	return v
 }
@@ -130,34 +137,6 @@ func level(s string) Level {
 		return LevelLow
 	}
 	return LevelNone
-}
-
-// Remote reports whether anyone on the network can attack without a login or
-// a user's help: what makes an attack automatable.
-func (v Vector) Remote() bool {
-	return v.AttackVector == "N" && v.Privileges == "N" && v.Interaction == "N"
-}
-
-// Attack describes who can attack: "network, no login, no user interaction".
-func (v Vector) Attack() string {
-	if !v.Known {
-		return ""
-	}
-	parts := []string{map[string]string{"N": "network", "A": "adjacent network only", "L": "local access needed", "P": "physical access needed"}[v.AttackVector]}
-	switch v.Privileges {
-	case "N":
-		parts = append(parts, "no login")
-	case "L", "H":
-		parts = append(parts, "login needed")
-	}
-	switch v.Interaction {
-	case "N":
-		parts = append(parts, "no user interaction")
-	case "":
-	default:
-		parts = append(parts, "user interaction needed")
-	}
-	return strings.Join(parts, ", ")
 }
 
 // Access says briefly who can attack, for a table cell: "remote,
@@ -176,6 +155,33 @@ func (v Vector) Access() string {
 	return map[string]string{"A": "adjacent network", "L": "local", "P": "physical"}[v.AttackVector]
 }
 
+// Conditions lists what an attack needs or reaches that Access leaves out: a
+// login or a user's action beside the other, "hard to exploit" for a high
+// attack complexity, and an impact beyond the vulnerable component, such as a
+// cross-site scripting flaw that runs script in a user's browser.
+func (v Vector) Conditions() []string {
+	if !v.Known {
+		return nil
+	}
+	var out []string
+	remote := v.AttackVector == "N"
+	login := v.Privileges == "L" || v.Privileges == "H"
+	user := v.Interaction != "" && v.Interaction != "N"
+	if login && !remote {
+		out = append(out, "needs login")
+	}
+	if user && (login || !remote) {
+		out = append(out, "needs user action")
+	}
+	if v.Hard {
+		out = append(out, "hard to exploit")
+	}
+	if v.Beyond {
+		out = append(out, "reaches beyond the vulnerable component")
+	}
+	return out
+}
+
 // Levels names the confidentiality, integrity and availability impact as
 // high, low or none.
 func (v Vector) Levels() []string {
@@ -184,32 +190,4 @@ func (v Vector) Levels() []string {
 	}
 	name := func(l Level) string { return [...]string{"none", "low", "high"}[l] }
 	return []string{name(v.Confidentiality), name(v.Integrity), name(v.Availability)}
-}
-
-// Impact describes what an attack could do: "reads and changes data, stops the
-// service"; partial effects are marked.
-func (v Vector) Impact() string {
-	if !v.Known {
-		return ""
-	}
-	var parts []string
-	for _, x := range []struct {
-		l          Level
-		full, part string
-	}{
-		{v.Confidentiality, "reads data", "reads some data"},
-		{v.Integrity, "changes data", "changes some data"},
-		{v.Availability, "stops the service", "slows the service"},
-	} {
-		switch x.l {
-		case LevelHigh:
-			parts = append(parts, x.full)
-		case LevelLow:
-			parts = append(parts, x.part)
-		}
-	}
-	if len(parts) == 0 {
-		return "no direct impact"
-	}
-	return strings.Join(parts, ", ")
 }

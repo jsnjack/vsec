@@ -150,7 +150,7 @@ three facts a security engineer weighs, and orders the rows by them:
 | Signal | From | Shown as |
 |---|---|---|
 | Severity | The advisory, with the CVSS base score | The Severity column |
-| Impact | The CVSS vector: what an attack does to confidentiality, integrity and availability, and who can attack (network or local, login, a user's help); for Go, govulncheck's verdict | The Impact column, such as "full compromise, remote, unauthenticated" |
+| Impact | The CVSS vector: what an attack does to confidentiality, integrity and availability, and who can attack (network or local, login, a user's help); for Go, govulncheck's verdict | The Impact column, such as "full compromise, remote, unauthenticated"; the details add the levels, high attack complexity and a changed scope |
 | Probability | EPSS, the chance of exploitation anywhere in the next 30 days, and CISA's KEV catalog | The Probability column: "exploited" for KEV, otherwise EPSS with its percentile and a bar |
 
 The rows sort by probability: known exploited first, then by EPSS, then by

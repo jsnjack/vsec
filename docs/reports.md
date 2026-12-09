@@ -113,10 +113,13 @@ source package share a row (curl and libcurl4), because one update fixes them.
   counts. They are kept in the page's URL, so a reload or a shared link keeps
   them. Columns sort on a click.
 - A click on a row shows the whole description, then:
-  - Risk: the impact and the attack, the CVSS vector
-    and who scored it, KEV dates and ransomware use, EPSS with its
-    percentile, govulncheck's verdict, the weakness types (CWE), a disputed
-    CVE, and every id with its link.
+  - Risk: the impact in the row's words with the CVSS levels behind them
+    (confidentiality, integrity, availability); the attack, with what else
+    it needs (a login, a user's action, high attack complexity as "hard to
+    exploit") and whether it reaches beyond the vulnerable component; the
+    CVSS vector and who scored it; KEV dates and ransomware use; EPSS with
+    its percentile; govulncheck's verdict; the weakness types, named from
+    MITRE's CWE list; a disputed CVE; and every id with its link.
   - Fix: what fixes it and when that fix was released, with the command that
     installs it (`go get`, `npm install`, `dnf upgrade -y --advisory=…`,
     `apt-get update && apt-get install -y --only-upgrade`) and a copy button.

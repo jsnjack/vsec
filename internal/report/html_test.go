@@ -127,7 +127,7 @@ func TestPagePolicy(t *testing.T) {
 		t.Errorf("lodash findings %+v", f)
 	}
 	x := lodash.Details
-	if x.Attack != "network, no login, no user interaction" || x.Impact != "reads data, changes data, stops the service" ||
+	if x.Access != "remote, unauthenticated" || strings.Join(x.CIA, "/") != "high/high/high" || len(x.Conditions) != 0 ||
 		strings.Join(x.CWEs, ",") != "CWE-1321 Prototype pollution" || x.Percentile != 0.98 || x.KEVAdded != "2026-03-01" || !x.Ransomware {
 		t.Errorf("lodash details %+v", x)
 	}

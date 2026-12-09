@@ -129,11 +129,10 @@ type pageDetails struct {
 	CVSS        string   `json:"cvss,omitempty"`
 	CVSSScore   float64  `json:"cvss_score,omitempty"`
 	CVSSSource  string   `json:"cvss_source,omitempty"`
-	Attack      string   `json:"attack,omitempty"` // who can attack, from the CVSS vector
-	Access      string   `json:"access,omitempty"` // the same, briefly: "remote, unauthenticated"
-	Impact      string   `json:"impact,omitempty"` // what an attack could do
-	CIA         []string `json:"cia,omitempty"`    // confidentiality, integrity, availability: high, low or none
-	CWEs        []string `json:"cwes,omitempty"`   // "CWE-400 Uncontrolled resource consumption"
+	Access      string   `json:"access,omitempty"`     // who can attack, from the CVSS vector: "remote, unauthenticated"
+	Conditions  []string `json:"conditions,omitempty"` // what else the attack needs or reaches: "hard to exploit"
+	CIA         []string `json:"cia,omitempty"`        // confidentiality, integrity, availability: high, low or none
+	CWEs        []string `json:"cwes,omitempty"`       // "CWE-400 Uncontrolled resource consumption"
 	Percentile  float64  `json:"epss_percentile,omitempty"`
 	KEVAdded    string   `json:"kev_added,omitempty"`
 	KEVDue      string   `json:"kev_due,omitempty"`
@@ -306,14 +305,14 @@ func (d *pageDetails) fill(f findings.Finding) {
 	if d.CVSS == "" && x.CVSS != "" {
 		v := findings.ParseCVSS(x.CVSS)
 		d.CVSS, d.CVSSScore, d.CVSSSource = x.CVSS, x.CVSSScore, x.CVSSSource
-		d.Attack, d.Access, d.Impact, d.CIA = v.Attack(), v.Access(), v.Impact(), v.Levels()
+		d.Access, d.Conditions, d.CIA = v.Access(), v.Conditions(), v.Levels()
 	}
 	if len(d.CWEs) == 0 {
 		for _, c := range x.CWEs {
 			if strings.HasPrefix(c, "NVD-CWE-") { // NVD's "no information" and "other"
 				continue
 			}
-			if name := cweNames[c]; name != "" {
+			if name := cweName(c); name != "" {
 				c += " " + name
 			}
 			d.CWEs = append(d.CWEs, c)

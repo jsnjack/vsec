@@ -135,6 +135,10 @@
     if (a !== "none") parts.push(a === "low" ? "degraded service" : "denial of service");
     return parts.length ? parts.join(", ") : "no direct impact";
   }
+  // levelsText spells out the CVSS impact metrics behind impactText.
+  function levelsText(cia) {
+    return "confidentiality " + cia[0] + ", integrity " + cia[1] + ", availability " + cia[2];
+  }
   // impactRank sorts by what an attack could do, then by who can attack.
   function impactRank(r) {
     const x = r.details || {};
@@ -551,12 +555,12 @@
     const x = r.details || {};
     const td = el("td", { class: "impact" });
     if (x.cia) {
-      td.append(el("span", { class: "impact-what" + (x.cia.includes("high") ? " serious" : ""), title: x.impact, text: impactText(x.cia) }));
+      td.append(el("span", { class: "impact-what" + (x.cia.includes("high") ? " serious" : ""), title: levelsText(x.cia), text: impactText(x.cia) }));
     } else {
       td.append(el("span", { class: "impact-what unscored", title: "No CVSS vector in the data: what an attack could do is unknown", text: "not scored" }));
     }
     const who = el("span", { class: "impact-who" });
-    if (x.access) who.append(el("span", { class: x.access === "remote, unauthenticated" ? "remote" : "", title: x.attack, text: x.access }));
+    if (x.access) who.append(el("span", { class: x.access === "remote, unauthenticated" ? "remote" : "", title: (x.conditions || []).join(", "), text: x.access }));
     if (r.reach === "called" || r.reach === "present") who.append(el("span", { class: "reach reach-" + r.reach, title: REACH_LONG[r.reach], text: r.reach === "called" ? "code called" : "code linked" }));
     if (who.childNodes.length) td.append(who);
     return td;
@@ -668,10 +672,10 @@
     const x = r.details || {};
     const risk = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => risk.append(el("dt", { text: term }), el("dd", null, ...value));
-    if (x.cia || x.attack) {
-      add("Impact", el("b", { text: impactText(x.cia) || "unknown" }), x.impact ? el("span", { class: "muted", text: " (" + x.impact + ")" }) : null,
-        x.attack ? [el("br"), x.attack] : null);
-    }
+    // The CVSS vector in words, once: what an attack does, then who can attack
+    // and what else it needs. The row shows the same words, shortened.
+    if (x.cia) add("Impact", el("b", { text: impactText(x.cia) }), el("span", { class: "muted", text: " · " + levelsText(x.cia) }));
+    if (x.access) add("Attack", [x.access, ...(x.conditions || [])].join(", "));
     // Some sources are a CNA's UUID, which tells a reader nothing.
     const source = x.cvss_source && !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(x.cvss_source) ? x.cvss_source : "";
     if (x.cvss) add("CVSS", el("b", { text: x.cvss_score ? x.cvss_score.toFixed(1) : "" }), " ", el("span", { class: "mono", text: x.cvss }), source ? el("span", { class: "muted", text: " · " + source }) : null);

@@ -16,14 +16,21 @@ func TestVectorAccess(t *testing.T) {
 	cases := []struct {
 		vector, access string
 		levels         []string
+		conditions     []string
 	}{
-		{remoteTotal, "remote, unauthenticated", []string{"high", "high", "high"}},
-		{remoteDoS, "remote, unauthenticated", []string{"none", "none", "high"}},
-		{remoteLow, "remote, unauthenticated", []string{"low", "none", "none"}},
-		{localTotal, "local", []string{"high", "high", "high"}},
-		{"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N", "remote, needs login", []string{"high", "none", "none"}},
-		{"CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N", "remote, needs user action", []string{"high", "high", "none"}},
-		{"", "", nil},
+		{remoteTotal, "remote, unauthenticated", []string{"high", "high", "high"}, nil},
+		{remoteDoS, "remote, unauthenticated", []string{"none", "none", "high"}, nil},
+		{remoteLow, "remote, unauthenticated", []string{"low", "none", "none"}, nil},
+		{localTotal, "local", []string{"high", "high", "high"}, []string{"needs login"}},
+		{"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N", "remote, needs login", []string{"high", "none", "none"}, nil},
+		// bootstrap-table's CVE-2021-23472: the access says the user's action.
+		{"CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N", "remote, needs user action", []string{"low", "none", "none"}, []string{"hard to exploit"}},
+		{"CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N", "remote, needs login", []string{"low", "low", "none"},
+			[]string{"needs user action", "reaches beyond the vulnerable component"}},
+		{"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:L/SI:N/SA:N", "remote, unauthenticated", []string{"high", "high", "high"},
+			[]string{"hard to exploit", "reaches beyond the vulnerable component"}},
+		{"AV:N/AC:H/Au:N/C:P/I:N/A:N", "remote, unauthenticated", []string{"low", "none", "none"}, []string{"hard to exploit"}},
+		{"", "", nil, nil},
 	}
 	for _, c := range cases {
 		v := ParseCVSS(c.vector)
@@ -32,6 +39,9 @@ func TestVectorAccess(t *testing.T) {
 		}
 		if got := v.Levels(); !reflect.DeepEqual(got, c.levels) {
 			t.Errorf("Levels(%s) = %v, want %v", c.vector, got, c.levels)
+		}
+		if got := v.Conditions(); !reflect.DeepEqual(got, c.conditions) {
+			t.Errorf("Conditions(%s) = %q, want %q", c.vector, got, c.conditions)
 		}
 	}
 }

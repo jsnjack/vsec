@@ -235,6 +235,11 @@ vsec reads the logins `podman login` and `docker login` already saved.
   days, so one vulnerability showed as two rows that disagreed. The merge
   joins them through the golang/vulndb issue the GHSA links to
   (`findings.GoReportOf`), which the GO id is numbered after.
+- The report names CWE ids from MITRE's list, generated into
+  `internal/report/cwe_list.go` by `go generate ./internal/report`. Since CWE
+  5.0 the familiar names ("Cross-site Scripting", "Type Confusion") are
+  alternate terms with the role Common-Name, no longer part of the name, and
+  the old categories (CWE-189) are groupings.
 - Grype attaches severity, KEV and EPSS only to its own matches. A finding only
   govulncheck reports would show unknown severity and no KEV even for a
   known-exploited CVE; `engine.Enrich` looks its ids up after merging.
