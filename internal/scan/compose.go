@@ -50,6 +50,7 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 			samePolicy = false
 		}
 		all.Findings = append(all.Findings, out.Findings...)
+		all.Hints = append(all.Hints, out.Hints...)
 		for l, k := range out.Kinds {
 			if all.Kinds == nil {
 				all.Kinds = map[string]string{}
@@ -77,6 +78,7 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 	report.Sort(all.Findings)
 	sort.Strings(all.Warnings)
 	all.Warnings = uniq(all.Warnings)
+	all.Hints = uniq(all.Hints)
 	return all, nil
 }
 
@@ -89,9 +91,10 @@ type part struct {
 }
 
 // SaveAs scans targets as the parts of one release, product@version, and saves
-// it: a clean clone as the release's source at its commit, registry images by
-// digest, and files, local images and SBOMs as artifacts by digest. Nothing is
-// read from the product's image settings: the targets are the release.
+// it: a clean clone or a repository at a ref as the release's source at its
+// commit, registry images by digest, the images an image pattern finds, and
+// files, local images and SBOMs as artifacts by digest. The targets are the
+// release; nothing else is read into it.
 func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, product, version string) (*Outcome, error) {
 	label := product + "@" + version
 	task := env.Display.Task("release", "Release "+label)
@@ -99,83 +102,134 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 		task.Fail(err, fixOf(err))
 		return nil, err
 	}
-	dirs := 0
+	sources := 0
 	for _, t := range targets {
-		switch t.Kind {
-		case target.Release:
-			name := t.Input
-			if t.Product != "" {
-				name = t.Product + "@" + t.Input
-			}
-			return fail(datasync.WithFix(fmt.Errorf("%s is a release already; --as names a release made of other targets", name),
-				"scan "+name+" without --as"))
-		case target.Directory:
-			dirs++
+		if t.Kind == target.Directory || t.Kind == target.Repo {
+			sources++
 		}
 	}
-	if dirs > 1 {
-		return fail(fmt.Errorf("--as takes one directory, the release's source; %d were given", dirs))
+	if sources > 1 {
+		return fail(fmt.Errorf("--as takes one source, a clean clone or a repository at a ref; %d were given", sources))
 	}
 	old, err := env.Archive.Release(product, version)
 	if err != nil {
 		return fail(err)
 	}
-	if old != nil && !old.Composed {
-		return fail(datasync.WithFix(fmt.Errorf("release %s %s was saved from its tag", product, version), "give --as another version"))
-	}
 	settings := env.Config.Resolve(&config.ProductFile{Product: product}, "")
 	out := &Outcome{Title: product + " " + version, Unit: "locations", Saved: true, Policy: settings.Policy}
+
+	// First what to read: the repository's commit and the images a pattern
+	// finds, so the plan line says it before anything large is read.
+	var repo *fetchedRepo
+	dir := ""
+	var specs []imageSpec
+	var others []target.Target
+	var plan []string
+	for _, t := range targets {
+		switch t.Kind {
+		case target.Repo:
+			if repo, err = fetchRepo(ctx, env, t); err != nil {
+				return fail(err)
+			}
+			defer repo.release()
+			plan = append(plan, t.Repo+" at "+repo.commit[:7])
+		case target.Directory:
+			dir = t.Input
+			plan = append(plan, tildePath(t.Input))
+		case target.Image:
+			specs = append(specs, imageSpec{Name: ImageName(t.Input), Ref: t.Input})
+		case target.Images:
+			itask := env.Display.Task("images:"+t.Input, "Images")
+			found, where, err := findImages(ctx, env, t.Input, itask.Status)
+			if err != nil {
+				itask.Fail(err, fixOf(err))
+				return fail(err)
+			}
+			itask.Done(display.Plural(len(found), "images")+" found in "+where, "pattern", t.Input, "images", len(found), "found_in", where)
+			specs = append(specs, found...)
+		default:
+			others = append(others, t)
+		}
+	}
+	if len(specs) > 0 {
+		plan = append(plan, display.Plural(len(specs), "images"))
+	}
+	if len(others) > 0 {
+		plan = append(plan, display.Plural(len(others), "files"))
+	}
+	// A saved release never changes: refuse another commit before reading.
+	early := ""
+	if repo != nil {
+		early = repo.commit
+	} else if top, err := gitrepo.Top(ctx, dir); dir != "" && err == nil {
+		early, _ = gitrepo.Head(ctx, top)
+	}
+	if dir != "" && early != "" {
+		plan[0] += " at " + early[:7]
+	}
+	if old != nil && early != "" && old.Commit != early {
+		return fail(datasync.WithFix(fmt.Errorf("release %s %s is saved already, at commit %s, not %s", product, version, old.Commit[:min(7, len(old.Commit))], early[:7]),
+			"give --as another version"))
+	}
+	env.Display.Task("plan", "Plan "+label).Done(strings.Join(plan, " · "), "reads", strings.Join(plan, " · "), "images", len(specs), "files", len(others))
 	task.Progress(0, len(targets), "parts")
 
 	// The source comes first: its .vsec.toml can change the product settings.
-	parts := make([]part, len(targets))
+	var parts []part
 	commit := ""
-	for i, t := range targets {
-		if t.Kind != target.Directory {
-			continue
-		}
-		m, c, s, err := sourcePart(ctx, env, d, t.Input, product, out)
+	switch {
+	case dir != "":
+		m, c, s, err := sourcePart(ctx, env, d, dir, product, out)
 		if err != nil {
 			return fail(err)
 		}
-		parts[i] = part{name: "source", manifest: m}
+		parts = append(parts, part{name: "source", manifest: m})
 		commit, settings = c, s
-		out.Policy = settings.Policy
-	}
-	err = parallel(ctx, len(targets), func(i int) error {
-		t := targets[i]
-		switch t.Kind {
-		case target.Directory:
-			return nil
-		case target.Image:
-			name := ImageName(t.Input)
-			itask := env.Display.Task("image:"+t.Input, name)
-			m, stored, err := fetchImage(ctx, env, t.Input, name, itask)
-			if err != nil {
-				itask.Fail(err, fixFor(err))
-				return fmt.Errorf("image %s: %w", t.Input, err)
-			}
-			text, fields := imageText(m, stored)
-			itask.Done(text, fields...)
-			parts[i] = part{name: name, manifest: m, image: &inventory.ReleaseImage{Name: name, Ref: t.Input, Digest: m.Digest}}
-		default:
-			m, err := artifactPart(ctx, env, t)
-			if err != nil {
-				return err
-			}
-			parts[i] = part{name: m.Location, manifest: m, artifact: &inventory.ReleaseArtifact{Name: m.Location, Input: targetInput(t), Inventory: m.ID}}
+	case repo != nil:
+		s, err := repo.settings(ctx, env, product)
+		if err != nil {
+			return fail(err)
 		}
+		m, err := repo.inventory(ctx, env, d, s, out)
+		if err != nil {
+			return fail(err)
+		}
+		parts = append(parts, part{name: "source", manifest: m})
+		commit, settings = repo.commit, s
+	}
+	out.Policy = settings.Policy
+
+	images, err := readImages(ctx, env, specs)
+	if err != nil {
+		return fail(err)
+	}
+	for _, img := range images {
+		if img.manifest == nil {
+			return fail(fmt.Errorf("image %s (%s): %s", img.rec.Name, img.rec.Ref, img.rec.Missing))
+		}
+		rec := img.rec
+		parts = append(parts, part{name: rec.Name, manifest: img.manifest, image: &rec})
+	}
+	artifacts := make([]part, len(others))
+	err = parallel(ctx, len(others), func(i int) error {
+		t := others[i]
+		m, err := artifactPart(ctx, env, t)
+		if err != nil {
+			return err
+		}
+		artifacts[i] = part{name: m.Location, manifest: m, artifact: &inventory.ReleaseArtifact{Name: m.Location, Input: targetInput(t), Inventory: m.ID}}
 		return nil
 	})
 	if err != nil {
 		return fail(err)
 	}
+	parts = append(parts, artifacts...)
 
 	rec := inventory.ReleaseRecord{Product: product, Release: version, Commit: commit, Scanned: time.Now().UTC(), Composed: true}
 	row := store.Release{Product: product, Release: version, Commit: commit, Scanned: rec.Scanned, Inventories: map[string]string{}}
 	var manifests []*inventory.Manifest
 	seen := map[string]bool{}
-	images, artifacts := 0, 0
+	nImages, nArtifacts := 0, 0
 	for _, p := range parts {
 		name := p.name
 		for n := 2; row.Inventories[name] != ""; n++ {
@@ -186,11 +240,11 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 		case p.image != nil:
 			p.image.Name = name
 			rec.Images = append(rec.Images, *p.image)
-			images++
+			nImages++
 		case p.artifact != nil:
 			p.artifact.Name = name
 			rec.Artifacts = append(rec.Artifacts, *p.artifact)
-			artifacts++
+			nArtifacts++
 		default:
 			rec.Source = p.manifest.ID
 		}
@@ -205,14 +259,14 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 	if commit != "" {
 		out.Details = append(out.Details, "commit "+commit[:7])
 	}
-	if images > 0 {
-		out.Details = append(out.Details, display.Plural(images, "images"))
+	if nImages > 0 {
+		out.Details = append(out.Details, display.Plural(nImages, "images"))
 	}
-	if artifacts > 0 {
-		out.Details = append(out.Details, display.Plural(artifacts, "artifacts"))
+	if nArtifacts > 0 {
+		out.Details = append(out.Details, display.Plural(nArtifacts, "artifacts"))
 	}
-	task.Done(strings.Join(append(append([]string{}, out.Details...), display.Plural(len(targets), "parts")), " · "),
-		"product", product, "release", version, "commit", commit, "images", images, "artifacts", artifacts)
+	task.Done(strings.Join(append(append([]string{}, out.Details...), display.Plural(len(parts), "parts")), " · "),
+		"product", product, "release", version, "commit", commit, "images", nImages, "artifacts", nArtifacts)
 
 	if err := matchSaved(ctx, env, d, manifests, out); err != nil {
 		return nil, err
@@ -314,16 +368,9 @@ func sourcePart(ctx context.Context, env *Env, d *Data, dir, product string, out
 	return m, commit, settings, nil
 }
 
-// targetInput returns a target as the user would give it again.
-func targetInput(t target.Target) string {
-	switch t.Kind {
-	case target.File:
-		return "file:" + t.Input
-	case target.SBOM:
-		return "sbom:" + t.Input
-	}
-	return t.Input
-}
+// targetInput returns a target as the user would give it again: a path, or
+// a local image with its prefix.
+func targetInput(t target.Target) string { return t.Input }
 
 // artifactPart takes and saves the inventory of a file, a local image or an
 // SBOM, stored by the digest of what was read, so the same artifact given
@@ -378,7 +425,10 @@ func artifactPart(ctx context.Context, env *Env, t target.Target) (*inventory.Ma
 				traceErr("remove Go binaries", err)
 			}
 		}()
-		input := targetInput(t)
+		input := t.Input
+		if t.Kind == target.File {
+			input = "file:" + t.Input // Syft's prefix: read the path as a file, never guess
+		}
 		if input, err = saveLocalImage(ctx, input, binDir, task); err != nil {
 			return fail(err)
 		}

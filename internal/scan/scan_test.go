@@ -10,13 +10,6 @@ import (
 	"github.com/jsnjack/vsec/internal/store"
 )
 
-func TestImageNames(t *testing.T) {
-	data := []byte("web\n\n# comment\napi   # the API\nweb\n  worker  \n")
-	if got, want := imageNames(data), []string{"web", "api", "worker"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("imageNames = %v, want %v", got, want)
-	}
-}
-
 func TestImageName(t *testing.T) {
 	tests := map[string]string{
 		"registry.example.com/team/web:v1":             "web",

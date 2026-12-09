@@ -1,7 +1,9 @@
 # Configuration
 
-vsec reads two TOML files. Neither holds credentials
-([scan.md](scan.md#images-from-a-registry)).
+vsec reads two TOML files. Neither decides what a scan reads: the command
+line does that ([scan.md](scan.md#targets)). The files label what was read,
+such as which lockfiles are not shipped, and set the HTML report. Neither
+holds credentials ([scan.md](scan.md#images-from-a-registry)).
 
 | File | Holds | Written by |
 |---|---|---|
@@ -15,9 +17,9 @@ config and applies the product's `.vsec.toml` on top. Every key present in
 `.vsec.toml` replaces the user config's value; lists are replaced, not
 merged.
 
-- A release scan reads `.vsec.toml` at the release commit, so an old
-  release uses the image list it shipped with. Releases tagged before the file
-  existed use the user config alone; that is the reason both files exist.
+- A scan of `REPO@REF` reads `.vsec.toml` at that commit, so an old release
+  uses the settings it shipped with. Releases tagged before the file existed
+  use the user config alone; that is the reason both files exist.
 - A directory scan reads `.vsec.toml` from the working tree.
 - Machine settings are allowed only in the user config. A product repository
   does not decide where a user's archive lives.
@@ -30,8 +32,10 @@ merged.
 2. Otherwise, the user config section whose `remote` matches the URL of the
    repository's `origin` remote. URLs are compared as host and path, without
    the scheme, user and `.git`.
-3. Otherwise none. A release scan then fails with a fix that names both files;
-   a directory scan still prints its findings but is not saved.
+3. Otherwise the repository's last part: `shop` for
+   `github.com/acme/shop`, or the clone's directory name when it has no
+   `origin`. `--as product@version` names the product outright, and a
+   `.vsec.toml` that names another product is an error.
 
 ## User config
 
@@ -42,8 +46,6 @@ max_age = "36h"                              # refuse data older than this
 [products.product-a]
 remote = "git@github.com:example/product-a.git"
 release_tags = "v*"
-images = ["registry.example.com/project/{name}:{commit}"]
-image_names = "container_images.txt"
 not_shipped = ["**/requirements_test.txt", "**/requirements_dev.txt"]
 ```
 
@@ -61,8 +63,6 @@ The same keys in `.vsec.toml` and in a `[products.<name>]` section:
 ```toml
 product = "product-a"
 release_tags = "v*"
-images = ["registry.example.com/project/{name}:{commit}"]
-image_names = "container_images.txt"
 not_shipped = ["**/requirements_test.txt", "**/requirements_dev.txt"]
 
 [[vendored]]
@@ -77,59 +77,32 @@ patches = ["viewer-fix.patch"]
 | Key | Meaning |
 |---|---|
 | `product` | The product's name in the archive and reports; `.vsec.toml` only |
-| `remote` | The repository's URL; user config only. It finds the settings of a clone by its `origin`, and `product@version` fetches releases from it ([Remotes](#remotes)) |
+| `remote` | The repository's URL; user config only. It finds the section for a clone by its `origin` and for `REPO@REF` by REPO ([Remotes](#remotes)) |
 | `release_tags` | Glob for the tags that are releases; used by back-fill and "fixed in release" |
-| `images` | The images a release ships, as reference templates ([Image templates](#image-templates)) |
-| `image_names` | File in the repository, one name per line, that fills `{name}` in `images` |
 | `not_shipped` | Globs for lockfiles whose packages are not shipped, such as test requirements |
 | `[[vendored]]` | Files shipped without a package manager ([inventory.md](inventory.md#vendored-files)) |
 | `[priority]` | HTML report settings for this product: EPSS threshold, deadlines, exposure ([Priority](#priority)) |
 
-## Image templates
+## Release images
 
-`images` lists the images a release ships as reference templates, filled with
-the release's values:
+Earlier versions read a release's images from the `images` and `image_names`
+keys. A release is now made from the command line, which names its images
+([scan.md](scan.md#releases)):
 
-| Placeholder | Value for the release `v1.4.2` at commit `aaa2dfb…` |
-|---|---|
-| `{tag}` | The release as named: `v1.4.2` |
-| `{version}` | The tag without a leading `v` before a digit: `1.4.2` |
-| `{commit}` | The full commit: `aaa2dfb5c0ffee…` |
-| `{short}` | The first 7 characters of the commit: `aaa2dfb` |
-| `{name}` | Each line of the `image_names` file at the release commit; the template is filled once per line |
-
-A product whose images are tagged with the version lists them:
-
-```toml
-images = ["ghcr.io/acme/shop:{version}", "ghcr.io/acme/worker:{version}"]
+```
+vsec github.com/acme/shop@v1.4.2 'registry.example.com/project/*-production:v1.4.2' --as shop@v1.4.2
 ```
 
-A product with many images pushed by commit names them in a file in its
-repository, so each release reads its own list:
-
-```toml
-images = ["registry.example.com/project/{name}-production:{commit}"]
-image_names = "container_images.txt"   # web, api, worker, … one per line
-```
-
-Findings are reported under the image's `{name}`, or else under the last part
-of its repository (`shop` above); two images whose last parts match are
-reported under their whole repositories. `{name}` without `image_names`, or
-`image_names` without `{name}`, is an error, and so is any other placeholder.
-
-`images_file` and `image_ref` were replaced by `images` and `image_names`: write
-`image_ref` as a one-item `images` list with `{name}` for `{image}`, and
-`images_file` as `image_names`. vsec refuses the old keys and says so.
+vsec refuses `images`, `image_names`, `images_file` and `image_ref` with that
+command as the fix.
 
 ## Remotes
 
-`vsec scan product@version` fetches the release from `remote` into its own
-bare mirror ([scan.md](scan.md#release-scans)), with git and the credentials
-git already has. A URL or an SSH address (`git@github.com:org/repo.git`) is
-used as written; the short form `github.com/org/repo` is fetched over HTTPS,
-which a private repository refuses unless git has a credential helper for it.
-Write an SSH address for a private repository. A fetch never prompts for a
-password, so a scan in CI fails instead of waiting.
+`remote` only tells vsec which section belongs to a repository: the `origin`
+of a clone, or the REPO of `REPO@REF`. URLs are compared as host and path,
+so `git@github.com:acme/shop.git` and `github.com/acme/shop` are the same
+repository. vsec never fetches from `remote`: `REPO@REF` names what to fetch
+([scan.md](scan.md#repositories-at-a-ref)).
 
 ## Priority
 
@@ -159,9 +132,9 @@ gateway = "internet"
 | `deadlines.<severity>` | None | Days to fix an open finding of that severity (`critical`, `high`, `medium`, `low`, `negligible`, `unknown`), counted from when a saved scan first had it; the report marks findings past it as overdue |
 | `exposure.<image>` | None | `internet` or `internal`; `*` covers every other image. The report shows it in each row's details and in Where |
 
-An exposure key is an image name as in `image_names`, or the last part of a
-scanned image reference without its tag, such as `gateway` for
-`registry.example.com/project/gateway:v1.4.2`.
+An exposure key is the name an image is reported under: what `*` stood for
+in an image pattern, or else the last part of the image reference without
+its tag, such as `gateway` for `registry.example.com/project/gateway:v1.4.2`.
 
 The table can appear at the top of the user config, in a `[products.<name>]`
 section and in `.vsec.toml`, and they apply in that order: `epss` replaces
@@ -171,4 +144,4 @@ user config; exposure belongs to the product.
 
 `vsec report` reads the settings from the user config and, when it runs in
 a clone of the product, from `.vsec.toml` at the release's commit, as the
-release scan does.
+scan did.

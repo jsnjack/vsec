@@ -7,7 +7,6 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -27,8 +26,9 @@ const (
 	Directory Kind = iota + 1
 	File           // one binary or lockfile
 	SBOM           // an existing SBOM
-	Release        // a release: product@version, or a tag of the repository around the current directory
+	Repo           // a git repository at a tag, branch or commit: REPO@REF
 	Image          // an image reference, fetched from its registry
+	Images         // every image matching a reference with * in its repository
 	Local          // a local image or image archive, read by Syft (podman:, docker-archive:, …)
 )
 
@@ -40,10 +40,12 @@ func (k Kind) String() string {
 		return "file"
 	case SBOM:
 		return "sbom"
-	case Release:
-		return "release"
+	case Repo:
+		return "repository"
 	case Image:
 		return "image"
+	case Images:
+		return "images"
 	case Local:
 		return "local image"
 	default:
@@ -54,49 +56,55 @@ func (k Kind) String() string {
 // Target is a detected scan target.
 type Target struct {
 	Kind  Kind
-	Input string // what to scan: an absolute path, a release's version, a reference, or a Syft input
-	// Product names the product of a release given as product@version; "" for a
-	// tag of the repository around the current directory.
-	Product string
+	Input string // what to scan: an absolute path, a reference, a Syft input, or REPO@REF as given
+	Repo  string // a Repo target's address: github.com/org/repo, git@host:org/repo.git or a URL
+	Ref   string // a Repo target's tag, branch or commit
 }
 
-// localPrefixes are Syft's prefixes for images that do not come from a registry.
-var localPrefixes = []string{"podman:", "docker:", "docker-archive:", "oci-archive:", "oci-dir:", "containerd:", "singularity:"}
+// localPrefixes name images that are in no registry and at no path: Podman's
+// and Docker's storage, and an OCI layout directory.
+var localPrefixes = []string{"podman:", "docker:", "oci-dir:"}
 
-// Lookup answers what Detect cannot tell from the input alone. A nil function
-// answers no.
-type Lookup struct {
-	// IsTag reports whether tag is a tag of the git repository around the
-	// current directory.
-	IsTag func(ctx context.Context, tag string) (bool, error)
-	// IsProduct reports whether name is a product vsec has settings for.
-	IsProduct func(ctx context.Context, name string) bool
-}
+// removedPrefixes were needed while a target's kind was guessed; the rules
+// of Detect need none of them.
+var removedPrefixes = []string{"dir:", "file:", "sbom:", "registry:", "release:", "docker-archive:", "oci-archive:", "containerd:", "singularity:"}
 
-var productName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+// Forms lists what a target can be, for error messages.
+const Forms = "a path (., ~/Downloads/sbom.json), a repository at a tag, branch or commit (github.com/org/repo@v1.4.2), " +
+	"an image (registry.example.com/project/app:v1.4.2), every image with a tag ('registry.example.com/project/*:v1.4.2') " +
+	"or a local image (podman:NAME, docker:NAME)"
 
-// SplitRelease splits product@version. ok is false when s has another form; a
-// digest reference such as alpine@sha256:… is not a release, because a version
-// has no colon.
-func SplitRelease(s string) (product, version string, ok bool) {
-	product, version, ok = strings.Cut(s, "@")
-	if !ok || !productName.MatchString(product) || version == "" || strings.ContainsAny(version, ":@ \t") {
-		return "", "", false
+// Detect decides what input is, by these rules in order, without config and
+// without asking git or a registry:
+//
+//  1. nothing: the current directory cwd;
+//  2. podman:NAME, docker:NAME, oci-dir:PATH: a local image;
+//  3. a path that exists: a directory, or a file read by its content;
+//  4. REPO@REF, where REF has no colon: a git repository at a tag, branch or
+//     commit (an image digest always has one: @sha256:…);
+//  5. a reference with * in its repository: every matching image;
+//  6. an image reference;
+//  7. anything else: an error.
+func Detect(input, cwd string) (Target, error) {
+	if input == "" || input == "." {
+		return Target{Kind: Directory, Input: cwd}, nil
 	}
-	return product, version, true
-}
-
-// Detect decides what input is. An empty input is the current directory cwd.
-// product@version is a release when the product is known; a bare name is a
-// release when it is a tag of the repository around cwd.
-func Detect(ctx context.Context, input, cwd string, look Lookup) (Target, error) {
-	if input == "" {
-		input = "."
+	for _, p := range localPrefixes {
+		if strings.HasPrefix(input, p) {
+			return Target{Kind: Local, Input: input}, nil
+		}
 	}
-	if t, ok, err := prefixed(input, cwd); ok || err != nil {
-		return t, err
+	for _, p := range removedPrefixes {
+		if strings.HasPrefix(input, p) {
+			return Target{}, fmt.Errorf("%s: the prefix %s is no longer needed; give the path, repository or image as it is", input, p)
+		}
 	}
 	path := input
+	if strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, path[2:])
+		}
+	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cwd, path)
 	}
@@ -106,70 +114,78 @@ func Detect(ctx context.Context, input, cwd string, look Lookup) (Target, error)
 		}
 		return fileTarget(path)
 	}
-	if strings.HasPrefix(input, "/") || strings.HasPrefix(input, ".") || strings.HasPrefix(input, "~") {
+	looksLikePath := strings.HasPrefix(input, "/") || strings.HasPrefix(input, ".") || strings.HasPrefix(input, "~")
+	if at := strings.LastIndex(input, "@"); at > 0 && !strings.ContainsAny(input[at+1:], ": \t") && input[at+1:] != "" {
+		repo, ref := input[:at], input[at+1:]
+		switch {
+		case looksLikePath:
+			return Target{}, fmt.Errorf("%s: vsec reads repositories from their remote, never from a clone; give its address, such as github.com/org/repo@%s", input, ref)
+		case !repoAddress(repo):
+			return Target{}, fmt.Errorf("%s: name the repository with its host, such as github.com/<org>/%s@%s", input, repo, ref)
+		}
+		return Target{Kind: Repo, Input: input, Repo: repo, Ref: ref}, nil
+	}
+	if looksLikePath {
 		return Target{}, fmt.Errorf("%s: no such file or directory", input)
 	}
-	product, version, isRelease := SplitRelease(input)
-	if isRelease && look.IsProduct != nil && look.IsProduct(ctx, product) {
-		return Target{Kind: Release, Input: version, Product: product}, nil
+	if strings.Contains(input, "*") {
+		return wildcard(input)
 	}
-	if look.IsTag != nil {
-		ok, err := look.IsTag(ctx, input)
-		if err != nil {
-			return Target{}, fmt.Errorf("look up tag %s: %w", input, err)
-		}
-		if ok {
-			return Target{Kind: Release, Input: input}, nil
-		}
-	}
-	if isRelease {
-		return Target{}, fmt.Errorf("%q: vsec has no settings for product %s; add a [products.%s] section with its remote to the user config", input, product, product)
-	}
-	if _, err := name.ParseReference(input); err == nil && looksLikeImage(input) {
+	if _, err := name.ParseReference(input); err == nil && strings.ContainsAny(input, "/:@") {
 		return Target{Kind: Image, Input: input}, nil
 	}
-	return Target{}, fmt.Errorf("%q is not a directory, file, product@version, tag in this repository or image reference", input)
+	return Target{}, fmt.Errorf("%q is not %s", input, Forms)
 }
 
-// looksLikeImage refuses single words such as a mistyped tag; an image reference
-// names a registry or repository path, a tag or a digest.
-func looksLikeImage(s string) bool {
-	return strings.ContainsAny(s, "/:@")
+var productName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// SplitRelease splits product@version, the name --as and vsec report give a
+// release. ok is false when s has another form; a version has no colon.
+func SplitRelease(s string) (product, version string, ok bool) {
+	product, version, ok = strings.Cut(s, "@")
+	if !ok || !productName.MatchString(product) || version == "" || strings.ContainsAny(version, ":@ \t") {
+		return "", "", false
+	}
+	return product, version, true
 }
 
-func prefixed(input, cwd string) (Target, bool, error) {
-	abs := func(p string) string {
-		if filepath.IsAbs(p) {
-			return p
-		}
-		return filepath.Join(cwd, p)
+// repoAddress reports whether s names a git repository: a URL with a path,
+// an SSH address such as git@github.com:org/repo.git, or host/path with a
+// host that has a dot.
+func repoAddress(s string) bool {
+	if i := strings.Index(s, "://"); i > 0 {
+		host, path, ok := strings.Cut(s[i+3:], "/")
+		return ok && host != "" && path != ""
 	}
-	for _, p := range localPrefixes {
-		if strings.HasPrefix(input, p) {
-			return Target{Kind: Local, Input: input}, true, nil
-		}
+	if user, rest, ok := strings.Cut(s, "@"); ok {
+		host, path, ok := strings.Cut(rest, ":")
+		return ok && user != "" && host != "" && path != "" && !strings.Contains(host, "/")
 	}
-	switch {
-	case strings.HasPrefix(input, "dir:"):
-		return Target{Kind: Directory, Input: abs(strings.TrimPrefix(input, "dir:"))}, true, nil
-	case strings.HasPrefix(input, "file:"):
-		return Target{Kind: File, Input: abs(strings.TrimPrefix(input, "file:"))}, true, nil
-	case strings.HasPrefix(input, "sbom:"):
-		return Target{Kind: SBOM, Input: abs(strings.TrimPrefix(input, "sbom:"))}, true, nil
-	case strings.HasPrefix(input, "registry:"):
-		ref := strings.TrimPrefix(input, "registry:")
-		if _, err := name.ParseReference(ref); err != nil {
-			return Target{}, true, fmt.Errorf("parse image reference %q: %w", ref, err)
-		}
-		return Target{Kind: Image, Input: ref}, true, nil
-	case strings.HasPrefix(input, "release:"):
-		rest := strings.TrimPrefix(input, "release:")
-		if product, version, ok := SplitRelease(rest); ok {
-			return Target{Kind: Release, Input: version, Product: product}, true, nil
-		}
-		return Target{Kind: Release, Input: rest}, true, nil
+	host, path, ok := strings.Cut(s, "/")
+	return ok && path != "" && (strings.Contains(host, ".") || host == "localhost")
+}
+
+// wildcard checks a reference with * in its repository: the registry and the
+// tag are named in full, so vsec asks one registry for one tag.
+func wildcard(input string) (Target, error) {
+	host, rest, ok := strings.Cut(input, "/")
+	if !ok || strings.Contains(host, "*") || !strings.ContainsAny(host, ".:") && host != "localhost" {
+		return Target{}, fmt.Errorf("%s: name the registry before the *, such as registry.example.com/project/*:v1.4.2", input)
 	}
-	return Target{}, false, nil
+	repo, tag := rest, ""
+	if i := strings.LastIndexAny(rest, ":@"); i > strings.LastIndex(rest, "/") {
+		repo, tag = rest[:i], rest[i:]
+	}
+	if strings.Contains(tag, "*") {
+		return Target{}, fmt.Errorf("%s: * stands for repository names only; give the tag in full", input)
+	}
+	if strings.Count(repo, "*") > 1 {
+		return Target{}, fmt.Errorf("%s: write one * in the repository, as in project/*:v1.4.2", input)
+	}
+	if _, err := name.ParseReference(host + "/" + strings.ReplaceAll(repo, "*", "x") + tag); err != nil {
+		return Target{}, fmt.Errorf("parse image reference %q: %w", input, err)
+	}
+	return Target{Kind: Images, Input: input}, nil
 }
 
 // fileTarget looks at a file's content: an SBOM, an image archive, or one file.

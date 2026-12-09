@@ -139,6 +139,37 @@ func Head(ctx context.Context, top string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// Checkout says what is checked out in the clone at top: "tag v1.4.2" when
+// HEAD is at a tag, "branch main" on a branch, or "detached HEAD".
+func Checkout(ctx context.Context, top string) string {
+	if out, err := run(ctx, top, "tag", "--points-at", "HEAD", "--sort=-version:refname"); err == nil {
+		if tag, _, _ := strings.Cut(string(out), "\n"); strings.TrimSpace(tag) != "" {
+			return "tag " + strings.TrimSpace(tag)
+		}
+	}
+	if out, err := run(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+		return "branch " + strings.TrimSpace(string(out))
+	}
+	return "detached HEAD"
+}
+
+// LatestTag returns the highest version among the tags matching glob (any
+// tag when glob is ""), or "" when there is none. It sorts by version, not by
+// ancestry: a product that tags releases on release branches has none of
+// them behind the main branch's HEAD.
+func LatestTag(ctx context.Context, top, glob string) string {
+	args := []string{"tag", "--list", "--sort=-version:refname"}
+	if glob != "" {
+		args = append(args, glob)
+	}
+	out, err := run(ctx, top, args...)
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(out), "\n")
+	return strings.TrimSpace(first)
+}
+
 // TagCommit returns the commit a tag points to, or "" when there is no such tag.
 func TagCommit(ctx context.Context, top, tag string) (string, error) {
 	out, err := run(ctx, top, "rev-parse", "--verify", "--quiet", "refs/tags/"+tag+"^{commit}")
@@ -181,39 +212,6 @@ func looksLikeCommit(name string) bool {
 
 // ErrShortCommit marks a commit abbreviation that a fetch cannot use.
 var ErrShortCommit = errors.New("a commit fetched from the remote needs its full 40-character hash")
-
-// FetchRelease makes the bare repository at dir, created when missing, hold the
-// tag or full commit name of the repository at url, and returns its commit, or
-// "" when the remote has no such tag or commit. A name dir already holds is not
-// fetched again: release tags do not move. Only that commit is fetched, without
-// history, so the first release of a large repository downloads one tree.
-func FetchRelease(ctx context.Context, dir, url, name string) (string, error) {
-	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", fmt.Errorf("create mirror directory: %w", err)
-		}
-		if _, err := run(ctx, dir, "init", "--bare", "--quiet"); err != nil {
-			return "", err
-		}
-	}
-	if commit, err := Commit(ctx, dir, name); err != nil || commit != "" {
-		return commit, err
-	}
-	refspec := "+refs/tags/" + name + ":refs/tags/" + name
-	if fullCommit.MatchString(name) {
-		refspec = name + ":refs/vsec/" + name
-	}
-	if err := fetch(ctx, dir, url, refspec); err != nil {
-		if !missingRef(err) {
-			return "", err
-		}
-		if shortCommit.MatchString(name) {
-			return "", fmt.Errorf("%s is not a tag of %s; %w", name, url, ErrShortCommit)
-		}
-		return "", nil
-	}
-	return Commit(ctx, dir, name)
-}
 
 // fetch fetches one refspec without history and never prompts for a password,
 // so a scan in CI fails instead of waiting.

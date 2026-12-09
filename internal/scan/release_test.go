@@ -2,17 +2,17 @@ package scan
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/datasync"
-	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/target"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -35,151 +35,80 @@ func writeFile(t *testing.T, path, data string) {
 	}
 }
 
-// productRepo makes a repository with two releases: v1 before .vsec.toml
-// existed, and v2 with it.
-func productRepo(t *testing.T) string {
+// remoteRepo makes a repository to fetch from, with a tag v1 and the given
+// .vsec.toml ("" for none), and returns its file:// URL.
+func remoteRepo(t *testing.T, productFile string) string {
 	t.Helper()
 	dir := t.TempDir()
 	git(t, dir, "init", "-q", "-b", "main")
-	git(t, dir, "remote", "add", "origin", "git@github.com:example/app.git")
-	writeFile(t, filepath.Join(dir, "images.txt"), "web\napi\n")
+	writeFile(t, filepath.Join(dir, "requirements.txt"), "requests==2.32.4\n")
+	if productFile != "" {
+		writeFile(t, filepath.Join(dir, config.RepoFile), productFile)
+	}
 	git(t, dir, "add", ".")
-	git(t, dir, "commit", "-q", "-m", "v1")
+	git(t, dir, "commit", "-q", "-m", "first")
 	git(t, dir, "tag", "v1")
-	writeFile(t, filepath.Join(dir, config.RepoFile), "product = \"app\"\nimage_names = \"images.txt\"\nimages = [\"registry.example.com/app/{name}:{commit}\"]\n")
-	writeFile(t, filepath.Join(dir, "images.txt"), "web\napi\n# retired\nworker\n")
-	git(t, dir, "add", ".")
-	git(t, dir, "commit", "-q", "-m", "v2")
-	git(t, dir, "tag", "v2")
-	// A later change on main must not affect the release.
-	writeFile(t, filepath.Join(dir, "images.txt"), "web\n")
-	git(t, dir, "commit", "-q", "-am", "after")
-	return dir
+	return "file://" + dir
 }
 
-func TestPlanRelease(t *testing.T) {
+// A repository at a ref is named by its .vsec.toml, else by the user config
+// section with its remote, else by its last part; --as names it outright.
+func TestFetchRepoSettings(t *testing.T) {
 	ctx := context.Background()
-	dir := productRepo(t)
-	v1 := git(t, dir, "rev-parse", "v1^{commit}")
-	v2 := git(t, dir, "rev-parse", "v2^{commit}")
-	user := &config.Config{Products: map[string]config.UserProduct{
-		"app": {Remote: "https://github.com/example/app", ImageNames: ptr("images.txt"), Images: []string{"registry.example.com/app/{name}:{version}"}},
-	}}
-	mirrored := &config.Config{Products: map[string]config.UserProduct{
-		"app":   {Remote: "file://" + dir, ImageNames: ptr("images.txt"), Images: []string{"registry.example.com/app/{name}:{version}"}},
-		"other": {Remote: "file://" + dir},
-	}}
-	tests := []struct {
-		name       string
-		cfg        *config.Config
-		cwd        string // "" is the clone
-		product    string
-		tag        string
-		wantCommit string
-		wantImages []imageSpec
-		wantErr    string
-		wantFix    string
-	}{
-		{"settings at the release commit", &config.Config{}, "", "", "v2", v2, []imageSpec{
-			{"web", "registry.example.com/app/web:" + v2}, {"api", "registry.example.com/app/api:" + v2}, {"worker", "registry.example.com/app/worker:" + v2},
-		}, "", ""},
-		{"user config covers releases before the file", user, "", "", "v1", v1, []imageSpec{
-			{"web", "registry.example.com/app/web:1"}, {"api", "registry.example.com/app/api:1"},
-		}, "", ""},
-		{"product@version from outside any clone", mirrored, t.TempDir(), "app", "v1", v1, []imageSpec{
-			{"web", "registry.example.com/app/web:1"}, {"api", "registry.example.com/app/api:1"},
-		}, "", ""},
-		{"product@version reads the release's own file", mirrored, t.TempDir(), "app", "v2", v2, []imageSpec{
-			{"web", "registry.example.com/app/web:" + v2}, {"api", "registry.example.com/app/api:" + v2}, {"worker", "registry.example.com/app/worker:" + v2},
-		}, "", ""},
-		{"product@commit", mirrored, t.TempDir(), "app", v1, v1, []imageSpec{
-			{"web", "registry.example.com/app/web:" + v1}, {"api", "registry.example.com/app/api:" + v1},
-		}, "", ""},
-		{"product without a remote, in its clone", &config.Config{}, "", "app", "v2", v2, nil, "", ""},
-		{"the repository names another product", mirrored, t.TempDir(), "other", "v2", "", nil, "names product app, not other", ""},
-		{"missing tag in the remote", mirrored, t.TempDir(), "app", "v9", "", nil, "has no tag v9", ""},
-		{"product without a remote, elsewhere", &config.Config{Products: map[string]config.UserProduct{"app": {}}}, t.TempDir(), "app", "v1", "", nil, "has no remote", "set remote"},
-		{"unknown product", &config.Config{}, "", "", "v1", "", nil, "no product settings", "add product"},
-		{"missing tag", &config.Config{}, "", "", "v9", "", nil, "tag v9 not found", "git fetch --tags"},
-		{"bare tag outside a clone", &config.Config{}, t.TempDir(), "", "v1", "", nil, "not in a git repository", "product@version"},
+	plain := remoteRepo(t, "")
+	named := remoteRepo(t, "product = \"shop\"\n")
+	cfg := &config.Config{Products: map[string]config.UserProduct{"configured": {Remote: plain, NotShipped: []string{"**/tests/**"}}}}
+	env := &Env{Config: &config.Config{}, Display: display.New(io.Discard), CacheDir: t.TempDir()}
+	repoTarget := func(url string) target.Target {
+		return target.Target{Kind: target.Repo, Input: url + "@v1", Repo: url, Ref: "v1"}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cwd := tt.cwd
-			if cwd == "" {
-				cwd = dir
-			}
-			env := &Env{Config: tt.cfg, Archive: inventory.NewArchive(t.TempDir()), Cwd: cwd, CacheDir: t.TempDir()}
-			p, err := planRelease(ctx, env, tt.product, tt.tag, func(string) {})
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(datasync.FixOf(err), tt.wantFix) {
-					t.Fatalf("error %v (fix %q), want %q with fix %q", err, datasync.FixOf(err), tt.wantErr, tt.wantFix)
-				}
-				return
-			}
+	cases := []struct {
+		name, url, asProduct string
+		cfg                  *config.Config
+		want, wantErr        string
+	}{
+		{"the repository's last part", plain, "", &config.Config{}, filepath.Base(strings.TrimPrefix(plain, "file://")), ""},
+		{"the user config by remote", plain, "", cfg, "configured", ""},
+		{"its .vsec.toml", named, "", &config.Config{}, "shop", ""},
+		{"--as", plain, "release-name", &config.Config{}, "release-name", ""},
+		{"--as against its .vsec.toml", named, "other", &config.Config{}, "", "names product shop, not other"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env.Config = c.cfg
+			r, err := fetchRepo(ctx, env, repoTarget(c.url))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if p.commit != tt.wantCommit {
-				t.Errorf("commit %s, want %s", p.commit, tt.wantCommit)
+			defer r.release()
+			if r.kind != "tag" || len(r.commit) != 40 || r.what() != "tag v1 at "+r.commit[:7] {
+				t.Errorf("fetched %s %s: %q", r.kind, r.commit, r.what())
 			}
-			if tt.wantImages != nil && !reflect.DeepEqual(p.images, tt.wantImages) {
-				t.Errorf("images %v, want %v", p.images, tt.wantImages)
-			}
-		})
-	}
-}
-
-func TestExpandImages(t *testing.T) {
-	v := config.Vars{Tag: "v1.4.2", Commit: strings.Repeat("c", 40)}
-	tests := []struct {
-		name      string
-		templates []string
-		names     []string
-		want      []imageSpec
-		wantErr   string
-	}{
-		{"one image named by its repository", []string{"ghcr.io/acme/shop:{version}"}, nil, []imageSpec{{"shop", "ghcr.io/acme/shop:1.4.2"}}, ""},
-		{"names fill a template", []string{"r.example.com/p/{name}:{short}"}, []string{"web", "api"}, []imageSpec{
-			{"web", "r.example.com/p/web:ccccccc"}, {"api", "r.example.com/p/api:ccccccc"},
-		}, ""},
-		{"same last part: whole repository", []string{"ghcr.io/a/app:{version}", "ghcr.io/b/app:{version}"}, nil, []imageSpec{
-			{"ghcr.io/a/app", "ghcr.io/a/app:1.4.2"}, {"ghcr.io/b/app", "ghcr.io/b/app:1.4.2"},
-		}, ""},
-		{"a repeated reference counts once", []string{"ghcr.io/a/app:{version}", "ghcr.io/a/app:{version}"}, nil, []imageSpec{{"app", "ghcr.io/a/app:1.4.2"}}, ""},
-		{"same repository twice", []string{"ghcr.io/a/app:{version}", "ghcr.io/a/app:{short}"}, nil, nil, "both reported as ghcr.io/a/app"},
-		{"bad reference", []string{"ghcr.io/a/{name}:{version}"}, []string{"Bad Name"}, nil, "image ghcr.io/a/Bad Name:1.4.2"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := expandImages(tt.templates, tt.names, v)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("error %v, want %q", err, tt.wantErr)
+			p, err := r.settings(ctx, env, c.asProduct)
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("settings error %v, want %q", err, c.wantErr)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("expandImages = %v, want %v", got, tt.want)
+			if err != nil || p.Name != c.want {
+				t.Fatalf("product %q, %v; want %q", p.Name, err, c.want)
 			}
 		})
 	}
-}
-
-func TestPlanReleaseRefusesMovedTag(t *testing.T) {
-	ctx := context.Background()
-	dir := productRepo(t)
-	archive := inventory.NewArchive(t.TempDir())
-	if err := archive.SaveRelease(inventory.ReleaseRecord{Product: "app", Release: "v2", Commit: strings.Repeat("a", 40), Scanned: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	env := &Env{Config: &config.Config{}, Archive: archive, Cwd: dir}
-	if _, err := planRelease(ctx, env, "", "v2", func(string) {}); err == nil || !strings.Contains(err.Error(), "the tag now points to") {
-		t.Fatalf("error %v, want a moved tag", err)
+	if _, err := fetchRepo(ctx, env, target.Target{Kind: target.Repo, Input: plain + "@abcdef1", Repo: plain, Ref: "abcdef1"}); err == nil || datasync.FixOf(err) != "give the full 40-character commit" {
+		t.Errorf("short commit: %v, fix %q", err, datasync.FixOf(err))
 	}
 }
 
-func ptr(s string) *string { return &s }
+func TestRepoName(t *testing.T) {
+	for in, want := range map[string]string{
+		"github.com/acme/shop":          "shop",
+		"git@github.com:acme/shop.git":  "shop",
+		"https://gitlab.example.com/a/b/c": "c",
+	} {
+		if got := repoName(in); got != want {
+			t.Errorf("repoName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

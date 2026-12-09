@@ -43,8 +43,6 @@ type Priority struct {
 type UserProduct struct {
 	Remote      string     `toml:"remote"`
 	ReleaseTags *string    `toml:"release_tags"`
-	Images      []string   `toml:"images"`
-	ImageNames  *string    `toml:"image_names"`
 	NotShipped  []string   `toml:"not_shipped"`
 	Vendored    []Vendored `toml:"vendored"`
 	Priority    *Priority  `toml:"priority"`
@@ -54,8 +52,6 @@ type UserProduct struct {
 type ProductFile struct {
 	Product     string     `toml:"product"`
 	ReleaseTags *string    `toml:"release_tags"`
-	Images      []string   `toml:"images"`
-	ImageNames  *string    `toml:"image_names"`
 	NotShipped  []string   `toml:"not_shipped"`
 	Vendored    []Vendored `toml:"vendored"`
 	Priority    *Priority  `toml:"priority"`
@@ -76,8 +72,6 @@ type Product struct {
 	Name        string // "" when neither file names the product
 	Remote      string // from the user config
 	ReleaseTags string
-	Images      []string // image reference templates
-	ImageNames  string   // file at the release commit whose lines fill {name}
 	NotShipped  []string
 	Vendored    []Vendored
 	Policy      findings.Policy // from the [priority] tables
@@ -136,9 +130,6 @@ func Load(path string, explicit bool) (*Config, error) {
 		if err := p.Priority.validate(path); err != nil {
 			return nil, fmt.Errorf("product %s: %w", name, err)
 		}
-		if err := validateImages(p.Images, path); err != nil {
-			return nil, fmt.Errorf("product %s: %w", name, err)
-		}
 	}
 	return cfg, nil
 }
@@ -193,9 +184,6 @@ func ParseProductFile(data []byte, name string) (*ProductFile, error) {
 	if err := pf.Priority.validate(name); err != nil {
 		return nil, err
 	}
-	if err := validateImages(pf.Images, name); err != nil {
-		return nil, err
-	}
 	return pf, nil
 }
 
@@ -223,12 +211,16 @@ func decodeStrict(data []byte, v any, name, hint string) error {
 	return nil
 }
 
-// replacedHint explains the settings that images and image_names replaced.
-const replacedHint = `images_file and image_ref were replaced: write image_ref as images = ["<template>"] with {name} for {image}, and images_file as image_names`
+// replacedHint explains the settings that named a release's images. A scan
+// takes its targets from the command line only, so a release's images are
+// named there.
+const replacedHint = `vsec no longer reads a release's images from settings; name them in the command: vsec . 'registry.example.com/project/*:v1.4.2' --as product@v1.4.2`
 
 func replaced(keys []string) bool {
 	for _, k := range keys {
-		if strings.HasSuffix(k, "images_file") || strings.HasSuffix(k, "image_ref") {
+		last := k[strings.LastIndex(k, ".")+1:]
+		switch last {
+		case "images", "image_names", "images_file", "image_ref":
 			return true
 		}
 	}
@@ -338,20 +330,12 @@ func (c *Config) Resolve(repo *ProductFile, originURL string) Product {
 		user.Priority.apply(&p.Policy)
 		p.Remote = user.Remote
 		p.ReleaseTags = deref(user.ReleaseTags)
-		p.Images = user.Images
-		p.ImageNames = deref(user.ImageNames)
 		p.NotShipped = user.NotShipped
 		p.Vendored = user.Vendored
 	}
 	if repo != nil {
 		if repo.ReleaseTags != nil {
 			p.ReleaseTags = *repo.ReleaseTags
-		}
-		if repo.Images != nil {
-			p.Images = repo.Images
-		}
-		if repo.ImageNames != nil {
-			p.ImageNames = *repo.ImageNames
 		}
 		if repo.NotShipped != nil {
 			p.NotShipped = repo.NotShipped
@@ -396,81 +380,16 @@ func NormalizeRemote(u string) string {
 	return strings.ToLower(u)
 }
 
-// Vars are the values a release gives the image templates.
-type Vars struct {
-	Tag    string // the release as named: a tag such as v1.4.2, a commit, or the --as version
-	Commit string // the full commit, "" when the release has none
-}
-
-// placeholder matches {word} in an image template.
-var placeholder = regexp.MustCompile(`\{[^{}]*\}`)
-
-// placeholders are the names an image template may use.
-var placeholders = map[string]bool{"{tag}": true, "{version}": true, "{commit}": true, "{short}": true, "{name}": true}
-
-func validateImages(images []string, file string) error {
-	for _, t := range images {
-		if strings.TrimSpace(t) == "" {
-			return fmt.Errorf("%s: images has an empty entry", file)
-		}
-		for _, p := range placeholder.FindAllString(t, -1) {
-			if !placeholders[p] {
-				return fmt.Errorf("%s: image %s: unknown placeholder %s; use {tag}, {version}, {commit}, {short} or {name}", file, t, p)
-			}
-		}
+// FetchURL returns the URL vsec fetches a repository address from: the
+// address as written when it is a URL or an SSH address such as
+// git@github.com:org/repo.git, and SSH for the host/path form, as
+// github.com/org/repo, because a private repository refuses HTTPS without a
+// login and git must not ask for one.
+func FetchURL(address string) string {
+	address = strings.TrimSpace(address)
+	if strings.Contains(address, "://") || scpLike.MatchString(address) {
+		return address
 	}
-	return nil
-}
-
-// CheckImages checks the merged image settings: {name} needs image_names, and
-// image_names needs a template with {name}.
-func (p Product) CheckImages() error {
-	named := false
-	for _, t := range p.Images {
-		if strings.Contains(t, "{name}") {
-			named = true
-		}
-	}
-	switch {
-	case named && p.ImageNames == "":
-		return fmt.Errorf("product %s: an image uses {name} but image_names is not set", p.Name)
-	case !named && p.ImageNames != "":
-		return fmt.Errorf("product %s: image_names is set but no image uses {name}", p.Name)
-	}
-	return nil
-}
-
-// UsesCommit reports whether an image template needs the release commit.
-func (p Product) UsesCommit() bool {
-	for _, t := range p.Images {
-		if strings.Contains(t, "{commit}") || strings.Contains(t, "{short}") {
-			return true
-		}
-	}
-	return false
-}
-
-// Fill replaces the placeholders of an image template. {version} is the tag
-// without a leading v before a digit, so v1.4.2 gives 1.4.2.
-func Fill(template, name string, v Vars) string {
-	version := v.Tag
-	if len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
-		version = version[1:]
-	}
-	short := v.Commit
-	if len(short) > 7 {
-		short = short[:7]
-	}
-	return strings.NewReplacer("{tag}", v.Tag, "{version}", version, "{commit}", v.Commit, "{short}", short, "{name}", name).Replace(template)
-}
-
-// FetchURL returns the URL release scans fetch a product's remote from: the
-// remote as written when it is a URL, an SSH address such as
-// git@github.com:org/repo.git or a path, and HTTPS for the host/path form.
-func FetchURL(remote string) string {
-	remote = strings.TrimSpace(remote)
-	if strings.Contains(remote, "://") || strings.HasPrefix(remote, "/") || scpLike.MatchString(remote) {
-		return remote
-	}
-	return "https://" + remote
+	host, path, _ := strings.Cut(address, "/")
+	return "git@" + host + ":" + strings.TrimSuffix(path, ".git") + ".git"
 }

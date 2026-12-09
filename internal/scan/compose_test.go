@@ -50,13 +50,13 @@ func TestSaveAsRefuses(t *testing.T) {
 		targets []target.Target
 		wantErr string
 	}{
-		{"a release target", nil, []target.Target{{Kind: target.Release, Input: "v1", Product: "shop"}}, "shop@v1 is a release already"},
-		{"two directories", nil, []target.Target{dir(clean), dir(other)}, "takes one directory"},
+		{"two directories", nil, []target.Target{dir(clean), dir(other)}, "takes one source"},
+		{"a directory and a repository", nil, []target.Target{dir(clean), {Kind: target.Repo, Input: "github.com/a/b@v1", Repo: "github.com/a/b", Ref: "v1"}}, "takes one source"},
 		{"uncommitted changes", nil, []target.Target{dir(dirty)}, "has 1 changed file;"},
 		{"a subdirectory", nil, []target.Target{dir(filepath.Join(clean, "sub"))}, "is a subdirectory"},
 		{"not a repository", nil, []target.Target{dir(t.TempDir())}, "is not in a git repository"},
 		{"a clone of another product", nil, []target.Target{dir(other)}, "names product app in .vsec.toml, not shop"},
-		{"a release saved from its tag", tagged, []target.Target{dir(clean)}, "was saved from its tag"},
+		{"a release saved at another commit", tagged, []target.Target{dir(clean)}, "is saved already, at commit aaaaaaa"},
 		{"an image directory", nil, []target.Target{{Kind: target.Local, Input: "oci-dir:/tmp/x"}}, "cannot be saved with --as"},
 	}
 	for _, tt := range tests {
@@ -108,7 +108,7 @@ func TestArtifactPartSBOM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Kind != inventory.KindArtifact || m.Location != "shop.cdx.json" || !strings.HasPrefix(m.ID, "artifact:sha256:") || m.Refs[0] != "sbom:"+path {
+	if m.Kind != inventory.KindArtifact || m.Location != "shop.cdx.json" || !strings.HasPrefix(m.ID, "artifact:sha256:") || m.Refs[0] != path {
 		t.Errorf("manifest %+v", m)
 	}
 	u, err := unitFromManifest(m)

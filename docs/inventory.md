@@ -6,9 +6,9 @@ There are two kinds, and a release is a set of them:
 
 | Kind | Taken by | Input | Stored |
 |---|---|---|---|
-| Image | A release scan, a scan of an image reference, or a directory scan's base images | One image from the registry, by digest | One Syft SBOM, one govulncheck extract per Go binary |
-| Source | A release scan, or a directory scan of a clean repository | The repository at one commit | One Syft SBOM of the lockfiles, govulncheck source results, the checked vendored entries |
-| Release | A release scan | A release tag | The tag, its commit, and the digest of every image it ships |
+| Image | A scan of an image reference or pattern, or a directory scan's base images | One image from the registry, by digest | One Syft SBOM, one govulncheck extract per Go binary |
+| Source | A scan of `REPO@REF`, or a directory scan of a clean repository | The repository at one commit | One Syft SBOM of the lockfiles, govulncheck source results, the checked vendored entries |
+| Release | `--as product@version` | The targets of one command | The version, its commit, and the digest of every image it ships |
 | Base (later) | Daily | The product's base images | Image inventories; shows what the next release would ship |
 
 Packages are grouped by ecosystem: `rpm`, `python`, `npm`, `go`, `go-stdlib`,
@@ -30,8 +30,9 @@ old images.
 | npm | Packages compiled into minified bundles | `node_modules` of Node services |
 | Vendored files | Everything, through the vendored entries | Nothing usable: no package metadata |
 
-How a release tag becomes a commit and a list of image digests is in
-[scan.md](scan.md#release-scans).
+How `REPO@REF` becomes a commit, and an image pattern a list of image digests,
+is in [scan.md](scan.md#repositories-at-a-ref) and
+[scan.md](scan.md#image-patterns).
 
 ## Image inventory
 
@@ -48,9 +49,9 @@ How a release tag becomes a commit and a list of image digests is in
 
 ## Source inventory
 
-- A release scan exports the commit with `git archive` into a temporary
-  directory; a directory scan of a clean repository reads the working tree,
-  which is the same commit.
+- A scan of `REPO@REF` exports the commit with `git archive` into a temporary
+  directory of its own; a directory scan of a clean repository reads the
+  working tree, which is the same commit.
 - Syft catalogues the lockfiles in it ([scan.md](scan.md#directory-scans)).
   `go.sum` is ignored. A directory scan also lists the files Syft cannot read,
   such as unpinned requirements and manifests without a lockfile, and scans the
@@ -109,7 +110,7 @@ Image inventories are stored by digest, so an image shipped unchanged in two
 releases, or scanned on its own first, is stored once. Artifacts, the files,
 local images and SBOMs a release named with `--as` holds, are stored the same
 way: by the SHA-256 of the file, or the image id of a `podman:` or `docker:`
-image ([scan.md](scan.md#releases-named-with---as)).
+image ([scan.md](scan.md#releases)).
 
 ```
 <archive>/images/<digest>/manifest.json

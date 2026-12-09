@@ -3,9 +3,9 @@ package target
 import (
 	"archive/tar"
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -46,47 +46,46 @@ func TestDetect(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tags := map[string]bool{"v1.4.2": true, "v1.0": true, "x@y": true}
-	look := Lookup{
-		IsTag:     func(_ context.Context, tag string) (bool, error) { return tags[tag], nil },
-		IsProduct: func(_ context.Context, name string) bool { return name == "shop" || name == "alpine" },
-	}
+	digest := "sha256:" + string(bytes.Repeat([]byte("a"), 64))
 	cases := []struct {
 		name, input string
 		want        Target
-		wantErr     bool
+		wantErr     string
 	}{
-		{"nothing is the current directory", "", Target{Kind: Directory, Input: dir}, false},
-		{"dot", ".", Target{Kind: Directory, Input: dir}, false},
-		{"directory wins over a tag of the same name", "v1.0", Target{Kind: Directory, Input: filepath.Join(dir, "v1.0")}, false},
-		{"release prefix forces a tag", "release:v1.0", Target{Kind: Release, Input: "v1.0"}, false},
-		{"syft json", "sbom.json", Target{Kind: SBOM, Input: filepath.Join(dir, "sbom.json")}, false},
-		{"cyclonedx", "bom.cdx.json", Target{Kind: SBOM, Input: filepath.Join(dir, "bom.cdx.json")}, false},
-		{"docker archive", "image.tar", Target{Kind: Local, Input: "docker-archive:" + filepath.Join(dir, "image.tar")}, false},
-		{"oci archive", "oci.tar", Target{Kind: Local, Input: "oci-archive:" + filepath.Join(dir, "oci.tar")}, false},
-		{"lockfile", "requirements.txt", Target{Kind: File, Input: filepath.Join(dir, "requirements.txt")}, false},
-		{"tag", "v1.4.2", Target{Kind: Release, Input: "v1.4.2"}, false},
-		{"image reference", "registry.example.com/x/worker:aaa2dfb", Target{Kind: Image, Input: "registry.example.com/x/worker:aaa2dfb"}, false},
-		{"digest reference", "quay.io/fedora/fedora@sha256:" + string(bytes.Repeat([]byte("a"), 64)), Target{Kind: Image, Input: "quay.io/fedora/fedora@sha256:" + string(bytes.Repeat([]byte("a"), 64))}, false},
-		{"podman", "podman:localhost/worker:dev", Target{Kind: Local, Input: "podman:localhost/worker:dev"}, false},
-		{"registry prefix", "registry:alpine", Target{Kind: Image, Input: "alpine"}, false},
-		{"mistyped tag is not an image", "v1.4.3", Target{}, true},
-		{"product at version", "shop@v1.4.2", Target{Kind: Release, Input: "v1.4.2", Product: "shop"}, false},
-		{"product at a tag with a slash", "shop@release/1.4", Target{Kind: Release, Input: "release/1.4", Product: "shop"}, false},
-		{"release prefix with a product", "release:other@v2", Target{Kind: Release, Input: "v2", Product: "other"}, false},
-		{"a digest is not a release, even of a product's name", "alpine@sha256:" + string(bytes.Repeat([]byte("b"), 64)), Target{Kind: Image, Input: "alpine@sha256:" + string(bytes.Repeat([]byte("b"), 64))}, false},
-		{"a tag with @ in this repository", "x@y", Target{Kind: Release, Input: "x@y"}, false},
-		{"unknown product", "other@v1", Target{}, true},
-		{"bad reference", "Registry.Example.com/UPPER:x", Target{}, true},
-		{"missing absolute path is not an image", "/nonexistent/x", Target{}, true},
-		{"missing relative path is not an image", "./build/app:1", Target{}, true},
+		{"1: nothing is the current directory", "", Target{Kind: Directory, Input: dir}, ""},
+		{"1: dot", ".", Target{Kind: Directory, Input: dir}, ""},
+		{"2: podman", "podman:localhost/worker:dev", Target{Kind: Local, Input: "podman:localhost/worker:dev"}, ""},
+		{"2: docker", "docker:worker", Target{Kind: Local, Input: "docker:worker"}, ""},
+		{"3: a directory wins over a ref of the same name", "v1.0", Target{Kind: Directory, Input: filepath.Join(dir, "v1.0")}, ""},
+		{"3: syft json", "sbom.json", Target{Kind: SBOM, Input: filepath.Join(dir, "sbom.json")}, ""},
+		{"3: cyclonedx", "bom.cdx.json", Target{Kind: SBOM, Input: filepath.Join(dir, "bom.cdx.json")}, ""},
+		{"3: docker archive", "image.tar", Target{Kind: Local, Input: "docker-archive:" + filepath.Join(dir, "image.tar")}, ""},
+		{"3: oci archive", "oci.tar", Target{Kind: Local, Input: "oci-archive:" + filepath.Join(dir, "oci.tar")}, ""},
+		{"3: lockfile", "requirements.txt", Target{Kind: File, Input: filepath.Join(dir, "requirements.txt")}, ""},
+		{"3: a missing path", "./build/app:1", Target{}, "no such file or directory"},
+		{"4: host/path at a tag", "github.com/acme/shop@v1.4.2", Target{Kind: Repo, Input: "github.com/acme/shop@v1.4.2", Repo: "github.com/acme/shop", Ref: "v1.4.2"}, ""},
+		{"4: a branch with a slash", "github.com/acme/shop@release/1.x", Target{Kind: Repo, Input: "github.com/acme/shop@release/1.x", Repo: "github.com/acme/shop", Ref: "release/1.x"}, ""},
+		{"4: SSH address", "git@github.com:acme/shop.git@master", Target{Kind: Repo, Input: "git@github.com:acme/shop.git@master", Repo: "git@github.com:acme/shop.git", Ref: "master"}, ""},
+		{"4: HTTPS URL at a commit", "https://github.com/acme/shop@86001d65202816530a116139b46a985c1f6fb42d", Target{Kind: Repo, Input: "https://github.com/acme/shop@86001d65202816530a116139b46a985c1f6fb42d", Repo: "https://github.com/acme/shop", Ref: "86001d65202816530a116139b46a985c1f6fb42d"}, ""},
+		{"4: a product name is no repository", "shop@v1.4.2", Target{}, "name the repository with its host, such as github.com/<org>/shop@v1.4.2"},
+		{"4: a clone is never read", "~/workspace/shop@v1.4.2", Target{}, "never from a clone"},
+		{"4: a digest is not a ref", "quay.io/fedora/fedora@" + digest, Target{Kind: Image, Input: "quay.io/fedora/fedora@" + digest}, ""},
+		{"5: every image with a tag", "images.example.com/project/*-production:v1.4.2", Target{Kind: Images, Input: "images.example.com/project/*-production:v1.4.2"}, ""},
+		{"5: no registry", "project/*:v1", Target{}, "name the registry"},
+		{"5: * in the tag", "images.example.com/project/app:v*", Target{}, "give the tag in full"},
+		{"6: image reference", "registry.example.com/x/worker:aaa2dfb", Target{Kind: Image, Input: "registry.example.com/x/worker:aaa2dfb"}, ""},
+		{"6: Docker Hub image", "alpine:3.21", Target{Kind: Image, Input: "alpine:3.21"}, ""},
+		{"7: a tag alone", "v1.4.2", Target{}, "is not a path"},
+		{"7: a bad reference", "Registry.Example.com/UPPER:x", Target{}, "is not a path"},
+		{"removed prefix", "sbom:bom.cdx.json", Target{}, "prefix sbom: is no longer needed"},
+		{"removed release prefix", "release:shop@v1", Target{}, "prefix release: is no longer needed"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := Detect(context.Background(), c.input, dir, look)
-			if c.wantErr {
-				if err == nil {
-					t.Fatalf("Detect(%q) = %+v, want error", c.input, got)
+			got, err := Detect(c.input, dir)
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("Detect(%q) = %+v, %v; want error %q", c.input, got, err, c.wantErr)
 				}
 				return
 			}

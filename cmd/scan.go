@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -21,22 +22,29 @@ import (
 func scanCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "scan [TARGET...]",
-		Short: "Scan directories (default .), releases, images or SBOMs",
-		Long: `Scan targets and print their findings. A TARGET is a directory (default: the
-current directory), a release as product@version, an image reference (fetched
-from its registry), an SBOM or a single file. Inside a clone of a product a
-bare tag, such as v1.4.2, is a release too.
+		Short: "Scan directories (default .), repositories at a ref, images or files",
+		Long: `Scan targets and print their findings. vsec decides what a TARGET is by these
+rules, in order, without config and without asking git or a registry:
 
-A release is read at its commit: the source from git, and the images the
-product's images setting names, from their registry. product@version fetches
-the tag from the product's remote, so it works in any directory.
+  1. nothing                     the current directory
+  2. podman:NAME, docker:NAME,   a local image
+     oci-dir:PATH
+  3. a path that exists          a directory, or a file read by its content:
+                                 SBOM, binary, lockfile or image archive
+  4. REPO@REF                    a git repository at a tag, branch or full
+                                 commit, fetched into vsec's own cache
+  5. REGISTRY/PATH*:TAG          every image whose repository matches and
+                                 that has the tag
+  6. REGISTRY/PATH:TAG           one image, from its registry
+  7. anything else               an error
 
-Prefixes force a kind: dir:, file:, sbom:, registry:, release:, and podman:,
-docker:, docker-archive:, oci-archive:, oci-dir: for local images.
+REPO is github.com/org/repo (fetched over SSH), git@host:org/repo.git, or an
+https:// URL. vsec never reads or changes your clones.
 
-Several targets are scanned and reported together. --as product@version saves
-them as that release, for parts no images setting describes: a clean clone as
-its source, registry images, files, local images and SBOMs.
+Saved: a clean clone and REPO@REF as the repository's commit, images by
+digest. A directory with changes, local images and files are printed only.
+--as product@version saves all targets of the command as one release, which
+vsec report shows: a clean clone or REPO@REF as its source, images, files.
 
 On a terminal the findings are printed as a table. Otherwise, as in CI, they
 are printed as TSV on stdout, progress and the result as logfmt on stderr, and
@@ -44,12 +52,12 @@ a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format html writes a page to read in a browser: on a terminal it is saved
 under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
-		Example: `  vsec scan                                  # the current directory
-  vsec scan shop@v1.4.2                      # a release, from any directory
-  vsec scan v1.4.2                           # a release, inside a clone of shop
-  vsec scan ghcr.io/acme/shop:1.4.2          # one image from its registry
-  vsec scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
-  vsec scan shop@v1.4.2 --format html`,
+		Example: `  vsec scan                                         # the current directory
+  vsec scan github.com/acme/shop@v1.4.2             # the repository at a tag
+  vsec scan registry.example.com/shop/web:v1.4.2    # one image
+  vsec scan 'registry.example.com/shop/*:v1.4.2'    # every image with the tag
+  vsec scan github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2
+  vsec scan . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2   # in CI, in the checkout`,
 	}
 	addScan(cmd)
 	return cmd
@@ -88,7 +96,7 @@ func runScan(ctx context.Context, inputs []string, format, as string) error {
 	defer closeEnv()
 	targets := make([]target.Target, len(inputs))
 	for i, input := range inputs {
-		if targets[i], err = target.Detect(ctx, input, env.Cwd, scan.Lookup(env)); err != nil {
+		if targets[i], err = target.Detect(input, env.Cwd); err != nil {
 			return fail(d, "Scan", err)
 		}
 	}
@@ -139,6 +147,12 @@ func runScan(ctx context.Context, inputs []string, format, as string) error {
 	page.Kinds = out.Kinds
 	if err := printFindings(d, header, out.Findings, c, fields, len(out.Failures) > 0, format, name, page); err != nil {
 		return err
+	}
+	// What to run next, for a person: CI has its command already.
+	if d.Live() {
+		for _, h := range out.Hints {
+			fmt.Fprintln(os.Stderr, "→ "+h)
+		}
 	}
 	header.Notes = append(append([]string{}, out.Failures...), out.Warnings...)
 	if err := report.AppendSummary(header, out.Findings); err != nil {

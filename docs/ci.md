@@ -21,7 +21,10 @@ Each line starts with its status, then logfmt `key=value` pairs; values with
 spaces are quoted.
 
 ```
-ok task=release product=app commit=aaa2dfb… images=20 stored=6 duration=48s
+ok task=repo:github.com/acme/app@v1.4.2 repo=github.com/acme/app kind=tag ref=v1.4.2 commit=aaa2dfb… url=git@github.com:acme/app.git duration=1.2s
+ok task=images:registry.example.com/app/*:v1.4.2 pattern=registry.example.com/app/*:v1.4.2 images=20 found_in="registry.example.com by tag v1.4.2" duration=0.9s
+ok task=plan reads="github.com/acme/app at aaa2dfb · 20 images" images=20 files=0 duration=0.0s
+ok task=release product=app release=v1.4.2 commit=aaa2dfb… images=20 artifacts=0 duration=48s
 failed task=image:gateway error="401 unauthorized" fix="run podman login registry.example.com" duration=0.3s
 warning msg="Fedora 43: no data, Grype's Fedora data used instead; run vsec update, then vsec rescan"
 progress task=image:worker done=112 total=193 unit=MB status=cataloguing elapsed=30s
@@ -63,21 +66,24 @@ config ([config.md](config.md)).
 vsec update && vsec rescan > new-findings.tsv
 ```
 
-A release job needs no clone: vsec fetches the tag from the product's
-`remote` ([config.md](config.md#remotes)), so the job needs only git access to
-it, such as a deploy key:
+A release job in the checkout of the tag saves the checkout and the images
+the build pushed as one release ([scan.md](scan.md#releases)). Quote the
+pattern, so the shell passes on the `*`:
 
 ```
-vsec scan "product-a@$TAG" > findings.tsv
+vsec . "registry.example.com/project/*-production:$TAG" --as "product-a@$TAG" > findings.tsv
 ```
 
-A job that builds what a release ships can save it as it goes, with the
-references it pushed or the binaries it built
-([scan.md](scan.md#releases-named-with---as)):
+A job without a checkout names the repository at the tag instead; vsec
+fetches it over SSH into its own cache, so the job needs only git access to
+it, such as a deploy key ([scan.md](scan.md#repositories-at-a-ref)):
 
 ```
-vsec scan . "registry.example.com/project/web:$TAG" dist/cli_linux_amd64 --as "product-a@$TAG"
+vsec "github.com/acme/product-a@$TAG" "registry.example.com/project/*-production:$TAG" --as "product-a@$TAG"
 ```
+
+Binaries the job built are named as files: add `dist/cli_linux_amd64` to
+either command.
 
 For a page to keep as a build artifact, add `--format html`; it writes the
 HTML report to stdout instead of TSV ([reports.md](reports.md#the-html-report)):

@@ -62,7 +62,7 @@ under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
 				return err
 			}
 			if r == nil {
-				return datasync.WithFix(fmt.Errorf("release %s %s is not saved", product, release), "run vsec scan "+product+"@"+release)
+				return datasync.WithFix(fmt.Errorf("release %s %s is not saved", product, release), "save it with --as: vsec scan REPO@"+release+" 'REGISTRY/PATH/*:"+release+"' --as "+product+"@"+release)
 			}
 			ids := make([]string, 0, len(r.Inventories))
 			images, artifacts := 0, 0

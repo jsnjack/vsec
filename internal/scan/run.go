@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,6 +43,7 @@ type Outcome struct {
 	Files       []report.File     // what a source scan read
 	Policy      findings.Policy   // the product's priority settings, for the HTML report
 	Kinds       map[string]string // location → inventory kind (image, source or artifact)
+	Hints       []string          // what to run next, for a person at a terminal
 	mu          sync.Mutex
 }
 
@@ -82,8 +84,10 @@ func Run(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, err
 	switch t.Kind {
 	case target.Directory:
 		out, err = scanDirectory(ctx, env, d, t.Input)
-	case target.Release:
-		out, err = scanRelease(ctx, env, d, t)
+	case target.Repo:
+		out, err = scanRepo(ctx, env, d, t)
+	case target.Images:
+		out, err = scanImages(ctx, env, d, t)
 	case target.Image:
 		out, err = scanImage(ctx, env, d, t.Input)
 	case target.File:
@@ -246,14 +250,29 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 		if err != nil {
 			return nil, err
 		}
-		product = env.Config.Resolve(pf, gitrepo.Origin(ctx, top))
+		origin := gitrepo.Origin(ctx, top)
+		product = env.Config.Resolve(pf, origin)
+		if product.Name == "" {
+			product.Name = filepath.Base(top)
+			if origin != "" {
+				product.Name = repoName(origin)
+			}
+		}
 		out.Policy = product.Policy
+		if origin != "" {
+			tag := cmp.Or(gitrepo.LatestTag(ctx, top, product.ReleaseTags), "<tag>")
+			out.Hints = append(out.Hints, fmt.Sprintf("This scanned the files of your working copy. A release with its images: vsec %s@%s 'REGISTRY/PATH/*:%s' --as %s@%s",
+				config.NormalizeRemote(origin), tag, tag, product.Name, tag))
+		}
 		changes, err := gitrepo.Changes(ctx, top)
 		if err != nil {
 			return nil, err
 		}
 		if commit, err = gitrepo.Head(ctx, top); err != nil {
 			commit = ""
+		}
+		if commit != "" {
+			out.Details = append(out.Details, product.Name, gitrepo.Checkout(ctx, top))
 		}
 		switch {
 		case commit == "":
@@ -262,9 +281,6 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), display.Plural(changes, "changed files")+" · not saved")
 		case dir != top:
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "subdirectory · not saved")
-		case product.Name == "":
-			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "unknown product · not saved")
-			out.warn("no product settings for this repository: add .vsec.toml with product = \"<name>\" to save its scans")
 		default:
 			out.Saved = true
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "saved")

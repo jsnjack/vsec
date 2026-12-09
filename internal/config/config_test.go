@@ -36,12 +36,10 @@ func TestResolve(t *testing.T) {
 		"product-a": {
 			Remote:      "git@github.com:example/product-a.git",
 			ReleaseTags: ptr("v*"),
-			Images:      []string{"old.example.com/{name}:{commit}"},
-			ImageNames:  ptr("images.txt"),
 			NotShipped:  []string{"**/requirements_test.txt"},
 		},
 	}}
-	repo := &ProductFile{Product: "product-a", Images: []string{"registry.example.com/{name}:{commit}"}}
+	repo := &ProductFile{Product: "product-a", NotShipped: []string{"**/tests/**"}}
 	cases := []struct {
 		name   string
 		repo   *ProductFile
@@ -49,15 +47,15 @@ func TestResolve(t *testing.T) {
 		want   Product
 	}{
 		{"user config only, by remote", nil, "https://github.com/example/product-a", Product{
-			Name: "product-a", Remote: "git@github.com:example/product-a.git", ReleaseTags: "v*", ImageNames: "images.txt",
-			Images: []string{"old.example.com/{name}:{commit}"}, NotShipped: []string{"**/requirements_test.txt"}, Policy: findings.DefaultPolicy(),
+			Name: "product-a", Remote: "git@github.com:example/product-a.git", ReleaseTags: "v*",
+			NotShipped: []string{"**/requirements_test.txt"}, Policy: findings.DefaultPolicy(),
 		}},
 		{"repo file wins key by key", repo, "", Product{
-			Name: "product-a", Remote: "git@github.com:example/product-a.git", ReleaseTags: "v*", ImageNames: "images.txt",
-			Images: []string{"registry.example.com/{name}:{commit}"}, NotShipped: []string{"**/requirements_test.txt"}, Policy: findings.DefaultPolicy(),
+			Name: "product-a", Remote: "git@github.com:example/product-a.git", ReleaseTags: "v*",
+			NotShipped: []string{"**/tests/**"}, Policy: findings.DefaultPolicy(),
 		}},
 		{"unknown repository", nil, "https://github.com/example/other", Product{Policy: findings.DefaultPolicy()}},
-		{"repo file alone", &ProductFile{Product: "product-b", Images: []string{"ghcr.io/b/app:{version}"}}, "", Product{Name: "product-b", Images: []string{"ghcr.io/b/app:{version}"}, Policy: findings.DefaultPolicy()}},
+		{"repo file alone", &ProductFile{Product: "product-b", ReleaseTags: ptr("release-*")}, "", Product{Name: "product-b", ReleaseTags: "release-*", Policy: findings.DefaultPolicy()}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -74,13 +72,13 @@ func TestParseProductFile(t *testing.T) {
 		data    string
 		wantErr string
 	}{
-		{"valid", "product = \"a\"\nimages = [\"ghcr.io/a/{name}:{version}\"]\nimage_names = \"images.txt\"\n[[vendored]]\nname = \"pdfjs-dist\"\necosystem = \"npm\"\nversion = \"6.4.299\"\nurl_pattern = \"x/v{version}/\"\n", ""},
+		{"valid", "product = \"a\"\n[[vendored]]\nname = \"pdfjs-dist\"\necosystem = \"npm\"\nversion = \"6.4.299\"\nurl_pattern = \"x/v{version}/\"\n", ""},
 		{"machine setting refused", "archive = \"/tmp\"\n", "unknown key archive"},
 		{"remote refused", "remote = \"github.com/x/y\"\n", "unknown key remote"},
 		{"typo named", "image_refs = \"x\"\n", "unknown key image_refs"},
-		{"replaced keys explained", "images_file = \"x\"\nimage_ref = \"r/{image}\"\n", "images_file and image_ref were replaced"},
-		{"unknown placeholder", "images = [\"ghcr.io/a/{image}:{tag}\"]\n", "unknown placeholder {image}"},
-		{"empty image", "images = [\" \"]\n", "empty entry"},
+		{"images are named in the command", "images = [\"ghcr.io/a/{name}:{tag}\"]\n", "name them in the command"},
+		{"image_names too", "image_names = \"images.txt\"\n", "name them in the command"},
+		{"older keys too", "images_file = \"x\"\nimage_ref = \"r/{image}\"\n", "name them in the command"},
 		{"vendored without version", "[[vendored]]\nname = \"x\"\necosystem = \"npm\"\n", "needs name, ecosystem and version"},
 		{"pattern without version", "[[vendored]]\nname = \"x\"\necosystem = \"npm\"\nversion = \"1\"\nurl_pattern = \"x/\"\n", "must contain {version}"},
 		{"priority", "[priority]\nepss = 0.05\n[priority.deadlines]\ncritical = 15\n[priority.exposure]\ngateway = \"internet\"\n\"*\" = \"internal\"\n", ""},
@@ -175,53 +173,13 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-func TestFill(t *testing.T) {
-	commit := "aaa2dfb5c0ffee0000000000000000000000beef"
-	cases := []struct {
-		template, name, tag, want string
-	}{
-		{"registry.example.com/x/{name}-production:{commit}", "worker", "v1.4.0", "registry.example.com/x/worker-production:" + commit},
-		{"ghcr.io/acme/shop:{version}", "", "v1.4.2", "ghcr.io/acme/shop:1.4.2"},
-		{"ghcr.io/acme/shop:{tag}", "", "v1.4.2", "ghcr.io/acme/shop:v1.4.2"},
-		{"ghcr.io/acme/shop:{version}", "", "version-2", "ghcr.io/acme/shop:version-2"},
-		{"ghcr.io/acme/shop:{short}", "", "v1", "ghcr.io/acme/shop:aaa2dfb"},
-	}
-	for _, c := range cases {
-		if got := Fill(c.template, c.name, Vars{Tag: c.tag, Commit: commit}); got != c.want {
-			t.Errorf("Fill(%q, %q, %q) = %q, want %q", c.template, c.name, c.tag, got, c.want)
-		}
-	}
-}
-
-func TestCheckImages(t *testing.T) {
-	cases := []struct {
-		name    string
-		p       Product
-		wantErr string
-	}{
-		{"one image per release", Product{Images: []string{"ghcr.io/a/app:{version}"}}, ""},
-		{"names from a file", Product{Images: []string{"r/{name}:{commit}"}, ImageNames: "images.txt"}, ""},
-		{"no images", Product{}, ""},
-		{"{name} without a file", Product{Images: []string{"r/{name}:{commit}"}}, "image_names is not set"},
-		{"file without {name}", Product{Images: []string{"r/app:{commit}"}, ImageNames: "images.txt"}, "no image uses {name}"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			err := c.p.CheckImages()
-			if (err == nil) != (c.wantErr == "") || (err != nil && !strings.Contains(err.Error(), c.wantErr)) {
-				t.Errorf("CheckImages = %v, want %q", err, c.wantErr)
-			}
-		})
-	}
-}
-
 func TestFetchURL(t *testing.T) {
 	cases := map[string]string{
-		"github.com/example/app":             "https://github.com/example/app",
+		"github.com/example/app":             "git@github.com:example/app.git",
+		"github.com/example/app.git":         "git@github.com:example/app.git",
 		"git@github.com:example/app.git":     "git@github.com:example/app.git",
 		"https://gitlab.example.com/a/b.git": "https://gitlab.example.com/a/b.git",
 		"ssh://git@host:2222/a/b.git":        "ssh://git@host:2222/a/b.git",
-		"/srv/git/app.git":                   "/srv/git/app.git",
 		"file:///srv/git/app.git":            "file:///srv/git/app.git",
 	}
 	for in, want := range cases {

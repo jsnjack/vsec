@@ -84,49 +84,62 @@ only what changed. [Updating data](docs/update.md)
 
 ```
 vsec update                       # refresh all vulnerability data, in parallel
-vsec scan [TARGET...]             # directory (default .), product@version, image or SBOM
+vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern or file
 vsec [TARGET...]                  # the same as vsec scan
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
 ```
 
+### Which command
+
+vsec scans what the command line names, and nothing a config file adds. Files
+on disk and a repository at a ref show what the code pulls in; images show
+what customers run. A release is the two saved together with `--as`, and its
+findings are the ones to answer a customer's report with.
+
+| You want to know | Run | Where | Saved |
+| --- | --- | --- | --- |
+| What your working copy would ship | `vsec` | In a clone | As the commit, when the clone is clean |
+| What a repository pulls in at a tag, branch or commit | `vsec github.com/acme/app@v1.2.0` | Anywhere | As the commit |
+| What one image contains | `vsec registry.example.com/app/web:v1.2.0` | Anywhere | By digest |
+| What every image of a release contains | `vsec 'registry.example.com/app/*:v1.2.0'` | Anywhere | Each by digest |
+| Save a release: repository and images | `vsec github.com/acme/app@v1.2.0 'registry.example.com/app/*:v1.2.0' --as app@v1.2.0` | Anywhere | As release `app@v1.2.0` |
+| The same, in CI | `vsec . 'registry.example.com/app/*:v1.2.0' --as app@v1.2.0` | In the checkout of the tag | As release `app@v1.2.0` |
+| A saved release's findings, again | `vsec report app@v1.2.0 --format html` | Anywhere | Reads the store only |
+| Whether new advisories affect saved scans | `vsec update && vsec rescan` | Anywhere, daily | Updates the history |
+
+vsec decides what a target is from what was typed alone, by
+[seven fixed rules](docs/scan.md#targets): a path that exists is a path,
+`REPO@REF` is a repository, a reference with `*` is every matching image with
+its tag, any other reference is one image. A bare word such as `v1.2.0` is an
+error, never a guess. Before a release reads anything large, it prints what
+it will hold, such as `github.com/acme/app at 86001d6 · 12 images`.
+
 `vsec` alone scans the current directory and prints the findings: a table on
 a terminal, TSV otherwise. `--format html` on `scan` and `report` writes the
-HTML report instead, and `--format tsv` prints TSV on a terminal too.
-`--as product@version` on `scan` saves its targets as one release. The root
+HTML report instead, and `--format tsv` prints TSV on a terminal too. The root
 command also takes `--config`/`-c`, `--debug`/`-d`, `--trace` and `--version`.
 
 ## Set Up a Product
 
-A product describes itself in `.vsec.toml` at the top of its repository:
+A product needs no setup: the commands above work without any config. A
+`.vsec.toml` at the top of its repository labels what a scan finds:
 
 ```toml
 product = "app"
 release_tags = "v*"
-images = ["registry.example.com/app/web:{version}", "registry.example.com/app/worker:{version}"]
 not_shipped = ["**/tests/**", "**/node_modules/.cache/**"]
 ```
 
-A product with many images, pushed by commit, lists their names in a file in
-the repository instead, so each release reads its own list:
-
-```toml
-images = ["registry.example.com/app/{name}:{commit}"]
-image_names = "container_images.txt"   # web, api, worker, … one per line
-```
-
-The user config, `~/.config/vsec/config.toml`, names where the repository is:
+The user config, `~/.config/vsec/config.toml`, can hold the same settings for
+repositories that have no `.vsec.toml`, found by their address:
 
 ```toml
 [products.app]
-remote = "git@github.com:example/app.git"
+remote = "git@github.com:acme/app.git"
+not_shipped = ["**/requirements_test.txt"]
 ```
 
-`vsec scan app@v1.2.0` then fetches the tag, reads `.vsec.toml` at that
-commit, scans the release's images and source, saves them and prints the
-findings, from any directory. Inside a clone, `vsec scan v1.2.0` does the
-same. Parts that no setting describes, such as a binary built in CI, are saved
-with `--as`: `vsec scan . dist/app_linux_amd64 --as app@v1.2.0`.
 [Every setting](docs/config.md)
 
 ## Everything It Does
@@ -135,17 +148,15 @@ with `--as`: `vsec scan . dist/app_linux_amd64 --as app@v1.2.0`.
 
 | Target | Example | What is scanned | Saved |
 | --- | --- | --- | --- |
-| Directory (the default) | `vsec`, `vsec src/` | Lockfiles, requirements files, Go binaries, installed Python packages, an RPM database, and the base images of its Containerfiles | Only the top of a clean repository of a known product, as its commit |
-| Release | `vsec app@v1.2.0`, or `vsec v1.2.0` in a clone | Every image of the release from its registry, and the lockfiles at the release commit | Yes |
-| Registry image | `vsec ghcr.io/acme/shop:1.4.2` | One image, fetched from its registry, never from a local daemon | Yes, by digest |
+| Directory (the default) | `vsec`, `vsec src/` | Lockfiles, requirements files, Go binaries, installed Python packages, an RPM database, and the base images of its Containerfiles | Only the top of a clean clone, as its commit |
+| Repository at a ref | `vsec github.com/acme/app@v1.2.0`, `@main`, `@<full commit>` | The same files at that commit, fetched into vsec's own cache | As the commit |
+| Registry image | `vsec ghcr.io/acme/shop:1.4.2` | One image, fetched from its registry, never from a local daemon | By digest |
+| Image pattern | `vsec 'registry.example.com/app/*:v1.2.0'` | Every image whose repository matches and that has the tag | Each by digest |
 | Local image | `vsec podman:shop`, `vsec docker:shop` | An image exported from local Podman or Docker storage | No |
-| File or SBOM | `vsec sbom:web.cdx.json`, `vsec dist/app` | One image archive, SBOM, binary or lockfile | No |
+| File | `vsec web.cdx.json`, `vsec dist/app` | One SBOM, image archive, binary or lockfile, told apart by its content | No |
 
-vsec detects each target's kind. The prefixes `dir:`, `file:`, `sbom:`,
-`registry:`, `release:`, `podman:`, `docker:`, `docker-archive:`,
-`oci-archive:` and `oci-dir:` force a kind when detection would guess wrong,
-as for a directory named like a command (`vsec ./update`). Several targets are
-scanned one after another and reported together.
+Several targets are scanned one after another and reported together;
+`--as product@version` saves them as one release.
 [Scan targets](docs/scan.md#targets)
 
 ### Repositories
@@ -161,105 +172,19 @@ not counted as open.
 
 ### Releases and history
 
-A release scan fetches only the release tag, without history, into a bare
-mirror of the product's `remote`. It reads `.vsec.toml` at the release commit,
-so an old release uses the image list it shipped with. Images already in the
-archive are not fetched again; the others are fetched 4 at a time. An image the
-registry no longer has is reported as missing, and the release is saved with
-the rest.
+`REPO@REF` fetches only the commit, without history, into vsec's own bare
+clone of the repository, and never touches a clone of yours. A tag or commit
+is fetched once and a branch on every scan; several vsec processes share the
+clone, and a clone unused for 14 days is deleted. Images already in the
+archive are not fetched again; the others are fetched 4 at a time.
 
-Only fixed states are saved: releases, clean commits, registry images and what
-`--as` names. Other scans are printed only, so the history never mixes in
-uncommitted work; the report header says `saved` or `not saved`.
-[What is saved](docs/scan.md#what-is-saved)
+A release is what one command saved with `--as`: at most one source (a clean
+checkout or `REPO@REF`), images and files. It never changes afterwards.
+[Releases](docs/scan.md#releases)
 
-### Fedora and other RPMs
-
-vsec's Fedora matcher compares each source package of an image with every
-Bodhi build for the same Fedora release, using RPM's version rules. Every
-newer build is a missed update, and its CVE ids become findings; an update
-without a CVE id is reported by its `FEDORA-…` id. The Fedora release comes
-from `/etc/os-release` and the release tags of the RPMs together, so Rawhide,
-ELN and images without `/etc/os-release` are handled. RPMs of other
-distributions, such as AlmaLinux and RHEL, are matched by Grype, with the
-distribution's advisory (`ALSA-…`) next to the fix. [Matching](docs/matching.md)
-
-### Go
-
-Go dependencies come from the build info in each binary, never from `go.sum`,
-which lists module versions that are not linked. The Go result is the union of
-Grype and govulncheck: govulncheck decides whether the vulnerable package or
-function is present. Advisories for one vulnerability carry different ids
-(CVE, GHSA, GO, PYSEC, FEDORA); vsec joins them into one finding, so the
-customer's CVE id always finds it.
-
-### The HTML report
-
-`--format html` writes the findings as one self-contained page. On a terminal
-it is saved as `~/.cache/vsec/reports/<target>.html` and opened in the
-browser; otherwise it goes to stdout. It gives no verdict such as "act now":
-each row shows the three facts a security engineer weighs, and how strongly
-the product is affected.
-
-| Column | Shows |
-| --- | --- |
-| Severity | The rating of the record that matched (Debian's for a Debian package, GitHub's for a GHSA, Bodhi's for Fedora), named on hover, with the CVSS base score; a score that disagrees names its source, such as "NVD 9.8" |
-| Impact | What an attack does (full compromise, disclosure, tampering, denial of service) and who can attack, from the CVSS vector: the vulnerability in general |
-| Affected | Whether your product uses the vulnerable code: confirmed when govulncheck finds your Go code calls it, likely when a Go binary contains it, "unknown" when nothing checked the code and only the version matches, as for every package but Go |
-| Probability | "exploited" for a CISA KEV listing, otherwise the EPSS chance of exploitation in the next 30 days with its percentile |
-
-The rows sort by probability, then severity. A risk map above the table counts
-the open rows by severity and probability, and a click on a cell shows its
-rows. The Fix column names the fixed version and its route (`rebuild`,
-`patch`, `minor` or `major`), or says "mitigate or replace" when a serious
-finding has no fix. A click on a row shows the evidence and the command that
-installs the fix, such as `go get` or `dnf upgrade -y --advisory=…`.
-
-A `[priority]` table sets the EPSS from which exploitation counts as likely,
-deadlines that mark findings overdue, and each image's exposure.
-[Risk](docs/matching.md#risk) · [Settings](docs/config.md#priority) ·
-[HTML report](docs/reports.md#the-html-report)
-
-### Reports
-
-`vsec report <product>@<release>` prints the open findings of a saved release
-as of the last scan or rescan. It needs no network and no fresh data, and its
-header says when the release was last matched. Vulnerability ids link to NVD,
-GitHub, pkg.go.dev, Bodhi, Red Hat or OSV on terminals that support links.
-[Reports](docs/reports.md)
-
-## Vulnerability Data
-
-`vsec update` refreshes three sources in parallel and records a data snapshot.
-It is the only command that talks to them; a scan never calls Bodhi.
-
-| Source | What it is | What vsec uses it for | Stored in | Daily update |
-| --- | --- | --- | --- | --- |
-| Grype database | Anchore's vulnerability database, rebuilt daily from many sources | Matching PyPI, npm and Go packages, the Go standard library, and RPMs of AlmaLinux, RHEL and other distributions; Fedora as a cross-check; severity, CVSS, weakness types, KEV and EPSS for the findings of every matcher | `~/.cache/vsec/grype` (3.6 GB) | Under 1 s when unchanged; 35 s when Anchore published a new build |
-| Fedora advisory store | Stable Fedora updates from Bodhi: every security update, and other updates that name a CVE or have a security bug | vsec's own Fedora RPM matcher, the primary result for Fedora | `fedora_updates` and `fedora_builds` tables in `~/.local/share/vsec/vsec.db` | One request per Fedora release, 12–13 s |
-| Go vulnerability database | A local mirror of vuln.go.dev | govulncheck, in-process, so scans need no network and give the same result for the same snapshot | `~/.cache/vsec/govulndb` | The index, then only entries changed since the last sync |
-
-From Grype's database vsec uses:
-
-- GitHub Security Advisories (`GHSA-…`) for PyPI, npm and Go packages.
-- The Go vulnerability database (`GO-…`) for Go modules and the standard library.
-- NVD for CVSS vectors, which customers' scanners show. Matches from NVD data
-  are kept but labelled "NVD", because they are less precise than advisories.
-- Grype's own Fedora data, compared with vsec's Fedora matches on every scan.
-- CISA's Known Exploited Vulnerabilities catalogue (KEV), with its dates and
-  ransomware use, and EPSS, the chance of exploitation in the next 30 days.
-  The HTML report sorts by them.
-
-Grype attaches severity, KEV and EPSS only to its own matches, so vsec looks
-up the CVE and GitHub ids of every other finding in the same database. vsec
-installs a new Grype database only after its checksum, schema, providers and
-probe lookups pass, and keeps the previous one until the next successful
-update. It syncs every Fedora release that Bodhi still supports (Rawhide
-included), the newest archived release, and any release that a scan needs.
-
-`scan` and `rescan` refuse data older than `max_age` (36 hours by default) and
-say `Fix: run vsec update`. Red Hat Bugzilla trackers, for Fedora CVEs without
-a fix yet, are planned. [Data sources](docs/data.md) · [Roadmap](docs/roadmap.md)
+Only fixed states are saved: releases, clean commits, repositories at a ref,
+and registry images. Other scans are printed only, so the history never mixes
+in uncommitted work; the report header says `saved` or `not saved`.
 
 vsec keeps its own state in these places:
 
@@ -269,7 +194,7 @@ vsec keeps its own state in these places:
 | `~/.local/share/vsec/archive` | Inventories: Syft SBOMs, Go binary extracts, and manifests with the SHA-256 of every file (setting `archive`) |
 | `~/.cache/vsec/grype`, `~/.cache/vsec/govulndb` | Grype's database and the Go database mirror |
 | `~/.cache/vsec/layers` | Image layers by digest, shared by all images; layers unused for 14 days are removed |
-| `~/.cache/vsec/git/<product>.git` | Bare mirrors of product repositories |
+| `~/.cache/vsec/git/<host>/<path>.git` | vsec's own bare clones of the repositories scanned at a ref; unused for 14 days, removed |
 | `~/.cache/vsec/reports` | HTML reports |
 
 vsec follows `XDG_DATA_HOME` and `XDG_CACHE_HOME`. Back up the store together
@@ -281,7 +206,7 @@ what was known when cannot.
 ```mermaid
 flowchart LR
     sources["Grype database · Bodhi · vuln.go.dev"] -- "vsec update" --> data[("Local data")]
-    target["Directory, release,<br>image or SBOM"] -- "vsec scan" --> inv["Inventories"]
+    target["Directory, REPO@REF,<br>image or file"] -- "vsec scan" --> inv["Inventories"]
     inv -- "fixed states" --> archive[("Archive")]
     inv --> match["Grype · Fedora matcher<br>govulncheck · vendored"]
     archive -- "vsec rescan" --> match

@@ -9,9 +9,10 @@
 
 vsec finds known vulnerabilities in what a product ships and keeps the
 result for every release over time. `vsec scan` takes any target: the
-current directory, a release tag, an image in a registry, an SBOM. For a
-release it takes an inventory once: one SBOM per container image, a compact
-extract of every Go binary, and the lockfiles at the release commit.
+current directory, a repository at a tag, an image in a registry, every image
+with a release tag, an SBOM. For a release it takes an inventory once: one
+SBOM per container image, a compact extract of every Go binary, and the
+lockfiles at the release commit.
 `vsec rescan` later matches the saved inventories against fresh
 vulnerability data, so old releases are rescanned without pulling their images
 again.
@@ -32,7 +33,7 @@ describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 | Working on | Read first |
 |---|---|
 | `vsec update`: data sources, parallel fetching, the live display | [docs/update.md](docs/update.md) |
-| `vsec scan` and `rescan`: targets, directory walks, release scans, registries, what is saved | [docs/scan.md](docs/scan.md) |
+| `vsec scan` and `rescan`: targets, directory walks, repositories at a ref, image patterns, releases, registries, what is saved | [docs/scan.md](docs/scan.md) |
 | The user config and the product's `.vsec.toml` | [docs/config.md](docs/config.md) |
 | Vulnerability data, the Fedora advisory store, freshness, the local store | [docs/data.md](docs/data.md) |
 | Inventories: images, lockfiles, Go extracts, vendored files | [docs/inventory.md](docs/inventory.md) |
@@ -51,8 +52,8 @@ cmd/                  Cobra commands and flags; parsing, wiring and output choic
 internal/diagnostics/ slog setup: --debug on stderr, --trace to the trace log.
 internal/config/      Reads the user config and .vsec.toml, and merges them.
 internal/display/     Live terminal display and logfmt output, shared by all commands.
-internal/target/      Decides what a scan target is: directory, file, release or image.
-internal/gitrepo/     git: top directory, ignored paths, tags, files at a commit, git archive, release mirrors.
+internal/target/      Decides what a scan target is, by fixed rules: path, REPO@REF, image or image pattern.
+internal/gitrepo/     git: top directory, ignored paths, tags, files at a commit, the shared cache clones.
 internal/scan/        `scan` and `rescan`: release plans, inventories, matching, history.
 internal/registry/    Registry credentials, digest lookups, the shared layer cache.
 internal/inventory/   Image and source inventories, their manifests and the archive.
@@ -74,12 +75,12 @@ internal/report/      Terminal table, TSV, the HTML report and the Markdown CI s
    live status line per source, and records a data snapshot.
    See [docs/update.md](docs/update.md).
 2. `scan [TARGET...]` decides what each target is, takes its inventories (only
-   those the archive lacks, for a release), matches them through all matchers
-   against the newest snapshot and prints the findings. A release
-   (`product@version`, fetched into a mirror of the product's remote), a clean
-   commit or a registry image is saved and updates the findings history; any
-   other target is printed only, unless `--as product@version` saves the
-   targets together as one release. See [docs/scan.md](docs/scan.md),
+   those the archive lacks), matches them through all matchers against the
+   newest snapshot and prints the findings. A clean commit, a repository at a
+   ref (`REPO@REF`, fetched into vsec's cache clone) or a registry image is
+   saved and updates the findings history; any other target is printed only.
+   `--as product@version` saves the targets together as one release, the only
+   way a release is made. See [docs/scan.md](docs/scan.md),
    [docs/inventory.md](docs/inventory.md) and [docs/matching.md](docs/matching.md).
 3. `rescan` matches every saved inventory again against the newest snapshot
    and updates the findings history.
@@ -99,7 +100,7 @@ them ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
 vsec update                       # refresh all vulnerability data, in parallel
-vsec scan [TARGET...]             # directory (default .), product@version, image or SBOM
+vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern or file
 vsec [TARGET...]                  # the same as vsec scan
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
@@ -109,7 +110,7 @@ Flags: the standard ones on the root command, `--config`/`-c`,
 `--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` on `scan`
 and `report`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report));
 and `--as product@version` on `scan`, to save its targets as one release
-([docs/scan.md](docs/scan.md#releases-named-with---as)). `vsec` without a
+([docs/scan.md](docs/scan.md#releases)). `vsec` without a
 command is `vsec scan`, with the same targets and flags.
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
@@ -133,27 +134,48 @@ vsec reads the logins `podman login` and `docker login` already saved.
 
 - Four commands and the standard flags to start with; every later command or
   flag needs a real use first.
-- `scan` detects each target's kind, as Grype and Syft do; with no argument it
-  scans the current directory. A release is `product@version`, so it means the
-  same in any directory and in CI; a bare tag is a shorthand inside a clone.
+- `scan` decides each target's kind by seven fixed rules from what was typed
+  alone ([docs/scan.md](docs/scan.md#targets)): no config, no git, no
+  registry, so a target means the same in every directory, on every machine
+  and in CI. Earlier versions guessed from the clone and the config
+  (`product@version`, a bare tag, `images` templates, kind prefixes), and
+  users could not tell which of several ways a scan had taken. A bare word is
+  an error that lists the forms, never a guess.
 - `vsec` without a command is `vsec scan`, built from the same code
   (`cmd.addScan`), because scanning is the common use. A first argument that
   is no existing path and is one or two letters off a command name, such as
   `scna`, is refused as a typo; otherwise vsec would look for it as an image
-  on Docker Hub. A target named like a command needs a prefix (`./update`,
-  `dir:update`).
-- A release's images are reference templates (`images`, with `image_names`
-  for a list kept in the repository), not one built-in pipeline. Anything a
-  template cannot describe is saved with `--as` from the targets themselves.
-- Release scans fetch one tag at a time, without history, into a bare mirror
-  under the cache directory, and never fetch a tag they already hold: release
-  tags do not move, and the first fetch of a large repository stays one tree.
+  on Docker Hub. A target named like a command needs a path prefix
+  (`./update`).
+- Only `--as product@version` makes a release, from the targets on the same
+  command line. Config files label findings (`not_shipped`, `vendored`,
+  `[priority]`) and never add targets, so the command shows everything a scan
+  reads.
+- A release's images are found by an image pattern with one `*`
+  (`'registry/project/*-production:v1.4.2'`): the registry's catalog, then one
+  HEAD request per matching repository for the tag. No product keeps a list
+  of image names for vsec; registries without a catalog (Docker Hub, GHCR)
+  need each image named.
+- A release says what it will read (commit, how many images and where they
+  were found) before reading it, and `vsec` in a clone says that it scanned
+  the working copy and gives the full release command: the difference between
+  scanning files and scanning shipped images was the first confusion of every
+  new user.
+- `REPO@REF` is fetched into vsec's own bare, shallow clone
+  (`~/.cache/vsec/git/<host>/<path>.git`), never from or into a user's clone.
+  One clone per repository is shared by processes, as in gdiff: a fetch takes
+  an exclusive `flock`, reading takes it shared, and each scan exports the
+  commit with `git archive` into its own temporary directory. Tags and commits
+  are fetched once (they do not move), branches every time; a branch is saved
+  as the commit it pointed to. Clones unused for 14 days are deleted.
+- `github.com/org/repo` is fetched over SSH, because private repositories
+  refuse HTTPS without a login and git must never prompt.
 - `rescan` is its own command, so `update` only changes data. The daily job
   runs `vsec update && vsec rescan`.
-- Only fixed states are saved: releases, clean commits, registry images by
-  digest, and what `--as` names (files and SBOMs by their SHA-256). Other scans
-  are printed only, so the history never mixes in work that
-  was not committed or pushed.
+- Only fixed states are saved: releases, clean commits, repositories at a ref,
+  registry images by digest, and what `--as` names (files and SBOMs by their
+  SHA-256). Other scans are printed only, so the history never mixes in
+  work that was not committed or pushed.
 - Directory scans skip what git ignores. Otherwise Syft would walk
   `node_modules`, virtual environments and build output.
 - An image reference is fetched from its registry, never from a local Docker

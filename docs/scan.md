@@ -3,20 +3,18 @@
 `vsec scan [TARGET...]` finds the vulnerabilities in its targets and prints
 them in the report layout ([reports.md](reports.md)). With no argument it scans
 the current directory. `vsec` without a command is the same command, with the
-same targets and flags: `vsec shop@v1.4.2` is `vsec scan shop@v1.4.2`. A
-target named like a command, such as a directory called `update`, then needs a
-prefix: `vsec ./update`. Several targets are scanned one after another and reported
-together; `--as product@version` saves them as one release
-([Releases named with --as](#releases-named-with---as)). It works from the data
+same targets and flags. A target named like a command, such as a directory
+called `update`, then needs a path prefix: `vsec ./update`. Several targets
+are scanned one after another and reported together; `--as product@version`
+saves them as one release ([Releases](#releases)). It works from the data
 `vsec update` stored and refuses stale data ([data.md](data.md#freshness)).
 
 ```
-vsec scan                                  # the current directory
-vsec                                       # the same, without the command
-vsec scan shop@v1.4.2                      # a release, from any directory
-vsec scan v1.4.2                           # a release, inside a clone of shop
-vsec scan ghcr.io/acme/shop:1.4.2          # one image from its registry
-vsec scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
+vsec                                                   # the current directory
+vsec github.com/acme/shop@v1.4.2                       # the repository at a tag
+vsec registry.example.com/shop/web:v1.4.2              # one image
+vsec 'registry.example.com/shop/*:v1.4.2'              # every image with the tag
+vsec github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2
 ```
 
 `vsec rescan` matches every saved inventory again against the newest data
@@ -25,24 +23,33 @@ and updates the findings history. A daily job runs
 
 ## Targets
 
-vsec decides what each TARGET is in this order, and the first match wins:
+vsec decides what each TARGET is by these rules, in order, from what was typed
+alone: it reads no config and asks neither git nor a registry, so a target
+means the same in every directory and on every machine.
 
-| Order | TARGET | Detected as | What is scanned | Saved |
-|---|---|---|---|---|
-| 1 | `dir:path`, `registry:ref`, `release:product@version`, `podman:name`, … | The kind the prefix names | As below | As below |
-| 2 | An existing directory, or nothing | Directory | Lockfiles, installed Python packages, Go binaries, an RPM database, found by walking the directory | Only a clean repository, as a commit |
-| 3 | An existing file | Image archive, SBOM, binary or lockfile, from its content | That one file | No |
-| 4 | `product@version` of a product in the user config | Release | Every image of the release from the registry, and the lockfiles at the release commit | Yes |
-| 5 | A tag of the git repository around the current directory | Release | The same | Yes |
-| 6 | Anything else | Image reference | One image, fetched from its registry | Yes, by digest |
+| Rule | TARGET | It is | Saved |
+|---|---|---|---|
+| 1 | Nothing, or `.` | The current directory | As a directory |
+| 2 | `podman:NAME`, `docker:NAME`, `oci-dir:PATH` | A local image | No |
+| 3 | A path that exists | A directory, or a file read by its content: SBOM, image archive, binary or lockfile | A clean clone's top, as its commit; nothing else |
+| 4 | `REPO@REF`, where REF has no colon | A git repository at a tag, branch or full commit ([Repositories at a ref](#repositories-at-a-ref)) | As the commit |
+| 5 | A reference with `*` in its repository | Every image whose repository matches and that has the tag ([Image patterns](#image-patterns)) | Each by digest |
+| 6 | An image reference | One image, from its registry | By digest |
+| 7 | Anything else | An error that lists rules 1 to 6 | |
 
-Prefixes are Syft's (`dir:`, `file:`, `registry:`, `podman:`, `docker:`,
-`docker-archive:`, `oci-archive:`, `oci-dir:`) plus `sbom:` and `release:`.
-A prefix is needed only when detection would guess wrong, such as a directory
-named like a tag. A digest reference such as `alpine@sha256:…` is never a
-release: a version has no colon. `product@version` with a product vsec has
-no settings for is an error that names the missing `[products.<name>]`
-section, not an image.
+- A path wins over everything after it: a directory named `v1.0` is a
+  directory. A path that starts with `/`, `.` or `~` and does not exist is
+  an error, never an image.
+- A digest always has a colon (`alpine@sha256:…`), so rule 4 never takes an
+  image. REPO must name its host: `shop@v1.4.2` is refused with
+  `name the repository with its host, such as github.com/<org>/shop@v1.4.2`.
+  A path at a ref (`~/workspace/shop@v1.4.2`) is refused too, because vsec
+  never reads a clone.
+- A bare word such as `v1.4.2` is rule 7, with the list of forms: earlier
+  versions read it as a tag of the clone around the current directory.
+- The prefixes `dir:`, `file:`, `sbom:`, `registry:`, `release:`,
+  `docker-archive:` and `oci-archive:` were needed while the kind was guessed.
+  vsec refuses them now and says that the path or reference is enough.
 
 An image reference always goes to the registry. Grype's default first asks a
 local Docker or Podman daemon, which is slower and may hold an image that was
@@ -93,7 +100,7 @@ socket or Docker API access is needed. Local images are never saved.
   `.claude/worktrees/x`, clones, and checked-out submodules. They hold other
   branches or other projects, git lists none of their files (so none of their
   ignored `node_modules` either), and `git archive` leaves submodules out of a
-  release scan, so a directory scan of a commit saves the same inventory.
+  scan of `REPO@REF`, so a directory scan of a commit saves the same inventory.
 - When the target directory is itself ignored by git, such as `bin/` or
   `.venv/`, it is walked in full: pointing at it means it should be scanned.
 - Outside git, vsec skips `.git`, `node_modules`, `.venv`, `venv`,
@@ -107,70 +114,118 @@ socket or Docker API access is needed. Local images are never saved.
   `.vsec.toml` ([config.md](config.md)) for the shipped labels and the
   vendored entries.
 
-## Release scans
+## Repositories at a ref
 
-A release is named `product@version`, such as `shop@v1.4.2`. The version is a
-tag, or a commit for a product that deploys without tagging. Inside a clone of
-the product, the bare tag (`v1.4.2`) names the same release.
-
-1. **The commit.** `product@version` is read from vsec's own mirror of the
-   product's `remote` (user config), a bare repository in
-   `~/.cache/vsec/git/<product>.git`. vsec fetches only that tag, without
-   history (`git fetch --depth=1`), so the first release of a large repository
-   downloads one tree. A tag the mirror already holds is not fetched again,
-   because release tags do not move. A commit must be given in full to be
-   fetched; the remote cannot resolve an abbreviation. A bare tag is resolved
-   in the clone around the current directory, which vsec does not fetch:
-   if the tag is missing, `git fetch --tags` first.
-2. **The product settings** are read from `.vsec.toml` at that commit,
-   merged with the user config ([config.md](config.md)). Old releases
-   therefore use their own settings. A `.vsec.toml` that names another
-   product than the one asked for is an error.
-3. **The images.** Each template in the product's `images` setting is filled
-   with the release's values ([config.md](config.md#image-templates)). A
-   template with `{name}` is filled once for each line of the `image_names`
-   file at the release commit. Each reference resolves to a digest with one
-   request to the registry. The digest is what is recorded, because a tag can
-   be pushed again.
-4. Images whose digest is already in the archive are not fetched again. The
-   others are fetched and catalogued, 4 at a time.
-5. The source inventory is taken from `git archive` of the commit, unless the
-   archive already holds that commit from an earlier scan.
-6. All inventories are matched, the findings history is updated, and the
-   release is printed in the report layout.
-
-An image that no longer exists in the registry is reported as missing; the
-release is saved with the images that remain.
-
-A product without images (a library, a command-line tool) leaves out
-`images`; its release is its source alone.
-
-## Releases named with --as
-
-`--as product@version` saves the targets of one scan as a release, for parts
-that no `images` setting describes: images from several repositories, a
-version that is not a git tag, a binary built in CI, SBOMs from another tool.
+`REPO@REF` scans a repository's lockfiles, requirements and Go modules at a
+tag, a branch or a commit, without a clone of yours:
 
 ```
-vsec scan . ghcr.io/acme/shop:1.4.2 ghcr.io/acme/worker:1.4.2 --as shop@1.4.2
-vsec scan dist/shop_linux_amd64 --as shop@1.4.2
-vsec scan sbom:web.cdx.json sbom:worker.cdx.json --as shop@1.4.2
+vsec github.com/acme/shop@v1.4.2          # a tag
+vsec github.com/acme/shop@main            # a branch, at its commit now
+vsec github.com/acme/shop@aaa2dfb5c0ffee…  # a commit, in full
+vsec git@github.com:acme/shop.git@v1.4.2  # SSH, written out
+vsec https://github.com/acme/shop@v1.4.2  # HTTPS, for a public repository
+```
+
+1. **The address.** `github.com/acme/shop` is fetched over SSH, as
+   `git@github.com:acme/shop.git`, because a private repository refuses HTTPS
+   without a login and git must not ask for one. An SSH address or a URL is
+   fetched as written.
+2. **vsec's own clone.** Each repository has one bare, shallow clone in
+   `~/.cache/vsec/git/<host>/<path>.git`, such as
+   `~/.cache/vsec/git/github.com/acme/shop.git`. vsec never reads, fetches into
+   or changes a clone of yours.
+3. **The ref.** A tag is looked up before a branch of the same name. Only its
+   commit is fetched, without history (`git fetch --depth=1`), so the first
+   scan of a large repository downloads one tree. A tag or commit the clone
+   holds is not fetched again, because neither moves; a branch is fetched on
+   every scan. A commit must be given in full: a remote cannot resolve an
+   abbreviation.
+4. **The settings** are the `.vsec.toml` at that commit, on top of the user
+   config section whose `remote` is this repository
+   ([config.md](config.md)). The product is the name `.vsec.toml` gives, or
+   the user config's section name, or else the repository's last part
+   (`shop`).
+5. **The files.** Each scan exports the commit with `git archive` into a
+   temporary directory of its own, catalogues it as a directory scan does,
+   and deletes it. The source inventory is saved as the product's commit, so a
+   later scan of the same commit reads nothing.
+
+The scan is saved as the commit, not as a release: only `--as` makes a
+release. A branch is saved as the commit it pointed to when it was scanned,
+and the header says `branch main · commit aaa2dfb · saved as the commit`.
+
+**Several vsec processes** share a clone, as gdiff's processes share theirs: a
+fetch locks it (`<clone>.lock`) for its few seconds, and reading takes the
+lock shared, so scans read in parallel and wait only for a fetch. **Clones
+that no scan used for 14 days** are deleted at the start of the next scan that
+fetches a repository, and so are the per-product mirrors of earlier versions
+(`~/.cache/vsec/git/<product>.git`).
+
+## Image patterns
+
+A reference with one `*` in its repository finds every image of a registry
+whose repository matches and that has the tag:
+
+```
+vsec 'registry.example.com/project/*-production:v1.4.2'
+```
+
+vsec lists the registry's repositories (its catalog, `GET /v2/_catalog`),
+keeps those the pattern matches (`project/web-production`,
+`project/api-production`, …) and asks each for the tag with one `HEAD`
+request, 4 at a time. The images that have the tag are scanned and reported
+under what `*` stood for (`web`, `api`); each is saved by digest. An image
+built from every commit but never tagged with a release (documentation, a
+staging build) is left out by a release tag and found by a commit tag.
+
+- `*` stands for one or more parts of a repository name, never for the
+  registry or the tag, and appears once.
+- Quote the pattern: bash passes it on as written when no file matches, but
+  zsh stops with `no matches found`.
+- Registries that do not list their repositories, such as Docker Hub and
+  GitHub's (`ghcr.io`), fail with that reason: name each image instead.
+
+## Releases
+
+A release is what one command scanned, saved together under a name with
+`--as product@version`. It is the only way a release is made, and only a
+release has a `vsec report`.
+
+```
+vsec github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2
+vsec . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2    # in CI, in the checkout of v1.4.2
+vsec 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2      # the images alone
+vsec dist/shop_linux_amd64 --as shop@1.4.2                      # a binary built in CI
+```
+
+Before anything large is read, vsec fetches the ref, finds the images of each
+pattern and prints what the release will hold:
+
+```
+  ✓ Repository           tag v1.4.2 at aaa2dfb · git@github.com:acme/shop.git     0.0s
+  ✓ Images               12 images found in registry.example.com by tag v1.4.2      0.9s
+  ✓ Plan shop@v1.4.2     github.com/acme/shop at aaa2dfb · 12 images                0.0s
 ```
 
 | Target | Saved as | Reported under |
 |---|---|---|
-| A directory | The release's source, at its commit. It must be the top of a clone with nothing to commit; at most one directory | `source` |
+| A directory | The release's source, at its commit. It must be the top of a clone with nothing to commit | `source` |
+| `REPO@REF` | The release's source, at the fetched commit | `source` |
 | A registry image | An image inventory, by digest | The image name |
-| A file, local image (`podman:`, `docker:`, `oci-archive:`, `docker-archive:`) or SBOM | An artifact inventory, by the SHA-256 of the file, or the image id of a `podman:` or `docker:` image | The file's or image's name |
+| An image pattern | An image inventory for each image found, by digest | What `*` stood for |
+| A file, image archive, local image (`podman:`, `docker:`) or SBOM | An artifact inventory, by the SHA-256 of the file, or the image id of a `podman:` or `docker:` image | The file's or image's name |
 
-- A release target cannot be part of another release, and an `oci-dir:` or
-  `containerd:` image cannot be saved: save it to an archive, or push it and
+- A release has at most one source: a directory or `REPO@REF`.
+- An image that cannot be read fails the release, so a saved release always
+  holds every part named.
+- An `oci-dir:` image cannot be saved: save it to an archive, or push it and
   give its registry reference.
-- The product needs no settings. A `[products.<name>]` section or the clone's
-  `.vsec.toml` adds `not_shipped`, `vendored` and `[priority]` as for any
-  release; `images` is not read.
-- Running the same command again changes nothing. A release saved already with
-  other parts, or saved from its tag, is refused: give `--as` another version.
+- The product needs no settings. A `[products.<name>]` section or the
+  source's `.vsec.toml` adds `not_shipped`, `vendored` and `[priority]`.
+- A saved release never changes. Running the same command again matches it
+  again; a release saved at another commit, or with other parts, is refused
+  before anything is read: give `--as` another version.
 - An SBOM from another tool lacks vsec's Go binary extracts, so govulncheck
   cannot tell whether vulnerable Go code is reachable in it, and an image from
   a registry gives better results than its SBOM.
@@ -217,14 +272,15 @@ was not committed or pushed:
 
 | Scan | Saved as |
 |---|---|
-| Release | The release, its image inventories and its source inventory |
-| Targets named with `--as` | The release and an inventory of each target ([Releases named with --as](#releases-named-with---as)) |
-| The top directory of a git repository with nothing to commit (`git status` empty) and a known product | A source inventory of the product's commit |
-| An image from a registry | An image inventory, by digest |
+| Targets named with `--as` | The release and an inventory of each target ([Releases](#releases)) |
+| The top directory of a git repository with nothing to commit (`git status` empty) | A source inventory of the product's commit; the product is named as for `REPO@REF` |
+| `REPO@REF` | A source inventory of the fetched commit |
+| An image from a registry, or each image of a pattern | An image inventory, by digest |
 | Anything else, without `--as`: changed files, a subdirectory, a local image, an archive, an SBOM, a single file | Nothing; the findings are printed only |
 
 The report header says which applies, for example
-`commit aaa2dfb · saved` or `3 changed files · not saved`.
+`shop · branch main · commit aaa2dfb · saved` or
+`shop · branch main · commit aaa2dfb · 3 changed files · not saved`.
 
 When a scan meets a Fedora release that has no data yet, it prints
 `! Fedora 43: no data` with `Fix: run vsec update, then vsec rescan`;
@@ -233,20 +289,27 @@ When a scan meets a Fedora release that has no data yet, it prints
 ## Display
 
 The same live checklist as `update` ([update.md](update.md#display-on-a-terminal)).
-A release scan shows one line per image and one for the source; the release
-line finishes last, with how many images were already stored:
+A release first prints its plan ([Releases](#releases)), then one line per
+image and one for the source; the release line finishes last:
 
 ```
+  ✓ Plan shop@v1.4.2     github.com/acme/shop at aaa2dfb · 20 images              0.0s
   ✓ worker               fedora 44 · 6 Go binaries · 3f9a0c1b2d4e               14s
   ⠹ gateway              ━━━━━━━━━──────  58%  112/193 MB · 18.0/s · ETA 4s
   ⠼ static               cataloguing
   ✓ Source               38 lockfiles · 1,903 packages · 3 Go modules           9s
-  ⠸ Release v1.4.2       ━━━━━━━━━━━━━───  16/20 images
+  ⠸ Release shop@v1.4.2  ━━━━━━━━━━━━━───  16/20 images
 ```
 
 Then the warnings (`!`), and the findings: a table on a terminal, TSV on
 stdout otherwise ([ci.md](ci.md)). A directory scan needs only one spinner
 line while Syft walks, then the report.
+
+On a terminal, after `vsec` in a clone with an `origin`, a line starting with
+`→` says that the working copy was scanned and gives the command for a
+release at the clone's highest release tag by version:
+`vsec github.com/acme/shop@v1.2.0 'REGISTRY/PATH/*:v1.2.0' --as shop@v1.2.0`.
+CI gets no hint: its command is already chosen.
 
 ## rescan
 

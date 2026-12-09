@@ -111,5 +111,41 @@ func explain(r name.Reference, err error) error {
 	return fmt.Errorf("read %s: %w", r.String(), err)
 }
 
+// Repositories lists the repositories of a registry from its catalog
+// (GET /v2/_catalog), page by page. Registries that do not list their
+// repositories, such as Docker Hub and GitHub's, answer with an error.
+func (c *Client) Repositories(ctx context.Context, host string) ([]string, error) {
+	reg, err := name.NewRegistry(host)
+	if err != nil {
+		return nil, fmt.Errorf("parse registry %q: %w", host, err)
+	}
+	repos, err := remote.Catalog(ctx, reg, remote.WithContext(ctx), remote.WithAuthFromKeychain(c.keychain), remote.WithUserAgent("vsec"))
+	if err != nil {
+		var te *transport.Error
+		if errors.As(err, &te) && (te.StatusCode == http.StatusUnauthorized || te.StatusCode == http.StatusForbidden) {
+			return nil, datasync.WithFix(fmt.Errorf("list the repositories of %s: %d %s: %w", host, te.StatusCode, http.StatusText(te.StatusCode), err), "run podman login "+host)
+		}
+		return nil, fmt.Errorf("list the repositories of %s: %w", host, err)
+	}
+	return repos, nil
+}
+
+// Exists reports whether the registry has ref, with one HEAD request for its
+// manifest.
+func (c *Client) Exists(ctx context.Context, ref string) (bool, error) {
+	r, err := name.ParseReference(ref)
+	if err != nil {
+		return false, fmt.Errorf("parse image reference %q: %w", ref, err)
+	}
+	_, err = remote.Head(r, remote.WithContext(ctx), remote.WithAuthFromKeychain(c.keychain), remote.WithUserAgent("vsec"))
+	if err == nil {
+		return true, nil
+	}
+	if err = explain(r, err); errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return false, err
+}
+
 // ErrNotFound marks an image that the registry does not have.
 var ErrNotFound = errors.New("image not found")

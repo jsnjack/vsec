@@ -54,9 +54,9 @@ and the current directory when there are none. See vsec scan --help for what a
 TARGET can be.
 
 A target named like a command, such as a directory called update, needs a
-prefix: vsec ./update or vsec dir:update.`,
+path prefix: vsec ./update.`,
 	Example: `  vsec                                       # the current directory
-  vsec shop@v1.4.2                           # a release, from any directory
+  vsec github.com/acme/shop@v1.4.2           # the repository at a tag
   vsec ghcr.io/acme/shop:1.4.2 --format html # one image, as an HTML page
   vsec update && vsec rescan                 # the daily job`,
 	Args: notACommand,
