@@ -124,11 +124,14 @@ func TestMergeTestOnly(t *testing.T) {
 		{Ecosystem: inventory.Go, Package: "github.com/stretchr/testify", Version: "v1.8.4", ID: "CVE-2026-1", Paths: []string{"/app/go.mod"}},
 		{Ecosystem: inventory.Go, Package: "github.com/stretchr/testify", Version: "v1.8.4", ID: "CVE-2026-2", Paths: []string{"/app/go.mod", "/tools/go.mod"}},
 		{Ecosystem: inventory.Go, Package: "golang.org/x/net", Version: "v0.59.0", ID: "CVE-2026-3", Paths: []string{"/app/go.mod"}},
+		{Ecosystem: inventory.NPM, Package: "glob", Version: "13.0.6", ID: "CVE-2026-4", Paths: []string{"/package-lock.json"}},
+		{Ecosystem: inventory.NPM, Package: "glob", Version: "13.0.6", ID: "CVE-2026-5", Paths: []string{"/package-lock.json", "/web/package-lock.json"}},
 	}
 	res := Merge(Input{Location: "source", Grype: grype, TestOnly: []inventory.ModuleRef{
-		{File: "/app/go.mod", Module: "github.com/stretchr/testify", Version: "v1.8.4"},
+		{File: "/app/go.mod", Ecosystem: inventory.Go, Module: "github.com/stretchr/testify", Version: "v1.8.4"},
+		{File: "/package-lock.json", Ecosystem: inventory.NPM, Module: "glob", Version: "13.0.6"},
 	}})
-	want := map[string]bool{"CVE-2026-1": false, "CVE-2026-2": true, "CVE-2026-3": true}
+	want := map[string]bool{"CVE-2026-1": false, "CVE-2026-2": true, "CVE-2026-3": true, "CVE-2026-4": false, "CVE-2026-5": true}
 	for _, f := range res.Findings {
 		if f.Shipped != want[f.ID] {
 			t.Errorf("%s in %v: shipped %v, want %v", f.ID, f.Paths, f.Shipped, want[f.ID])

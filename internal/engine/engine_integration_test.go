@@ -45,7 +45,7 @@ func TestIntegrationDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ignored", "requirements.txt"), []byte("urllib3==1.20\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := CatalogDir(context.Background(), dir, []string{"./ignored"}, "test")
+	s, _, err := CatalogDir(context.Background(), dir, []string{"./ignored"}, "test")
 	if err != nil {
 		t.Fatalf("catalogue: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestIntegrationFedoraGoVersion(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "go.mod")); err != nil {
 		t.Fatal(err)
 	}
-	s, err := CatalogDir(context.Background(), dir, nil, "test")
+	s, _, err := CatalogDir(context.Background(), dir, nil, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

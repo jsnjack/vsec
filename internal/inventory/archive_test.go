@@ -46,6 +46,21 @@ func TestArchive(t *testing.T) {
 			t.Errorf("File after tampering = %v, want hash error", err)
 		}
 	})
+	t.Run("test-only entries without an ecosystem are Go", func(t *testing.T) {
+		ref := ModuleRef{File: "/app/go.mod", Module: "github.com/stretchr/testify", Version: "v1.8.4"}
+		npm := ModuleRef{File: "/package-lock.json", Ecosystem: NPM, Module: "glob", Version: "13.0.6"}
+		if _, err := a.SaveSource(Manifest{Product: "product-b", Commit: "abc", TestOnly: []ModuleRef{ref, npm}}, map[string][]byte{SBOMFile: []byte("{}")}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := a.Source("product-b", "abc")
+		if err != nil || got == nil {
+			t.Fatalf("Source = %v, %v", got, err)
+		}
+		ref.Ecosystem = Go
+		if len(got.TestOnly) != 2 || got.TestOnly[0] != ref || got.TestOnly[1] != npm {
+			t.Errorf("TestOnly = %+v, want %+v and %+v", got.TestOnly, ref, npm)
+		}
+	})
 	t.Run("missing inventory is nil", func(t *testing.T) {
 		got, err := a.Source("product-a", "abc")
 		if err != nil || got != nil {

@@ -68,14 +68,16 @@ files.
   Scanned 49 files, 4 base images · 4,499 packages
     python       src/api/requirements_runtime.txt   93 packages    pins requirements_runtime.in
                ! tools/requirements.txt             1 package      1 not pinned, versions chosen at install time: boto3
-    npm          src/package-lock.json              263 packages   pins console_ui/package.json, package.json
+    npm          src/package-lock.json              263 packages   45 more for development only, not shipped · pins console_ui/package.json, package.json
     go           src/proxy/app/go.mod               38 packages    checksums in go.sum
     actions      .github/workflows/codeql.yml       5 packages
     image        quay.io/fedora/fedora:44           147 packages   base image of src/api/Containerfile
     container    98 Containerfiles                                 4 base images read · 45 images built locally
 ```
 
-Each lockfile shows its package count and the manifests it pins. `!` marks
+Each lockfile shows its package count and the manifests it pins. The count
+covers shipped packages; npm development dependencies and the modules only a Go
+module's tests need follow as "more … not shipped". `!` marks
 what the scan cannot check: requirements without a pinned version, manifests
 without a lockfile, a base image that could not be read or comes from a
 variable without a default.

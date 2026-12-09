@@ -65,8 +65,9 @@ type Manifest struct {
 	// with, so a rescan labels and matches it the same way.
 	NotShipped []string  `json:"not_shipped,omitempty"`
 	Vendored   []Package `json:"vendored,omitempty"`
-	// TestOnly lists the Go modules Syft found under a go.mod that does not
-	// require them: dependencies of tests, which no build links.
+	// TestOnly lists the packages a file names only for development and tests,
+	// which no build ships: Go modules Syft found under a go.mod that does not
+	// require them, and npm development dependencies.
 	TestOnly []ModuleRef `json:"test_only,omitempty"`
 	Dir      string      `json:"-"` // absolute directory
 }
@@ -130,6 +131,11 @@ func readManifest(dir string) (*Manifest, error) {
 	m := &Manifest{}
 	if err := json.Unmarshal(data, m); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", filepath.Join(dir, ManifestFile), err)
+	}
+	for i := range m.TestOnly {
+		if m.TestOnly[i].Ecosystem == "" {
+			m.TestOnly[i].Ecosystem = Go // saved when only Go modules were recorded
+		}
 	}
 	m.Dir = dir
 	return m, nil

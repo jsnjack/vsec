@@ -23,11 +23,15 @@ const (
 	Other    = "other"
 )
 
-// ModuleRef names one module version listed under one file.
+// ModuleRef names one package version listed under one file: a Go module or an
+// npm package.
 type ModuleRef struct {
-	File    string `json:"file"` // as in Package.Paths, such as /src/backend/go.mod
-	Module  string `json:"module"`
-	Version string `json:"version"`
+	File string `json:"file"` // as in Package.Paths, such as /src/backend/go.mod
+	// Ecosystem is Go or NPM. Manifests saved before npm entries were recorded
+	// leave it out, and reading them fills in Go.
+	Ecosystem string `json:"ecosystem,omitempty"`
+	Module    string `json:"module"`
+	Version   string `json:"version"`
 }
 
 // Package is one package of an inventory, independent of Syft's types so that

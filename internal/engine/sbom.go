@@ -18,9 +18,11 @@ import (
 	"github.com/anchore/syft/syft"
 	"github.com/anchore/syft/syft/artifact"
 	"github.com/anchore/syft/syft/cataloging"
+	"github.com/anchore/syft/syft/cataloging/pkgcataloging"
 	"github.com/anchore/syft/syft/format"
 	"github.com/anchore/syft/syft/format/syftjson"
 	syftpkg "github.com/anchore/syft/syft/pkg"
+	"github.com/anchore/syft/syft/pkg/cataloger/javascript"
 	"github.com/anchore/syft/syft/sbom"
 	"github.com/anchore/syft/syft/source"
 	"github.com/anchore/syft/syft/source/stereoscopesource"
@@ -45,20 +47,93 @@ func sbomConfig(version string) *syft.CreateSBOMConfig {
 }
 
 // CatalogDir catalogues a directory. exclude holds Syft exclusion patterns, such as
-// "./node_modules".
-func CatalogDir(ctx context.Context, dir string, exclude []string, version string) (*SBOM, error) {
+// "./node_modules". The SBOM includes npm development dependencies; CatalogDir
+// also returns the ones a lockfile lists only for development, which no build
+// ships.
+func CatalogDir(ctx context.Context, dir string, exclude []string, version string) (*SBOM, []inventory.ModuleRef, error) {
 	cfg := syft.DefaultGetSourceConfig().WithSources("dir").WithExcludeConfig(source.ExcludeConfig{Paths: exclude}).
 		WithAlias(source.Alias{Name: filepath.Base(dir)})
 	src, err := syft.GetSource(ctx, dir, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("open directory %s: %w", dir, err)
+		return nil, nil, fmt.Errorf("open directory %s: %w", dir, err)
 	}
 	defer closeLogged(src)
-	s, err := syft.CreateSBOM(ctx, src, sbomConfig(version))
+	sc := sbomConfig(version)
+	sc.Packages.JavaScript.IncludeDevDependencies = true
+	s, err := syft.CreateSBOM(ctx, src, sc)
 	if err != nil {
-		return nil, fmt.Errorf("catalogue %s: %w", dir, err)
+		return nil, nil, fmt.Errorf("catalogue %s: %w", dir, err)
 	}
-	return &SBOM{s: s}, nil
+	devOnly, err := npmDevOnly(ctx, src, s, version)
+	if err != nil {
+		return nil, nil, fmt.Errorf("catalogue %s: %w", dir, err)
+	}
+	return &SBOM{s: s}, devOnly, nil
+}
+
+// npmLockCataloger is the name Syft records on packages read from npm, yarn,
+// pnpm, bun and deno lockfiles.
+const npmLockCataloger = "javascript-lock-cataloger"
+
+// npmDevOnly lists each lockfile entry of s that Syft drops when it leaves out
+// development dependencies. Syft records no development flag on a package, so
+// this runs its lockfile cataloguer again without them; the second run reuses
+// the source's file index and reads only the lockfiles.
+func npmDevOnly(ctx context.Context, src source.Source, s *sbom.SBOM, version string) ([]inventory.ModuleRef, error) {
+	refs := npmRefs(s)
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	cfg := sbomConfig(version).WithoutFiles().WithoutCatalogers()
+	js := cfg.Packages.JavaScript
+	js.IncludeDevDependencies = false
+	cfg = cfg.WithCatalogers(pkgcataloging.NewCatalogerReference(javascript.NewLockCataloger(js), []string{pkgcataloging.DirectoryTag}))
+	prod, err := syft.CreateSBOM(ctx, src, cfg)
+	if err != nil {
+		return nil, err
+	}
+	shipped := map[inventory.ModuleRef]bool{}
+	for _, r := range npmRefs(prod) {
+		shipped[r] = true
+	}
+	var out []inventory.ModuleRef
+	for _, r := range refs {
+		if !shipped[r] && !yarnBelowRoot(r.File) {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Module != b.Module {
+			return a.Module < b.Module
+		}
+		return a.Version < b.Version
+	})
+	return out, nil
+}
+
+// yarnBelowRoot reports a yarn.lock in a subdirectory. Syft tells its development
+// dependencies from the package.json at the root of the scan, not the one beside
+// the lockfile, so its split is wrong there; all its entries count as shipped.
+func yarnBelowRoot(file string) bool {
+	return path.Base(file) == "yarn.lock" && path.Dir(file) != "/"
+}
+
+// npmRefs names every lockfile entry of s: one per package and lockfile.
+func npmRefs(s *sbom.SBOM) []inventory.ModuleRef {
+	var out []inventory.ModuleRef
+	for _, p := range s.Artifacts.Packages.Sorted(syftpkg.NpmPkg) {
+		if p.FoundBy != npmLockCataloger {
+			continue
+		}
+		for _, loc := range p.Locations.ToSlice() {
+			out = append(out, inventory.ModuleRef{File: loc.RealPath, Ecosystem: inventory.NPM, Module: p.Name, Version: p.Version})
+		}
+	}
+	return out
 }
 
 // CatalogInput catalogues anything Syft accepts: a file, an image archive, or a

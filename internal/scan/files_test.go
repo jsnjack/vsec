@@ -31,9 +31,13 @@ func TestDescribeFiles(t *testing.T) {
 	}
 	testOnly := pkg(inventory.Go, "app/go.mod")
 	testOnly.Shipped = false
+	devOnly := pkg(inventory.NPM, "src/package-lock.json")
+	devOnly.Shipped = false
 	pkgs := []inventory.Package{
 		pkg(inventory.NPM, "src/package-lock.json"),
 		pkg(inventory.NPM, "src/package-lock.json"),
+		devOnly,
+		devOnly,
 		pkg(inventory.Go, "app/go.mod"),
 		testOnly,
 		pkg(inventory.Python, "ci/requirements.txt"),
@@ -50,7 +54,7 @@ func TestDescribeFiles(t *testing.T) {
 		note     string
 		warn     bool
 	}{
-		{"src/package-lock.json", 2, "pins package.json, ui/package.json", false},
+		{"src/package-lock.json", 2, "2 more for development only, not shipped · pins package.json, ui/package.json", false},
 		{"app/go.mod", 1, "1 more for tests only, not shipped · checksums in go.sum", false},
 		{"ci/requirements.txt", 2, "1 not pinned, versions chosen at install time: requests", true},
 		{"tools/package.json", 3, "no lockfile: versions chosen at install time, not checked", true},
@@ -101,12 +105,32 @@ func TestGoTestOnly(t *testing.T) {
 		mk("github.com/kr/pretty", "/missing/go.mod"), // go.mod not readable: shipped
 	}
 	refs := goTestOnly(root, pkgs)
-	want := []inventory.ModuleRef{{File: "/app/go.mod", Module: "github.com/stretchr/testify", Version: "v1.0.0"}}
+	want := []inventory.ModuleRef{{File: "/app/go.mod", Ecosystem: inventory.Go, Module: "github.com/stretchr/testify", Version: "v1.0.0"}}
 	if !reflect.DeepEqual(refs, want) {
 		t.Fatalf("goTestOnly = %v, want %v", refs, want)
 	}
 	markTestOnly(pkgs, refs)
 	for i, shipped := range []bool{true, true, false, true, true} {
+		if pkgs[i].Shipped != shipped {
+			t.Errorf("%s in %v: shipped %v, want %v", pkgs[i].Name, pkgs[i].Paths, pkgs[i].Shipped, shipped)
+		}
+	}
+}
+
+func TestMarkTestOnlyNPM(t *testing.T) {
+	mk := func(name string, files ...string) inventory.Package {
+		return inventory.Package{Ecosystem: inventory.NPM, Name: name, Version: "1.0.0", Paths: files, Shipped: true}
+	}
+	pkgs := []inventory.Package{
+		mk("glob", "/package-lock.json"),
+		mk("glob", "/package-lock.json", "/web/package-lock.json"), // shipped from web/
+		mk("left-pad", "/package-lock.json"),
+	}
+	markTestOnly(pkgs, []inventory.ModuleRef{
+		{File: "/package-lock.json", Ecosystem: inventory.NPM, Module: "glob", Version: "1.0.0"},
+		{File: "/package-lock.json", Ecosystem: inventory.Go, Module: "left-pad", Version: "1.0.0"}, // another ecosystem
+	})
+	for i, shipped := range []bool{false, true, true} {
 		if pkgs[i].Shipped != shipped {
 			t.Errorf("%s in %v: shipped %v, want %v", pkgs[i].Name, pkgs[i].Paths, pkgs[i].Shipped, shipped)
 		}

@@ -34,9 +34,10 @@ type sourceInventory struct {
 
 // takeSource catalogues the files of a source tree: its lockfiles through Syft,
 // each Go module through govulncheck's source mode, and the vendored entries.
+// Packages a file lists only for development and tests are labelled not shipped.
 func takeSource(ctx context.Context, env *Env, d *Data, root string, t tree, product config.Product, task *display.Task) (*sourceInventory, error) {
 	task.Status("cataloguing")
-	s, err := engine.CatalogDir(ctx, root, t.exclude, env.Version)
+	s, devOnly, err := engine.CatalogDir(ctx, root, t.exclude, env.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +47,7 @@ func takeSource(ctx context.Context, env *Env, d *Data, root string, t tree, pro
 	}
 	src := &sourceInventory{files: map[string][]byte{inventory.SBOMFile: sbom.Bytes()}}
 	pkgs := s.Packages()
-	testOnly := goTestOnly(root, pkgs)
+	testOnly := append(goTestOnly(root, pkgs), devOnly...)
 	markTestOnly(pkgs, testOnly)
 	lockfiles := map[string]bool{}
 	var modules []string
@@ -105,7 +106,7 @@ func goTestOnly(root string, pkgs []inventory.Package) []inventory.ModuleRef {
 				required[f] = req
 			}
 			if req != nil && !req[p.Name] {
-				out = append(out, inventory.ModuleRef{File: f, Module: p.Name, Version: p.Version})
+				out = append(out, inventory.ModuleRef{File: f, Ecosystem: inventory.Go, Module: p.Name, Version: p.Version})
 			}
 		}
 	}
@@ -138,8 +139,8 @@ func goModRequires(file string) map[string]bool {
 	return out
 }
 
-// markTestOnly labels the packages that every file lists for tests only as not
-// shipped.
+// markTestOnly labels the packages that every file lists only for development
+// and tests as not shipped.
 func markTestOnly(pkgs []inventory.Package, refs []inventory.ModuleRef) {
 	if len(refs) == 0 {
 		return
@@ -149,12 +150,12 @@ func markTestOnly(pkgs []inventory.Package, refs []inventory.ModuleRef) {
 		set[r] = true
 	}
 	for i, p := range pkgs {
-		if p.Ecosystem != inventory.Go || len(p.Paths) == 0 {
+		if len(p.Paths) == 0 {
 			continue
 		}
 		all := true
 		for _, f := range p.Paths {
-			if !set[inventory.ModuleRef{File: f, Module: p.Name, Version: p.Version}] {
+			if !set[inventory.ModuleRef{File: f, Ecosystem: p.Ecosystem, Module: p.Name, Version: p.Version}] {
 				all = false
 				break
 			}
@@ -223,7 +224,12 @@ func uniq(list []string) []string {
 
 // sourceText summarises a source inventory for its display line.
 func sourceText(src *sourceInventory) (string, []any) {
-	pkgs := len(src.unit.Packages)
+	pkgs := 0 // shipped, as the Scanned section counts them
+	for _, p := range src.unit.Packages {
+		if p.Shipped {
+			pkgs++
+		}
+	}
 	text := display.Plural(src.lockfile, "lockfiles") + " · " + display.Plural(pkgs, "packages")
 	if src.modules > 0 {
 		text += " · " + display.Plural(src.modules, "Go modules")

@@ -19,8 +19,9 @@ type Input struct {
 	Govuln     []Finding
 	FedoraData bool     // the Fedora matcher had data for the image's release
 	NotShipped []string // globs of files whose packages are not shipped
-	// TestOnly are Go modules listed under a go.mod only for tests: not shipped
-	// from that file.
+	// TestOnly are packages a file lists only for development and tests: Go
+	// modules a go.mod does not require and npm development dependencies. They
+	// are not shipped from that file.
 	TestOnly []inventory.ModuleRef
 }
 
@@ -66,7 +67,7 @@ func Merge(in Input) Result {
 	all = append(all, in.Govuln...)
 	testOnly := map[string]bool{}
 	for _, m := range in.TestOnly {
-		testOnly[m.File+"\x00"+pkgKey(inventory.Go, m.Module, m.Version)] = true
+		testOnly[m.File+"\x00"+pkgKey(m.Ecosystem, m.Module, m.Version)] = true
 	}
 	for i := range all {
 		all[i].Inventory = in.Inventory
@@ -95,8 +96,8 @@ func normalizeVersion(eco, v string) string {
 }
 
 // shipped reports whether f was found in any file that ships it: a file outside
-// the not-shipped globs, which does not list f's Go module for tests only. A
-// finding without paths is shipped.
+// the not-shipped globs, which does not list f's package only for development
+// and tests. A finding without paths is shipped.
 func shipped(f Finding, notShipped []string, testOnly map[string]bool) bool {
 	if len(f.Paths) == 0 {
 		return true

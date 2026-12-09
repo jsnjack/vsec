@@ -103,6 +103,15 @@ func shortRef(ref string) string {
 	return path.Base(ref)
 }
 
+// testUse names what a file's packages that are not shipped are for: npm
+// development dependencies, or the modules a Go module's tests need.
+func testUse(ecosystem string) string {
+	if ecosystem == discover.NPM {
+		return "development"
+	}
+	return "tests"
+}
+
 // describeFiles turns what a source scan found into the report's Scanned
 // section: each lockfile with its package count and the manifests it pins, each
 // file whose dependencies are not checked, the base images, and one line for
@@ -158,7 +167,7 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 			rf := report.File{Path: f.Path, Ecosystem: f.Ecosystem, Packages: counts[f.Path]}
 			var notes []string
 			if n := testOnly[f.Path]; n > 0 {
-				notes = append(notes, fmt.Sprintf("%d more for tests only, not shipped", n))
+				notes = append(notes, fmt.Sprintf("%d more for %s only, not shipped", n, testUse(f.Ecosystem)))
 			}
 			var manifests, sums []string
 			for _, c := range pins[f.Path] {

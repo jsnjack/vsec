@@ -60,9 +60,19 @@ How a release tag becomes a commit and a list of image digests is in
     ([config.md](config.md#product-settings));
   - Go modules that Syft lists under a `go.mod` which does not require them.
     Syft reads the module's packages with their tests, which brings in modules
-    no build links, such as the test dependencies of dependencies. The
-    manifest records them (`test_only`), so a rescan labels them the same way.
-- npm dev dependencies (`"dev": true`) are left out: Syft skips them.
+    no build links, such as the test dependencies of dependencies;
+  - npm development dependencies: packages a lockfile needs only for its
+    `devDependencies`, such as `"dev": true` in `package-lock.json`. A package
+    that a runtime dependency also needs stays shipped. They are catalogued so
+    that every lockfile with a vulnerable package is named, as Dependabot names
+    it, without counting build and test tools as open findings.
+
+  The manifest records both (`test_only`), so a rescan labels them the same
+  way. Syft marks no package as a development dependency, so secscan runs its
+  lockfile cataloguer a second time without them and compares. For a
+  `yarn.lock` below the root of the scan, Syft reads the root's `package.json`
+  instead of the one beside the lockfile, so all its packages count as
+  shipped.
 - Later: for frontend projects whose bundles are built in the image, the webpack
   stats file lists the modules that went into the bundle. Packages in it are marked
   shipped even if the lockfile marks them dev, and packages not in it are marked
