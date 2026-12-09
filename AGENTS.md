@@ -100,6 +100,7 @@ them ([docs/roadmap.md](docs/roadmap.md)).
 ```
 vsec update                       # refresh all vulnerability data, in parallel
 vsec scan [TARGET...]             # directory (default .), product@version, image or SBOM
+vsec                              # the same as vsec scan: the current directory
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
 ```

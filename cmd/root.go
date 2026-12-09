@@ -44,8 +44,11 @@ var (
 )
 
 var root = &cobra.Command{
-	Use:           "vsec",
-	Short:         "Find known vulnerabilities in what a product ships, and keep them for every release",
+	Use:   "vsec",
+	Short: "Find known vulnerabilities in what a product ships, and keep them for every release",
+	Long: `Find known vulnerabilities in what a product ships, and keep them for every release.
+
+With no command, vsec scans the current directory, as vsec scan does.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
@@ -72,6 +75,11 @@ func init() {
 		}
 		settings, err = config.Load(path, explicit)
 		return err
+	}
+	// Without a command, scan the current directory. Arguments are still
+	// checked as command names, so a mistyped command is not taken as a target.
+	root.RunE = func(c *cobra.Command, _ []string) error {
+		return runScan(c.Context(), []string{"."}, "", "")
 	}
 	root.AddCommand(updateCommand(), scanCommand(), rescanCommand(), reportCommand())
 }
