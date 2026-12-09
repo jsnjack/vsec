@@ -82,7 +82,7 @@ func Run(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, err
 	case target.Directory:
 		out, err = scanDirectory(ctx, env, d, t.Input)
 	case target.Release:
-		out, err = scanRelease(ctx, env, d, t.Input)
+		out, err = scanRelease(ctx, env, d, t)
 	case target.Image:
 		out, err = scanImage(ctx, env, d, t.Input)
 	case target.File:

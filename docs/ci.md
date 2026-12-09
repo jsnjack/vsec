@@ -63,17 +63,27 @@ config ([config.md](config.md)).
 secscan update && secscan rescan > new-findings.tsv
 ```
 
-A release job, run in a clone of the product with the release tag fetched:
+A release job needs no clone: secscan fetches the tag from the product's
+`remote` ([config.md](config.md#remotes)), so the job needs only git access to
+it, such as a deploy key:
 
 ```
-secscan scan "$TAG" > findings.tsv
+secscan scan "product-a@$TAG" > findings.tsv
+```
+
+A job that builds what a release ships can save it as it goes, with the
+references it pushed or the binaries it built
+([scan.md](scan.md#releases-named-with---as)):
+
+```
+secscan scan . "registry.example.com/project/web:$TAG" dist/cli_linux_amd64 --as "product-a@$TAG"
 ```
 
 For a page to keep as a build artifact, add `--format html`; it writes the
 HTML report to stdout instead of TSV ([reports.md](reports.md#the-html-report)):
 
 ```
-secscan report product-a "$TAG" --format html > findings.html
+secscan report "product-a@$TAG" --format html > findings.html
 ```
 
 Registry credentials come from `podman login` with a pull-only robot account

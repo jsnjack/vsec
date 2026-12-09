@@ -6,14 +6,17 @@ import (
 	"log/slog"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jsnjack/secscan/internal/datasync"
 	"github.com/jsnjack/secscan/internal/display"
 	"github.com/jsnjack/secscan/internal/findings"
+	"github.com/jsnjack/secscan/internal/inventory"
 	"github.com/jsnjack/secscan/internal/report"
 	"github.com/jsnjack/secscan/internal/scan"
 	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/secscan/internal/target"
 
 	"github.com/spf13/cobra"
 )
@@ -21,23 +24,30 @@ import (
 func reportCommand() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
-		Use:   "report <product> <release>",
+		Use:   "report <product>@<release>",
 		Short: "Print the open findings of a saved release",
 		Long: `Print the open findings of a saved release from the findings history, as of
-the last scan or rescan. Run secscan rescan first for the newest data.
+the last scan or rescan. Run secscan rescan first for the newest data. The
+release is named as in secscan scan, product@release; "report product release"
+works too.
 
 On a terminal the findings are printed as a table; otherwise as TSV on stdout,
 with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format html writes a page to read in a browser: on a terminal it is saved
 under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
-		Args: cobra.ExactArgs(2),
+		Example: `  secscan report shop@v1.4.2
+  secscan report shop@v1.4.2 --format html`,
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(c *cobra.Command, args []string) error {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
 			ctx := c.Context()
-			product, release := args[0], args[1]
+			product, release, err := releaseArgs(args)
+			if err != nil {
+				return err
+			}
 			dbPath, err := store.DefaultPath()
 			if err != nil {
 				return err
@@ -52,13 +62,16 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 				return err
 			}
 			if r == nil {
-				return datasync.WithFix(fmt.Errorf("release %s %s is not saved", product, release), "run secscan scan "+release+" in a clone of "+product)
+				return datasync.WithFix(fmt.Errorf("release %s %s is not saved", product, release), "run secscan scan "+product+"@"+release)
 			}
 			ids := make([]string, 0, len(r.Inventories))
-			images := 0
+			images, artifacts := 0, 0
 			for name, id := range r.Inventories {
 				ids = append(ids, id)
-				if name != "source" {
+				switch {
+				case strings.HasPrefix(id, inventory.KindArtifact+":"):
+					artifacts++
+				case name != "source":
 					images++
 				}
 			}
@@ -76,7 +89,15 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 			if err != nil {
 				return err
 			}
-			details := []string{"commit " + r.Commit[:min(7, len(r.Commit))], display.Plural(images, "images"), "scanned " + r.Scanned.UTC().Format(time.DateOnly)}
+			var details []string
+			if r.Commit != "" {
+				details = append(details, "commit "+r.Commit[:min(7, len(r.Commit))])
+			}
+			details = append(details, display.Plural(images, "images"))
+			if artifacts > 0 {
+				details = append(details, display.Plural(artifacts, "artifacts"))
+			}
+			details = append(details, "scanned "+r.Scanned.UTC().Format(time.DateOnly))
 			if !oldest.IsZero() {
 				details = append(details, "matched "+oldest.UTC().Format(time.DateOnly+" 15:04 UTC"))
 			}
@@ -99,7 +120,7 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 				}
 			default:
 				c := report.Count(list)
-				fields := append([]any{"product", product, "release", release, "commit", r.Commit, "images", images}, countFields(c)...)
+				fields := append([]any{"product", product, "release", release, "commit", r.Commit, "images", images, "artifacts", artifacts}, countFields(c)...)
 				if !oldest.IsZero() {
 					fields = append(fields, "matched", oldest)
 				}
@@ -128,6 +149,18 @@ under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
 	return cmd
 }
 
+// releaseArgs reads a release as product@release, or as product and release.
+func releaseArgs(args []string) (product, release string, err error) {
+	if len(args) == 2 {
+		return args[0], args[1], nil
+	}
+	product, release, ok := target.SplitRelease(args[0])
+	if !ok {
+		return "", "", fmt.Errorf("%q is not a release: name it as product@release, such as shop@v1.4.2", args[0])
+	}
+	return product, release, nil
+}
+
 // releasePage gives the HTML report of a saved release, with the priority
 // settings the release scan would read.
 func releasePage(ctx context.Context, st *store.Store, hist []store.History, product, commit string) (report.Page, error) {
@@ -135,7 +168,11 @@ func releasePage(ctx context.Context, st *store.Store, hist []store.History, pro
 	if err != nil {
 		return report.Page{}, fmt.Errorf("find current directory: %w", err)
 	}
-	policy, err := scan.ReleasePolicy(ctx, settings, cwd, product, commit)
+	cache, err := store.CacheDir()
+	if err != nil {
+		return report.Page{}, err
+	}
+	policy, err := scan.ReleasePolicy(ctx, settings, cache, cwd, product, commit)
 	if err != nil {
 		return report.Page{}, err
 	}

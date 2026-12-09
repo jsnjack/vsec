@@ -52,7 +52,7 @@ internal/diagnostics/ slog setup: --debug on stderr, --trace to the trace log.
 internal/config/      Reads the user config and .secscan.toml, and merges them.
 internal/display/     Live terminal display and logfmt output, shared by all commands.
 internal/target/      Decides what a scan target is: directory, file, release or image.
-internal/gitrepo/     git: top directory, ignored paths, tags, files at a commit, git archive.
+internal/gitrepo/     git: top directory, ignored paths, tags, files at a commit, git archive, release mirrors.
 internal/scan/        `scan` and `rescan`: release plans, inventories, matching, history.
 internal/registry/    Registry credentials, digest lookups, the shared layer cache.
 internal/inventory/   Image and source inventories, their manifests and the archive.
@@ -73,15 +73,17 @@ internal/report/      Terminal table, TSV, the HTML report and the Markdown CI s
 1. `update` refreshes every vulnerability data source in parallel, shows a
    live status line per source, and records a data snapshot.
    See [docs/update.md](docs/update.md).
-2. `scan [TARGET]` decides what the target is, takes its inventories (only
+2. `scan [TARGET...]` decides what each target is, takes its inventories (only
    those the archive lacks, for a release), matches them through all matchers
-   against the newest snapshot and prints the findings. A release, a clean
+   against the newest snapshot and prints the findings. A release
+   (`product@version`, fetched into a mirror of the product's remote), a clean
    commit or a registry image is saved and updates the findings history; any
-   other target is printed only. See [docs/scan.md](docs/scan.md),
+   other target is printed only, unless `--as product@version` saves the
+   targets together as one release. See [docs/scan.md](docs/scan.md),
    [docs/inventory.md](docs/inventory.md) and [docs/matching.md](docs/matching.md).
 3. `rescan` matches every saved inventory again against the newest snapshot
    and updates the findings history.
-4. `report <product> <release>` prints the open findings of a saved release
+4. `report <product>@<release>` prints the open findings of a saved release
    from the store. See [docs/reports.md](docs/reports.md).
 
 ---
@@ -97,14 +99,16 @@ them ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
 secscan update                       # refresh all vulnerability data, in parallel
-secscan scan [TARGET]                # directory (default .), release tag, image or SBOM
+secscan scan [TARGET...]             # directory (default .), product@version, image or SBOM
 secscan rescan                       # match every saved inventory against the newest data
-secscan report <product> <release>   # open findings of a saved release
+secscan report <product>@<release>   # open findings of a saved release
 ```
 
 Flags: the standard ones on the root command, `--config`/`-c`,
-`--debug`/`-d`, `--trace` and `--version`; and `--format html|tsv` on `scan`
-and `report`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report)).
+`--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` on `scan`
+and `report`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report));
+and `--as product@version` on `scan`, to save its targets as one release
+([docs/scan.md](docs/scan.md#releases-named-with---as)).
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
 stale data, a data source that failed to update and an image that could not be
@@ -127,12 +131,20 @@ secscan reads the logins `podman login` and `docker login` already saved.
 
 - Four commands and the standard flags to start with; every later command or
   flag needs a real use first.
-- `scan` takes one target and detects its kind, as Grype and Syft do; with no
-  argument it scans the current directory.
+- `scan` detects each target's kind, as Grype and Syft do; with no argument it
+  scans the current directory. A release is `product@version`, so it means the
+  same in any directory and in CI; a bare tag is a shorthand inside a clone.
+- A release's images are reference templates (`images`, with `image_names`
+  for a list kept in the repository), not one built-in pipeline. Anything a
+  template cannot describe is saved with `--as` from the targets themselves.
+- Release scans fetch one tag at a time, without history, into a bare mirror
+  under the cache directory, and never fetch a tag they already hold: release
+  tags do not move, and the first fetch of a large repository stays one tree.
 - `rescan` is its own command, so `update` only changes data. The daily job
   runs `secscan update && secscan rescan`.
 - Only fixed states are saved: releases, clean commits, registry images by
-  digest. Other scans are printed only, so the history never mixes in work that
+  digest, and what `--as` names (files and SBOMs by their SHA-256). Other scans
+  are printed only, so the history never mixes in work that
   was not committed or pushed.
 - Directory scans skip what git ignores. Otherwise Syft would walk
   `node_modules`, virtual environments and build output.

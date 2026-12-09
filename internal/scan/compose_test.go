@@ -1,0 +1,143 @@
+package scan
+
+import (
+	"context"
+	"io"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jsnjack/secscan/internal/config"
+	"github.com/jsnjack/secscan/internal/display"
+	"github.com/jsnjack/secscan/internal/inventory"
+	"github.com/jsnjack/secscan/internal/store"
+	"github.com/jsnjack/secscan/internal/target"
+)
+
+// cleanRepo makes a committed repository with one lockfile.
+func cleanRepo(t *testing.T, productFile string) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(dir, "requirements.txt"), "requests==2.32.4\n")
+	if productFile != "" {
+		writeFile(t, filepath.Join(dir, config.RepoFile), productFile)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "first")
+	return dir
+}
+
+func TestSaveAsRefuses(t *testing.T) {
+	ctx := context.Background()
+	clean := cleanRepo(t, "")
+	dirty := cleanRepo(t, "")
+	writeFile(t, filepath.Join(dirty, "requirements.txt"), "requests==2.0.0\n")
+	other := cleanRepo(t, "product = \"app\"\n")
+	writeFile(t, filepath.Join(clean, "sub", "x.txt"), "x\n")
+	git(t, clean, "add", ".")
+	git(t, clean, "commit", "-q", "-m", "sub")
+	dir := func(p string) target.Target { return target.Target{Kind: target.Directory, Input: p} }
+
+	tagged := inventory.NewArchive(t.TempDir())
+	if err := tagged.SaveRelease(inventory.ReleaseRecord{Product: "shop", Release: "v1", Commit: strings.Repeat("a", 40), Scanned: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		archive *inventory.Archive
+		targets []target.Target
+		wantErr string
+	}{
+		{"a release target", nil, []target.Target{{Kind: target.Release, Input: "v1", Product: "shop"}}, "shop@v1 is a release already"},
+		{"two directories", nil, []target.Target{dir(clean), dir(other)}, "takes one directory"},
+		{"uncommitted changes", nil, []target.Target{dir(dirty)}, "has 1 changed file;"},
+		{"a subdirectory", nil, []target.Target{dir(filepath.Join(clean, "sub"))}, "is a subdirectory"},
+		{"not a repository", nil, []target.Target{dir(t.TempDir())}, "is not in a git repository"},
+		{"a clone of another product", nil, []target.Target{dir(other)}, "names product app in .secscan.toml, not shop"},
+		{"a release saved from its tag", tagged, []target.Target{dir(clean)}, "was saved from its tag"},
+		{"an image directory", nil, []target.Target{{Kind: target.Local, Input: "oci-dir:/tmp/x"}}, "cannot be saved with --as"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			archive := tt.archive
+			if archive == nil {
+				archive = inventory.NewArchive(t.TempDir())
+			}
+			env := &Env{Config: &config.Config{}, Archive: archive, Display: display.New(io.Discard), Cwd: t.TempDir(), CacheDir: t.TempDir()}
+			_, err := SaveAs(ctx, env, nil, tt.targets, "shop", "v1")
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("SaveAs error %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestSameParts(t *testing.T) {
+	a := inventory.ReleaseRecord{Source: "source:shop@c", Images: []inventory.ReleaseImage{{Name: "web", Digest: "sha256:1"}}, Artifacts: []inventory.ReleaseArtifact{{Name: "cli", Inventory: "artifact:sha256:2"}}}
+	b := a
+	b.Images = []inventory.ReleaseImage{{Name: "web (renamed)", Digest: "sha256:1"}}
+	if !sameParts(a, b) {
+		t.Error("the same inventories under other names should be the same parts")
+	}
+	b.Artifacts = nil
+	if sameParts(a, b) {
+		t.Error("a missing artifact should differ")
+	}
+}
+
+func TestArtifactPartSBOM(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "shop.cdx.json")
+	writeFile(t, path, `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[`+
+		`{"type":"library","bom-ref":"a","name":"lodash","version":"4.17.20","purl":"pkg:npm/lodash@4.17.20"}]}`)
+	st, err := store.Open(ctx, filepath.Join(dir, "secscan.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	env := &Env{Config: &config.Config{}, Archive: inventory.NewArchive(filepath.Join(dir, "archive")), Store: st, Display: display.New(io.Discard)}
+	tg := target.Target{Kind: target.SBOM, Input: path}
+	m, err := artifactPart(ctx, env, tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Kind != inventory.KindArtifact || m.Location != "shop.cdx.json" || !strings.HasPrefix(m.ID, "artifact:sha256:") || m.Refs[0] != "sbom:"+path {
+		t.Errorf("manifest %+v", m)
+	}
+	u, err := unitFromManifest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.Packages) != 1 || u.Packages[0].Name != "lodash" {
+		t.Errorf("packages %+v, want lodash", u.Packages)
+	}
+	again, err := artifactPart(ctx, env, tg)
+	if err != nil || again.ID != m.ID {
+		t.Fatalf("second read: %v, %v; want the stored %s", again, err, m.ID)
+	}
+	if read, err := env.Archive.Read(m.ID); err != nil || read == nil || read.ID != m.ID {
+		t.Fatalf("Archive.Read(%s) = %v, %v", m.ID, read, err)
+	}
+}
+
+func TestArtifactName(t *testing.T) {
+	cases := map[target.Target]string{
+		{Kind: target.Local, Input: "podman:localhost/shop-web:dev"}:                                "shop-web",
+		{Kind: target.Local, Input: "oci-archive:/tmp/build/web.tar"}:                               "web.tar",
+		{Kind: target.File, Input: "/tmp/dist/shop_linux_amd64"}:                                    "shop_linux_amd64",
+		{Kind: target.SBOM, Input: "/tmp/sboms/worker.spdx.json"}:                                   "worker.spdx.json",
+		{Kind: target.Local, Input: "docker:ghcr.io/acme/worker@sha256:" + strings.Repeat("a", 64)}: "worker",
+	}
+	for tg, want := range cases {
+		if got := artifactName(tg); got != want {
+			t.Errorf("artifactName(%s) = %q, want %q", tg.Input, got, want)
+		}
+	}
+}

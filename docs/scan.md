@@ -1,9 +1,19 @@
 # secscan scan and rescan
 
-`secscan scan [TARGET]` finds the vulnerabilities in one target and prints them
-in the report layout ([reports.md](reports.md)). With no argument it scans the
-current directory. It works from the data `secscan update` stored and refuses
-stale data ([data.md](data.md#freshness)).
+`secscan scan [TARGET...]` finds the vulnerabilities in its targets and prints
+them in the report layout ([reports.md](reports.md)). With no argument it scans
+the current directory. Several targets are scanned one after another and
+reported together; `--as product@version` saves them as one release
+([Releases named with --as](#releases-named-with---as)). It works from the data
+`secscan update` stored and refuses stale data ([data.md](data.md#freshness)).
+
+```
+secscan scan                                  # the current directory
+secscan scan shop@v1.4.2                      # a release, from any directory
+secscan scan v1.4.2                           # a release, inside a clone of shop
+secscan scan ghcr.io/acme/shop:1.4.2          # one image from its registry
+secscan scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
+```
 
 `secscan rescan` matches every saved inventory again against the newest data
 and updates the findings history. A daily job runs
@@ -11,20 +21,24 @@ and updates the findings history. A daily job runs
 
 ## Targets
 
-secscan decides what TARGET is in this order, and the first match wins:
+secscan decides what each TARGET is in this order, and the first match wins:
 
 | Order | TARGET | Detected as | What is scanned | Saved |
 |---|---|---|---|---|
-| 1 | `dir:path`, `registry:ref`, `podman:name`, … | The kind the prefix names | As below | As below |
+| 1 | `dir:path`, `registry:ref`, `release:product@version`, `podman:name`, … | The kind the prefix names | As below | As below |
 | 2 | An existing directory, or nothing | Directory | Lockfiles, installed Python packages, Go binaries, an RPM database, found by walking the directory | Only a clean repository, as a commit |
 | 3 | An existing file | Image archive, SBOM, binary or lockfile, from its content | That one file | No |
-| 4 | A tag in the current git repository | Release | Every image of the release from the registry, and the lockfiles at the tag's commit | Yes |
-| 5 | Anything else | Image reference | One image, fetched from its registry | Yes, by digest |
+| 4 | `product@version` of a product in the user config | Release | Every image of the release from the registry, and the lockfiles at the release commit | Yes |
+| 5 | A tag of the git repository around the current directory | Release | The same | Yes |
+| 6 | Anything else | Image reference | One image, fetched from its registry | Yes, by digest |
 
 Prefixes are Syft's (`dir:`, `file:`, `registry:`, `podman:`, `docker:`,
 `docker-archive:`, `oci-archive:`, `oci-dir:`) plus `sbom:` and `release:`.
 A prefix is needed only when detection would guess wrong, such as a directory
-named like a tag.
+named like a tag. A digest reference such as `alpine@sha256:…` is never a
+release: a version has no colon. `product@version` with a product secscan has
+no settings for is an error that names the missing `[products.<name>]`
+section, not an image.
 
 An image reference always goes to the registry. Grype's default first asks a
 local Docker or Podman daemon, which is slower and may hold an image that was
@@ -91,26 +105,74 @@ socket or Docker API access is needed. Local images are never saved.
 
 ## Release scans
 
-`secscan scan v1.4.2`, run inside a clone of the product:
+A release is named `product@version`, such as `shop@v1.4.2`. The version is a
+tag, or a commit for a product that deploys without tagging. Inside a clone of
+the product, the bare tag (`v1.4.2`) names the same release.
 
-1. The tag resolves to a commit in the local clone. secscan does not fetch; if
-   the tag is missing, `git fetch --tags` first.
-2. The product settings are read from `.secscan.toml` at that commit, merged
-   with the user config ([config.md](config.md)). Old releases therefore use
-   their own image list.
-3. The images file at that commit lists the image names. Each name becomes a
-   reference through the `image_ref` template, and each reference resolves to
-   a digest with one request to the registry. The digest is what is recorded,
-   because a tag can be pushed again.
+1. **The commit.** `product@version` is read from secscan's own mirror of the
+   product's `remote` (user config), a bare repository in
+   `~/.cache/secscan/git/<product>.git`. secscan fetches only that tag, without
+   history (`git fetch --depth=1`), so the first release of a large repository
+   downloads one tree. A tag the mirror already holds is not fetched again,
+   because release tags do not move. A commit must be given in full to be
+   fetched; the remote cannot resolve an abbreviation. A bare tag is resolved
+   in the clone around the current directory, which secscan does not fetch:
+   if the tag is missing, `git fetch --tags` first.
+2. **The product settings** are read from `.secscan.toml` at that commit,
+   merged with the user config ([config.md](config.md)). Old releases
+   therefore use their own settings. A `.secscan.toml` that names another
+   product than the one asked for is an error.
+3. **The images.** Each template in the product's `images` setting is filled
+   with the release's values ([config.md](config.md#image-templates)). A
+   template with `{name}` is filled once for each line of the `image_names`
+   file at the release commit. Each reference resolves to a digest with one
+   request to the registry. The digest is what is recorded, because a tag can
+   be pushed again.
 4. Images whose digest is already in the archive are not fetched again. The
    others are fetched and catalogued, 4 at a time.
 5. The source inventory is taken from `git archive` of the commit, unless the
-   archive already holds that commit from an earlier directory scan.
+   archive already holds that commit from an earlier scan.
 6. All inventories are matched, the findings history is updated, and the
    release is printed in the report layout.
 
 An image that no longer exists in the registry is reported as missing; the
 release is saved with the images that remain.
+
+A product without images (a library, a command-line tool) leaves out
+`images`; its release is its source alone.
+
+## Releases named with --as
+
+`--as product@version` saves the targets of one scan as a release, for parts
+that no `images` setting describes: images from several repositories, a
+version that is not a git tag, a binary built in CI, SBOMs from another tool.
+
+```
+secscan scan . ghcr.io/acme/shop:1.4.2 ghcr.io/acme/worker:1.4.2 --as shop@1.4.2
+secscan scan dist/shop_linux_amd64 --as shop@1.4.2
+secscan scan sbom:web.cdx.json sbom:worker.cdx.json --as shop@1.4.2
+```
+
+| Target | Saved as | Reported under |
+|---|---|---|
+| A directory | The release's source, at its commit. It must be the top of a clone with nothing to commit; at most one directory | `source` |
+| A registry image | An image inventory, by digest | The image name |
+| A file, local image (`podman:`, `docker:`, `oci-archive:`, `docker-archive:`) or SBOM | An artifact inventory, by the SHA-256 of the file, or the image id of a `podman:` or `docker:` image | The file's or image's name |
+
+- A release target cannot be part of another release, and an `oci-dir:` or
+  `containerd:` image cannot be saved: save it to an archive, or push it and
+  give its registry reference.
+- The product needs no settings. A `[products.<name>]` section or the clone's
+  `.secscan.toml` adds `not_shipped`, `vendored` and `[priority]` as for any
+  release; `images` is not read.
+- Running the same command again changes nothing. A release saved already with
+  other parts, or saved from its tag, is refused: give `--as` another version.
+- An SBOM from another tool lacks secscan's Go binary extracts, so govulncheck
+  cannot tell whether vulnerable Go code is reachable in it, and an image from
+  a registry gives better results than its SBOM.
+
+Without `--as`, several targets are scanned one after another and reported
+together; each is saved or not as when it is scanned alone.
 
 ## Images from a registry
 
@@ -152,9 +214,10 @@ was not committed or pushed:
 | Scan | Saved as |
 |---|---|
 | Release | The release, its image inventories and its source inventory |
+| Targets named with `--as` | The release and an inventory of each target ([Releases named with --as](#releases-named-with---as)) |
 | The top directory of a git repository with nothing to commit (`git status` empty) and a known product | A source inventory of the product's commit |
 | An image from a registry | An image inventory, by digest |
-| Anything else: changed files, a subdirectory, a local image, an archive, an SBOM, a single file | Nothing; the findings are printed only |
+| Anything else, without `--as`: changed files, a subdirectory, a local image, an archive, an SBOM, a single file | Nothing; the findings are printed only |
 
 The report header says which applies, for example
 `commit aaa2dfb · saved` or `3 changed files · not saved`.

@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -26,7 +27,7 @@ const (
 	Directory Kind = iota + 1
 	File           // one binary or lockfile
 	SBOM           // an existing SBOM
-	Release        // a tag in the current git repository
+	Release        // a release: product@version, or a tag of the repository around the current directory
 	Image          // an image reference, fetched from its registry
 	Local          // a local image or image archive, read by Syft (podman:, docker-archive:, …)
 )
@@ -53,18 +54,42 @@ func (k Kind) String() string {
 // Target is a detected scan target.
 type Target struct {
 	Kind  Kind
-	Input string // what to scan: an absolute path, a tag, a reference, or a Syft input
+	Input string // what to scan: an absolute path, a release's version, a reference, or a Syft input
+	// Product names the product of a release given as product@version; "" for a
+	// tag of the repository around the current directory.
+	Product string
 }
 
 // localPrefixes are Syft's prefixes for images that do not come from a registry.
 var localPrefixes = []string{"podman:", "docker:", "docker-archive:", "oci-archive:", "oci-dir:", "containerd:", "singularity:"}
 
-// IsTag reports whether tag is a tag in the git repository around the current
-// directory.
-type IsTag func(ctx context.Context, tag string) (bool, error)
+// Lookup answers what Detect cannot tell from the input alone. A nil function
+// answers no.
+type Lookup struct {
+	// IsTag reports whether tag is a tag of the git repository around the
+	// current directory.
+	IsTag func(ctx context.Context, tag string) (bool, error)
+	// IsProduct reports whether name is a product secscan has settings for.
+	IsProduct func(ctx context.Context, name string) bool
+}
+
+var productName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// SplitRelease splits product@version. ok is false when s has another form; a
+// digest reference such as alpine@sha256:… is not a release, because a version
+// has no colon.
+func SplitRelease(s string) (product, version string, ok bool) {
+	product, version, ok = strings.Cut(s, "@")
+	if !ok || !productName.MatchString(product) || version == "" || strings.ContainsAny(version, ":@ \t") {
+		return "", "", false
+	}
+	return product, version, true
+}
 
 // Detect decides what input is. An empty input is the current directory cwd.
-func Detect(ctx context.Context, input, cwd string, isTag IsTag) (Target, error) {
+// product@version is a release when the product is known; a bare name is a
+// release when it is a tag of the repository around cwd.
+func Detect(ctx context.Context, input, cwd string, look Lookup) (Target, error) {
 	if input == "" {
 		input = "."
 	}
@@ -84,8 +109,12 @@ func Detect(ctx context.Context, input, cwd string, isTag IsTag) (Target, error)
 	if strings.HasPrefix(input, "/") || strings.HasPrefix(input, ".") || strings.HasPrefix(input, "~") {
 		return Target{}, fmt.Errorf("%s: no such file or directory", input)
 	}
-	if isTag != nil {
-		ok, err := isTag(ctx, input)
+	product, version, isRelease := SplitRelease(input)
+	if isRelease && look.IsProduct != nil && look.IsProduct(ctx, product) {
+		return Target{Kind: Release, Input: version, Product: product}, nil
+	}
+	if look.IsTag != nil {
+		ok, err := look.IsTag(ctx, input)
 		if err != nil {
 			return Target{}, fmt.Errorf("look up tag %s: %w", input, err)
 		}
@@ -93,10 +122,13 @@ func Detect(ctx context.Context, input, cwd string, isTag IsTag) (Target, error)
 			return Target{Kind: Release, Input: input}, nil
 		}
 	}
+	if isRelease {
+		return Target{}, fmt.Errorf("%q: secscan has no settings for product %s; add a [products.%s] section with its remote to the user config", input, product, product)
+	}
 	if _, err := name.ParseReference(input); err == nil && looksLikeImage(input) {
 		return Target{Kind: Image, Input: input}, nil
 	}
-	return Target{}, fmt.Errorf("%q is not a directory, file, tag in this repository or image reference", input)
+	return Target{}, fmt.Errorf("%q is not a directory, file, product@version, tag in this repository or image reference", input)
 }
 
 // looksLikeImage refuses single words such as a mistyped tag; an image reference
@@ -131,7 +163,11 @@ func prefixed(input, cwd string) (Target, bool, error) {
 		}
 		return Target{Kind: Image, Input: ref}, true, nil
 	case strings.HasPrefix(input, "release:"):
-		return Target{Kind: Release, Input: strings.TrimPrefix(input, "release:")}, true, nil
+		rest := strings.TrimPrefix(input, "release:")
+		if product, version, ok := SplitRelease(rest); ok {
+			return Target{Kind: Release, Input: version, Product: product}, true, nil
+		}
+		return Target{Kind: Release, Input: rest}, true, nil
 	}
 	return Target{}, false, nil
 }

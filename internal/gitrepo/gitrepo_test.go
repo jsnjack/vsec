@@ -146,3 +146,50 @@ func TestRepository(t *testing.T) {
 		t.Errorf("Origin = %q, want none", o)
 	}
 }
+
+func TestFetchRelease(t *testing.T) {
+	ctx := context.Background()
+	remote := repo(t)
+	git(t, remote, "tag", "-a", "-m", "release", "v1.0")
+	first, err := Head(ctx, remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(remote, "later.txt"), "x\n")
+	git(t, remote, "add", ".")
+	git(t, remote, "commit", "-q", "-m", "second")
+	second, err := Head(ctx, remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "file://" + remote
+	mirror := filepath.Join(t.TempDir(), "product.git")
+
+	got, err := FetchRelease(ctx, mirror, url, "v1.0")
+	if err != nil || got != first {
+		t.Fatalf("FetchRelease(v1.0) = %q, %v; want %s", got, err, first)
+	}
+	if data, ok, err := Show(ctx, mirror, got, "requirements.txt"); err != nil || !ok || string(data) != "requests==2.19.0\n" {
+		t.Fatalf("Show in the mirror = %q, %v, %v", data, ok, err)
+	}
+	if err := Archive(ctx, mirror, got, t.TempDir()); err != nil {
+		t.Fatalf("Archive from the shallow mirror: %v", err)
+	}
+	got, err = FetchRelease(ctx, mirror, url, second)
+	if err != nil || got != second {
+		t.Fatalf("FetchRelease(full commit) = %q, %v; want %s", got, err, second)
+	}
+	if got, err := FetchRelease(ctx, mirror, url, "v9.9"); err != nil || got != "" {
+		t.Fatalf("FetchRelease(missing tag) = %q, %v; want no commit", got, err)
+	}
+	if _, err := FetchRelease(ctx, mirror, url, "abcdef1"); !errors.Is(err, ErrShortCommit) {
+		t.Fatalf("FetchRelease(short commit) error = %v, want ErrShortCommit", err)
+	}
+	// A name the mirror holds is read without the remote.
+	if got, err := FetchRelease(ctx, mirror, "file:///nonexistent", "v1.0"); err != nil || got != first {
+		t.Fatalf("FetchRelease(held tag, remote gone) = %q, %v", got, err)
+	}
+	if got, err := Commit(ctx, mirror, second[:9]); err != nil || got != second {
+		t.Fatalf("Commit(short) = %q, %v; want %s", got, err, second)
+	}
+}

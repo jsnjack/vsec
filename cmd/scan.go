@@ -19,15 +19,25 @@ import (
 )
 
 func scanCommand() *cobra.Command {
-	var format string
+	var format, as string
 	cmd := &cobra.Command{
-		Use:   "scan [TARGET]",
-		Short: "Scan a directory (default .), release tag, image or SBOM",
-		Long: `Scan a target and print its findings. TARGET is a directory (default: the
-current directory), a release tag of the repository in the current directory,
-an image reference (fetched from its registry), an SBOM or a single file.
+		Use:   "scan [TARGET...]",
+		Short: "Scan directories (default .), releases, images or SBOMs",
+		Long: `Scan targets and print their findings. A TARGET is a directory (default: the
+current directory), a release as product@version, an image reference (fetched
+from its registry), an SBOM or a single file. Inside a clone of a product a
+bare tag, such as v1.4.2, is a release too.
+
+A release is read at its commit: the source from git, and the images the
+product's images setting names, from their registry. product@version fetches
+the tag from the product's remote, so it works in any directory.
+
 Prefixes force a kind: dir:, file:, sbom:, registry:, release:, and podman:,
 docker:, docker-archive:, oci-archive:, oci-dir: for local images.
+
+Several targets are scanned and reported together. --as product@version saves
+them as that release, for parts no images setting describes: a clean clone as
+its source, registry images, files, local images and SBOMs.
 
 On a terminal the findings are printed as a table. Otherwise, as in CI, they
 are printed as TSV on stdout, progress and the result as logfmt on stderr, and
@@ -35,39 +45,64 @@ a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format html writes a page to read in a browser: on a terminal it is saved
 under ~/.cache/secscan/reports and opened, otherwise it is written to stdout.`,
-		Args: cobra.MaximumNArgs(1),
+		Example: `  secscan scan                                  # the current directory
+  secscan scan shop@v1.4.2                      # a release, from any directory
+  secscan scan v1.4.2                           # a release, inside a clone of shop
+  secscan scan ghcr.io/acme/shop:1.4.2          # one image from its registry
+  secscan scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
+  secscan scan shop@v1.4.2 --format html`,
 		RunE: func(c *cobra.Command, args []string) error {
 			if err := checkFormat(format); err != nil {
 				return err
 			}
-			input := "."
-			if len(args) == 1 {
-				input = args[0]
+			if len(args) == 0 {
+				args = []string{"."}
 			}
-			return runScan(c.Context(), input, format)
+			return runScan(c.Context(), args, format, as)
 		},
 	}
 	addFormatFlag(cmd, &format)
+	cmd.Flags().StringVar(&as, "as", "", "Save the targets as one release, product@version")
 	return cmd
 }
 
-func runScan(ctx context.Context, input, format string) error {
+func runScan(ctx context.Context, inputs []string, format, as string) error {
 	d := newDisplay()
+	product, version := "", ""
+	if as != "" {
+		var ok bool
+		if product, version, ok = target.SplitRelease(as); !ok {
+			return fail(d, "Scan", fmt.Errorf("--as %q: name the release as product@version, such as shop@1.4.2", as))
+		}
+	}
 	env, closeEnv, err := environment(ctx, d)
 	if err != nil {
 		return fail(d, "Scan", err)
 	}
 	defer closeEnv()
-	t, err := target.Detect(ctx, input, env.Cwd, scan.IsTag(env.Cwd))
-	if err != nil {
-		return fail(d, "Scan", err)
+	targets := make([]target.Target, len(inputs))
+	for i, input := range inputs {
+		if targets[i], err = target.Detect(ctx, input, env.Cwd, scan.Lookup(env)); err != nil {
+			return fail(d, "Scan", err)
+		}
 	}
 	data, err := scan.OpenData(ctx, env)
 	if err != nil {
 		return fail(d, "Scan", err)
 	}
 	defer closeData(data)
-	out, err := scan.Run(ctx, env, data, t)
+	var out *scan.Outcome
+	kind := targets[0].Kind.String()
+	switch {
+	case as != "":
+		out, err = scan.SaveAs(ctx, env, data, targets, product, version)
+		kind = "release"
+	default:
+		out, err = scan.RunAll(ctx, env, data, targets)
+		if len(targets) > 1 {
+			kind = "several"
+		}
+	}
 	if err != nil {
 		return fail(d, "Scan", err)
 	}
@@ -80,7 +115,7 @@ func runScan(ctx context.Context, input, format string) error {
 	}
 	c := report.Count(out.Findings)
 	fields := countFields(c)
-	fields = append([]any{"target", out.Title, "kind", t.Kind.String(), "saved", out.Saved}, fields...)
+	fields = append([]any{"target", out.Title, "kind", kind, "saved", out.Saved}, fields...)
 	if out.Saved {
 		fields = append(fields, "new", out.Changes.New, "gone", out.Changes.Gone)
 	}

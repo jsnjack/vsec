@@ -2,8 +2,9 @@
 
 ## secscan report
 
-`secscan report <product> <release>` prints the open findings of one saved
-release from the findings history in the store. It reads nothing from the
+`secscan report <product>@<release>` (or `secscan report <product> <release>`)
+prints the open findings of one saved release from the findings history in the
+store. It reads nothing from the
 network and needs no vulnerability data: it shows the findings as of the last
 scan or rescan, and the header says when that was (`matched 2026-12-08 12:40
 UTC`). Run `secscan update && secscan rescan` first for current findings. `secscan scan` prints the same layout for

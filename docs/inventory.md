@@ -106,16 +106,20 @@ entry covers. So the entries cannot silently go stale.
 ## Archive layout
 
 Image inventories are stored by digest, so an image shipped unchanged in two
-releases, or scanned on its own first, is stored once.
+releases, or scanned on its own first, is stored once. Artifacts, the files,
+local images and SBOMs a release named with `--as` holds, are stored the same
+way: by the SHA-256 of the file, or the image id of a `podman:` or `docker:`
+image ([scan.md](scan.md#releases-named-with---as)).
 
 ```
 <archive>/images/<digest>/manifest.json
 <archive>/images/<digest>/syft.json
 <archive>/images/<digest>/go/<binary>.extract
+<archive>/artifacts/<digest>/manifest.json      # and syft.json, go/<binary>.extract
 <archive>/<product>/commits/<commit>/manifest.json
 <archive>/<product>/commits/<commit>/syft.json
 <archive>/<product>/commits/<commit>/govulncheck.json
-<archive>/<product>/releases/<release>.json     # tag, commit, image name → reference and digest
+<archive>/<product>/releases/<release>.json     # tag, commit, image name → reference and digest, artifacts
 <archive>/<product>/base/<date>.json            # later
 ```
 

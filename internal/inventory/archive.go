@@ -18,6 +18,9 @@ import (
 const (
 	KindImage  = "image"
 	KindSource = "source"
+	// KindArtifact is a file, a local image or an SBOM saved as part of a
+	// release named with --as, stored by the digest of what was read.
+	KindArtifact = "artifact"
 )
 
 // Files of an inventory directory.
@@ -75,11 +78,18 @@ type Manifest struct {
 // ImageID returns the inventory id of an image.
 func ImageID(digest string) string { return KindImage + ":" + digest }
 
+// ArtifactID returns the inventory id of an artifact.
+func ArtifactID(digest string) string { return KindArtifact + ":" + digest }
+
 // SourceID returns the inventory id of a product commit.
 func SourceID(product, commit string) string { return KindSource + ":" + product + "@" + commit }
 
 func (a *Archive) imageDir(digest string) string {
 	return filepath.Join(a.dir, "images", strings.ReplaceAll(digest, ":", "-"))
+}
+
+func (a *Archive) artifactDir(digest string) string {
+	return filepath.Join(a.dir, "artifacts", strings.ReplaceAll(digest, ":", "-"))
 }
 
 func (a *Archive) sourceDir(product, commit string) string {
@@ -99,6 +109,11 @@ func (a *Archive) Image(digest string) (*Manifest, error) {
 	return readManifest(a.imageDir(digest))
 }
 
+// Artifact returns the stored inventory of an artifact, or nil.
+func (a *Archive) Artifact(digest string) (*Manifest, error) {
+	return readManifest(a.artifactDir(digest))
+}
+
 // Source returns the stored inventory of a product commit, or nil.
 func (a *Archive) Source(product, commit string) (*Manifest, error) {
 	return readManifest(a.sourceDir(product, commit))
@@ -109,6 +124,8 @@ func (a *Archive) Read(id string) (*Manifest, error) {
 	switch {
 	case strings.HasPrefix(id, KindImage+":"):
 		return a.Image(strings.TrimPrefix(id, KindImage+":"))
+	case strings.HasPrefix(id, KindArtifact+":"):
+		return a.Artifact(strings.TrimPrefix(id, KindArtifact+":"))
 	case strings.HasPrefix(id, KindSource+":"):
 		rest := strings.TrimPrefix(id, KindSource+":")
 		at := strings.LastIndex(rest, "@")
@@ -190,6 +207,12 @@ func (a *Archive) SaveImage(m Manifest, files map[string][]byte) (*Manifest, err
 	return a.save(a.imageDir(m.Digest), m, files)
 }
 
+// SaveArtifact stores the inventory of an artifact by its digest.
+func (a *Archive) SaveArtifact(m Manifest, files map[string][]byte) (*Manifest, error) {
+	m.Kind, m.ID = KindArtifact, ArtifactID(m.Digest)
+	return a.save(a.artifactDir(m.Digest), m, files)
+}
+
 // SaveSource stores the source inventory of a product commit.
 func (a *Archive) SaveSource(m Manifest, files map[string][]byte) (*Manifest, error) {
 	m.Kind, m.ID = KindSource, SourceID(m.Product, m.Commit)
@@ -265,14 +288,25 @@ type ReleaseImage struct {
 	Missing string `json:"missing,omitempty"` // why the image could not be read
 }
 
+// ReleaseArtifact is a file, local image or SBOM of a release named with --as.
+type ReleaseArtifact struct {
+	Name      string `json:"name"`
+	Input     string `json:"input"`     // the target as given
+	Inventory string `json:"inventory"` // inventory id
+}
+
 // ReleaseRecord is what a release shipped.
 type ReleaseRecord struct {
-	Product string         `json:"product"`
-	Release string         `json:"release"`
-	Commit  string         `json:"commit"`
-	Scanned time.Time      `json:"scanned"`
-	Images  []ReleaseImage `json:"images"`
-	Source  string         `json:"source"` // source inventory id
+	Product   string            `json:"product"`
+	Release   string            `json:"release"`
+	Commit    string            `json:"commit"` // "" for a release named with --as without a directory
+	Scanned   time.Time         `json:"scanned"`
+	Images    []ReleaseImage    `json:"images"`
+	Source    string            `json:"source"` // source inventory id, "" when there is none
+	Artifacts []ReleaseArtifact `json:"artifacts,omitempty"`
+	// Composed marks a release named with --as: its parts were given on the
+	// command line rather than read from the product's settings.
+	Composed bool `json:"composed,omitempty"`
 }
 
 // SaveRelease stores a release record. A release is saved once; a later scan of

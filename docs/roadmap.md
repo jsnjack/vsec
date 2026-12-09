@@ -27,7 +27,6 @@ documents describe how they fit; this list keeps them in one place.
 | `update --source NAME` | Refresh one source only |
 | `scan --format json\|csv\|cyclonedx` | Machine-readable findings or the SBOM of any target |
 | `rescan <product>` | Rescan one product only |
-| Release scans from outside the clone | Name a product and tag anywhere, using the `remote` from the config |
 | Other image platforms | Scan every platform of a multi-platform image, not only linux/amd64 |
 | Settings for the layer cache and workers | Cache age and parallel image count, once the defaults are measured |
 | Go call paths | govulncheck's source mode at the release commit: the call path to each vulnerable function, as evidence for "called but the input is trusted" |

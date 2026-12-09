@@ -1,5 +1,6 @@
 // Package gitrepo runs git for scans: the repository top, ignored paths, whether
-// the working tree is clean, tags, files at a commit, and git archive.
+// the working tree is clean, tags, files at a commit, git archive, and the
+// mirrors release scans fetch into.
 package gitrepo
 
 import (
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -148,6 +150,91 @@ func TagCommit(ctx context.Context, top, tag string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+var (
+	fullCommit  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	shortCommit = regexp.MustCompile(`^[0-9a-f]{7,39}$`)
+)
+
+// Commit resolves a release name in the repository at dir: a tag, or else a
+// commit given by 7 to 40 hex digits. It returns "" when there is neither.
+func Commit(ctx context.Context, dir, name string) (string, error) {
+	commit, err := TagCommit(ctx, dir, name)
+	if err != nil || commit != "" || !looksLikeCommit(name) {
+		return commit, err
+	}
+	out, err := run(ctx, dir, "rev-parse", "--verify", "--quiet", name+"^{commit}")
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func looksLikeCommit(name string) bool {
+	return fullCommit.MatchString(name) || shortCommit.MatchString(name)
+}
+
+// ErrShortCommit marks a commit abbreviation that a fetch cannot use.
+var ErrShortCommit = errors.New("a commit fetched from the remote needs its full 40-character hash")
+
+// FetchRelease makes the bare repository at dir, created when missing, hold the
+// tag or full commit name of the repository at url, and returns its commit, or
+// "" when the remote has no such tag or commit. A name dir already holds is not
+// fetched again: release tags do not move. Only that commit is fetched, without
+// history, so the first release of a large repository downloads one tree.
+func FetchRelease(ctx context.Context, dir, url, name string) (string, error) {
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", fmt.Errorf("create mirror directory: %w", err)
+		}
+		if _, err := run(ctx, dir, "init", "--bare", "--quiet"); err != nil {
+			return "", err
+		}
+	}
+	if commit, err := Commit(ctx, dir, name); err != nil || commit != "" {
+		return commit, err
+	}
+	refspec := "+refs/tags/" + name + ":refs/tags/" + name
+	if fullCommit.MatchString(name) {
+		refspec = name + ":refs/secscan/" + name
+	}
+	if err := fetch(ctx, dir, url, refspec); err != nil {
+		if !missingRef(err) {
+			return "", err
+		}
+		if shortCommit.MatchString(name) {
+			return "", fmt.Errorf("%s is not a tag of %s; %w", name, url, ErrShortCommit)
+		}
+		return "", nil
+	}
+	return Commit(ctx, dir, name)
+}
+
+// fetch fetches one refspec without history and never prompts for a password,
+// so a scan in CI fails instead of waiting.
+func fetch(ctx context.Context, dir, url, refspec string) error {
+	args := []string{"-C", dir, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-write-fetch-head", url, refspec}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git fetch %s %s: %s: %w", url, refspec, strings.TrimSpace(stderr.String()), err)
+	}
+	return nil
+}
+
+// missingRef reports whether a fetch failed because the remote lacks the ref
+// or commit, rather than for access or network reasons.
+func missingRef(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "couldn't find remote ref") || strings.Contains(msg, "not our ref") ||
+		strings.Contains(msg, "unadvertised object")
 }
 
 // Show returns a file at a commit; ok is false when the commit has no such file.
