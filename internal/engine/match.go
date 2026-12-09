@@ -138,7 +138,7 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 var raters = map[string]string{
 	"alma": "AlmaLinux", "alpine": "Alpine", "amazon": "Amazon Linux", "arch": "Arch Linux", "bitnami": "Bitnami",
 	"chainguard": "Chainguard", "chainguard-libraries": "Chainguard", "debian": "Debian", "fedora": "Fedora",
-	"github": "GitHub", "govulndb": "Go", "mariner": "Azure Linux", "nvd": "NVD", "oracle": "Oracle Linux",
+	"github": "GitHub", "govulndb": "the Go vulnerability database", "mariner": "Azure Linux", "nvd": "NVD", "oracle": "Oracle Linux",
 	"photon": "Photon OS", "rhel": "Red Hat", "sles": "SUSE", "ubuntu": "Ubuntu", "wolfi": "Wolfi",
 }
 
