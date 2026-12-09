@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -44,13 +45,25 @@ var (
 )
 
 var root = &cobra.Command{
-	Use:   "vsec",
+	Use:   "vsec [TARGET...]",
 	Short: "Find known vulnerabilities in what a product ships, and keep them for every release",
 	Long: `Find known vulnerabilities in what a product ships, and keep them for every release.
 
-With no command, vsec scans the current directory, as vsec scan does.`,
-	SilenceUsage:  true,
-	SilenceErrors: true,
+Without a command, vsec is vsec scan: it scans its targets with the same flags,
+and the current directory when there are none. See vsec scan --help for what a
+TARGET can be.
+
+A target named like a command, such as a directory called update, needs a
+prefix: vsec ./update or vsec dir:update.`,
+	Example: `  vsec                                       # the current directory
+  vsec shop@v1.4.2                           # a release, from any directory
+  vsec ghcr.io/acme/shop:1.4.2 --format html # one image, as an HTML page
+  vsec update && vsec rescan                 # the daily job`,
+	Args: notACommand,
+	// Typos up to two letters off, as cobra's own unknown command error.
+	SuggestionsMinimumDistance: 2,
+	SilenceUsage:               true,
+	SilenceErrors:              true,
 }
 
 func init() {
@@ -76,12 +89,25 @@ func init() {
 		settings, err = config.Load(path, explicit)
 		return err
 	}
-	// Without a command, scan the current directory. Arguments are still
-	// checked as command names, so a mistyped command is not taken as a target.
-	root.RunE = func(c *cobra.Command, _ []string) error {
-		return runScan(c.Context(), []string{"."}, "", "")
-	}
+	addScan(root)
 	root.AddCommand(updateCommand(), scanCommand(), rescanCommand(), reportCommand())
+}
+
+// notACommand refuses a first argument that looks like a mistyped command,
+// such as scna, so vsec does not look for it as an image on Docker Hub. An
+// existing path, or an argument with / : @ or . in it, is always a target.
+func notACommand(c *cobra.Command, args []string) error {
+	if len(args) == 0 || strings.ContainsAny(args[0], "/:@.") {
+		return nil
+	}
+	if _, err := os.Stat(args[0]); err == nil {
+		return nil
+	}
+	if names := c.SuggestionsFor(args[0]); len(names) > 0 {
+		return fmt.Errorf("unknown command %q for %q\n\nDid you mean this?\n\t%s\n\nTo scan it as a target, give it a prefix, such as registry:%s",
+			args[0], c.CommandPath(), strings.Join(names, "\n\t"), args[0])
+	}
+	return nil
 }
 
 // Execute runs the command line, cancelled by an interrupt or SIGTERM.

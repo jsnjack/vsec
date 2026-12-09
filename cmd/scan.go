@@ -19,7 +19,6 @@ import (
 )
 
 func scanCommand() *cobra.Command {
-	var format, as string
 	cmd := &cobra.Command{
 		Use:   "scan [TARGET...]",
 		Short: "Scan directories (default .), releases, images or SBOMs",
@@ -51,19 +50,26 @@ under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
   vsec scan ghcr.io/acme/shop:1.4.2          # one image from its registry
   vsec scan . ghcr.io/acme/shop:1.4.2 --as shop@1.4.2
   vsec scan shop@v1.4.2 --format html`,
-		RunE: func(c *cobra.Command, args []string) error {
-			if err := checkFormat(format); err != nil {
-				return err
-			}
-			if len(args) == 0 {
-				args = []string{"."}
-			}
-			return runScan(c.Context(), args, format, as)
-		},
 	}
-	addFormatFlag(cmd, &format)
-	cmd.Flags().StringVar(&as, "as", "", "Save the targets as one release, product@version")
+	addScan(cmd)
 	return cmd
+}
+
+// addScan makes c scan its arguments as targets, with scan's flags. Both
+// vsec scan and vsec without a command use it, so they cannot drift apart.
+func addScan(c *cobra.Command) {
+	var format, as string
+	c.RunE = func(c *cobra.Command, args []string) error {
+		if err := checkFormat(format); err != nil {
+			return err
+		}
+		if len(args) == 0 {
+			args = []string{"."}
+		}
+		return runScan(c.Context(), args, format, as)
+	}
+	addFormatFlag(c, &format)
+	c.Flags().StringVar(&as, "as", "", "Save the targets as one release, product@version")
 }
 
 func runScan(ctx context.Context, inputs []string, format, as string) error {

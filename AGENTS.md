@@ -100,7 +100,7 @@ them ([docs/roadmap.md](docs/roadmap.md)).
 ```
 vsec update                       # refresh all vulnerability data, in parallel
 vsec scan [TARGET...]             # directory (default .), product@version, image or SBOM
-vsec                              # the same as vsec scan: the current directory
+vsec [TARGET...]                  # the same as vsec scan
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
 ```
@@ -109,7 +109,8 @@ Flags: the standard ones on the root command, `--config`/`-c`,
 `--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` on `scan`
 and `report`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report));
 and `--as product@version` on `scan`, to save its targets as one release
-([docs/scan.md](docs/scan.md#releases-named-with---as)).
+([docs/scan.md](docs/scan.md#releases-named-with---as)). `vsec` without a
+command is `vsec scan`, with the same targets and flags.
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
 stale data, a data source that failed to update and an image that could not be
@@ -135,6 +136,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - `scan` detects each target's kind, as Grype and Syft do; with no argument it
   scans the current directory. A release is `product@version`, so it means the
   same in any directory and in CI; a bare tag is a shorthand inside a clone.
+- `vsec` without a command is `vsec scan`, built from the same code
+  (`cmd.addScan`), because scanning is the common use. A first argument that
+  is no existing path and is one or two letters off a command name, such as
+  `scna`, is refused as a typo; otherwise vsec would look for it as an image
+  on Docker Hub. A target named like a command needs a prefix (`./update`,
+  `dir:update`).
 - A release's images are reference templates (`images`, with `image_names`
   for a list kept in the repository), not one built-in pipeline. Anything a
   template cannot describe is saved with `--as` from the targets themselves.

@@ -2,14 +2,17 @@
 
 `vsec scan [TARGET...]` finds the vulnerabilities in its targets and prints
 them in the report layout ([reports.md](reports.md)). With no argument it scans
-the current directory, and so does `vsec` with no command. Several targets are scanned one after another and
-reported together; `--as product@version` saves them as one release
+the current directory. `vsec` without a command is the same command, with the
+same targets and flags: `vsec shop@v1.4.2` is `vsec scan shop@v1.4.2`. A
+target named like a command, such as a directory called `update`, then needs a
+prefix: `vsec ./update`. Several targets are scanned one after another and reported
+together; `--as product@version` saves them as one release
 ([Releases named with --as](#releases-named-with---as)). It works from the data
 `vsec update` stored and refuses stale data ([data.md](data.md#freshness)).
 
 ```
 vsec scan                                  # the current directory
-vsec                                       # the same
+vsec                                       # the same, without the command
 vsec scan shop@v1.4.2                      # a release, from any directory
 vsec scan v1.4.2                           # a release, inside a clone of shop
 vsec scan ghcr.io/acme/shop:1.4.2          # one image from its registry
