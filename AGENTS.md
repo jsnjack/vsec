@@ -195,7 +195,7 @@ vsec reads the logins `podman login` and `docker login` already saved.
   rule-based "act now" label was tried and dropped: it hid the facts it came
   from. Impact holds only the CVSS facts, which describe the vulnerability
   anywhere; a separate Affected column holds the evidence about the product
-  (govulncheck's call or linked function, or only the version), because the
+  (govulncheck's call or linked function, or unknown), because the
   two in one cell read as one claim.
 - Company-specific settings (registries, products, customers) live in the
   product repository's `.vsec.toml` or the user config, never in this
@@ -251,6 +251,11 @@ vsec reads the logins `podman login` and `docker login` already saved.
   for the same release), and govulncheck misreads them too.
   `engine.GoReleaseVersion` and `govuln.NormalizeGoVersion` cut them to
   `go1.27.4`; keep both when upgrading either library.
+- Only Go advisories name the vulnerable functions (vuln.go.dev, for every
+  entry). GitHub's `vulnerable_functions` field was empty in all of the 500
+  newest reviewed pip and npm advisories (December 2026), and OSV has none for
+  PyPI or npm, so vsec shows Python and npm findings as "Unknown, code not
+  checked". osv-scanner's call analysis covers only Go and Rust.
 - Syft does not record Go symbols in SBOMs, so Grype keeps every Go advisory
   of a linked module; govulncheck on the saved extracts decides reachability.
 - `CREATE TABLE IF NOT EXISTS` adds no column to an existing store: list a new

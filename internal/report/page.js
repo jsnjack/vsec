@@ -32,19 +32,19 @@
   const REACH = { called: "vulnerable code called", present: "vulnerable code linked", "not-present": "vulnerable code not used" };
   // How strongly the product is affected, strongest first: the Affected
   // column, its chips and its sort. The row's data names one of these.
-  const AFF = ["called", "linked", "version", "unused", "not-shipped", "rejected"];
-  const AFF_LABEL = { called: "Confirmed", linked: "Likely", version: "By version", unused: "Not affected", "not-shipped": "Not shipped", rejected: "Not affected" };
-  const AFF_NOTE = { called: "code called", linked: "code in the binary", version: "code not checked", unused: "code not used", "not-shipped": "tests or development", rejected: "CVE rejected" };
-  const AFF_CHIP = { called: "Confirmed", linked: "Likely", version: "By version", unused: "Code not used", "not-shipped": "Not shipped", rejected: "CVE rejected" };
+  const AFF = ["called", "linked", "unknown", "unused", "not-shipped", "rejected"];
+  const AFF_LABEL = { called: "Confirmed", linked: "Likely", unknown: "Unknown", unused: "Not affected", "not-shipped": "Not shipped", rejected: "Not affected" };
+  const AFF_NOTE = { called: "code called", linked: "code in the binary", unknown: "code not checked", unused: "code not used", "not-shipped": "tests or development", rejected: "CVE rejected" };
+  const AFF_CHIP = { called: "Confirmed", linked: "Likely", unknown: "Unknown", unused: "Code not used", "not-shipped": "Not shipped", rejected: "CVE rejected" };
   const AFF_HINT = {
     called: "govulncheck traced a call from your Go code to the vulnerable function: the product uses it.",
     linked: "The Go binary contains the vulnerable function. The Go linker leaves out code that nothing can reach, so it is probably used, but govulncheck cannot tell from a binary whether it is called. A scan of the source can confirm it.",
-    version: "The installed version is in the advisory's vulnerable range, and nothing checked whether the product uses the vulnerable code. vsec checks code only for Go, with govulncheck, and only for advisories in the Go vulnerability database. Treat it as affected until someone checks.",
+    unknown: "Nothing checked whether the product uses the vulnerable code; only the installed version is in the advisory's vulnerable range. vsec checks code only for Go, with govulncheck, and only for advisories in the Go vulnerability database: Python and npm advisories do not name the vulnerable function. Treat it as affected until someone checks.",
     unused: "govulncheck found that the product does not use the vulnerable code: the binary does not contain the function, or the source never calls it.",
     "not-shipped": "Used only for tests, development or the build: a development dependency, a Go module only tests use, or a file listed in not_shipped in .vsec.toml. What you ship does not contain it.",
     rejected: "Whoever assigned the CVE withdrew it, for example as a duplicate or as no vulnerability.",
   };
-  const AFF_VAR = { called: "--critical", linked: "--high", version: "--muted", unused: "--faint", "not-shipped": "--faint", rejected: "--faint" };
+  const AFF_VAR = { called: "--critical", linked: "--high", unknown: "--muted", unused: "--faint", "not-shipped": "--faint", rejected: "--faint" };
 
   // Who can attack, from the CVSS vector, in plain words for a hover.
   const ACCESS_HINT = {
@@ -227,9 +227,9 @@
     prob: bucket(r),
     title: summary(r.details.description),
     irank: impactRank(r),
-    affected: r.affected || "version",
+    affected: r.affected || "unknown",
     text: [r.package, ...(r.packages || []), r.version, r.ecosystem, r.status, r.advisory || "",
-      r.details.description || "", impactText(r.details.cia), r.details.access || "", AFF_LABEL[r.affected || "version"], AFF_NOTE[r.affected || "version"],
+      r.details.description || "", impactText(r.details.cia), r.details.access || "", AFF_LABEL[r.affected || "unknown"], AFF_NOTE[r.affected || "unknown"],
       ...(r.details.cwes || []), ...r.ids, ...r.found, ...r.locations].join("\n").toLowerCase(),
   }));
   const ecosystems = [...new Set(rows.map((r) => r.ecosystem))].sort();
@@ -504,7 +504,7 @@
     const add = (term, ...value) => settings.append(el("dt", { text: term }), el("dd", null, ...value));
     add("Severity", "The rating of the record that matched: the distribution's own for its packages, GitHub's for a GHSA, NVD's otherwise. Hover it to see who rated it. The CVSS base score sits beside it; a score in another band names its source, such as NVD 6.5.");
     add("Impact", "From the CVSS vector, so it describes the vulnerability wherever it occurs, not your product. What an attack could do: full compromise, disclosure, tampering, denial of service, or partial forms of them. Who can attack: remote, unauthenticated (anyone who can send it data over a network, without a login or anyone's help); remote, needs login; remote, needs user action; adjacent network; local; physical. Hover the words for more.");
-    add("Affected", "How strongly your product is affected. Confirmed: govulncheck traced a call from your Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. By version: the installed version is in the vulnerable range, and nothing checked the code; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
+    add("Affected", "How strongly your product is affected. Confirmed: govulncheck traced a call from your Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. Unknown: nothing checked the code, and only the installed version is in the vulnerable range; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
     add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
     add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
       ? "known exploited counts as likely, EPSS of at least " + percent(POSSIBLE) + " as possible"
@@ -665,7 +665,7 @@
   // affectedCell says how strongly the product is affected, and from what
   // evidence: govulncheck for Go, the version for everything else.
   function affectedCell(r) {
-    const a = r.affected || "version";
+    const a = r.affected || "unknown";
     return el("td", { class: "affected aff-" + a, title: AFF_LABEL[a] + ", " + AFF_NOTE[a] + ": " + AFF_HINT[a] },
       el("span", { class: "aff-what", text: AFF_LABEL[a] }), el("span", { class: "aff-why", text: AFF_NOTE[a] }));
   }
@@ -786,7 +786,7 @@
     const x = r.details || {};
     const risk = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => risk.append(el("dt", { text: term }), el("dd", null, ...value));
-    const aff = r.affected || "version";
+    const aff = r.affected || "unknown";
     add("Affected", el("b", { text: AFF_LABEL[aff] }), ", " + AFF_NOTE[aff], el("span", { class: "muted", text: " · " + AFF_HINT[aff] }));
     add("Severity", el("b", { text: SEV_LABEL[r.severity] }), r.severity_from ? ", rated by " + r.severity_from : "",
       scoreDisagrees(r) ? el("span", { class: "muted", text: " · " + (cvssFrom(x.cvss_source) || "CVSS") + " scores it " + x.cvss_score.toFixed(1) + ", " + scoreBand(x.cvss_score) }) : null);

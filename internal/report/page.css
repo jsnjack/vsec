@@ -242,7 +242,7 @@ td.affected { white-space: nowrap; }
 .aff-why { display: block; font-size: 12px; color: var(--muted); }
 .aff-called .aff-what { color: var(--critical); }
 .aff-linked .aff-what { color: var(--high); }
-.aff-version .aff-what { font-weight: 500; }
+.aff-unknown .aff-what { font-weight: 500; }
 .status-quiet { color: var(--faint); font-style: italic; }
 .via { display: block; font-size: 12px; }
 .found { color: var(--muted); overflow-wrap: break-word; }

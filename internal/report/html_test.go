@@ -34,8 +34,8 @@ func TestPageData(t *testing.T) {
 	if len(openssl.Findings) != 3 || openssl.Findings[0].FirstSeen != "2026-11-02" || openssl.Findings[1].FirstSeen != "" {
 		t.Errorf("openssl findings: %+v", openssl.Findings)
 	}
-	if openssl.Affected != "version" {
-		t.Errorf("openssl row: affected %q, want version: an RPM has no code check", openssl.Affected)
+	if openssl.Affected != "unknown" {
+		t.Errorf("openssl row: affected %q, want unknown: an RPM has no code check", openssl.Affected)
 	}
 	if r := byPkg["jest GHSA-x"]; r.State != "not-shipped" || r.Fixable || r.Affected != "not-shipped" {
 		t.Errorf("jest row: %+v", r)
@@ -249,7 +249,7 @@ func TestVersionStep(t *testing.T) {
 }
 
 // A row says how strongly the product is affected, from its strongest
-// evidence: a call beats a linked function, which beats a version match.
+// evidence: a call beats a linked function, which beats no check at all.
 func TestAffectedOf(t *testing.T) {
 	cases := []struct {
 		row  pageRow
@@ -257,7 +257,7 @@ func TestAffectedOf(t *testing.T) {
 	}{
 		{pageRow{State: "open", Reach: findings.ReachCalled}, "called"},
 		{pageRow{State: "open", Reach: findings.ReachPresent}, "linked"},
-		{pageRow{State: "open"}, "version"},
+		{pageRow{State: "open"}, "unknown"},
 		{pageRow{State: "not-shipped", Reach: findings.ReachCalled}, "not-shipped"},
 		{pageRow{State: "not-affected"}, "unused"},
 		{pageRow{State: "not-affected", Details: pageDetails{Status: findings.StatusRejected}}, "rejected"},

@@ -393,8 +393,9 @@ func locationCounts(list []findings.Finding) []pageLocation {
 // affectedOf says how strongly the product is affected by a row, from the
 // strongest evidence there is. Open rows: "called" when govulncheck traced a
 // call from the source to the vulnerable function, "linked" when a binary
-// contains it, and "version" when only the version is in the vulnerable
-// range, which is all there is for any package but Go. Other rows:
+// contains it, and "unknown" when nothing checked the code and only the
+// version is in the vulnerable range, which is all there is for any package
+// but Go. Other rows:
 // "not-shipped", "rejected" for a withdrawn CVE, and "unused" when
 // govulncheck found the vulnerable code neither linked nor called.
 func affectedOf(r pageRow) string {
@@ -410,5 +411,5 @@ func affectedOf(r pageRow) string {
 	case r.Reach == findings.ReachPresent:
 		return "linked"
 	}
-	return "version"
+	return "unknown"
 }

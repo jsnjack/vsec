@@ -155,9 +155,10 @@ three facts a security engineer weighs, and orders the rows by them:
 
 Beside them, the Affected column says how strongly the product itself is
 affected, from govulncheck's reachability for Go: confirmed when the source
-calls the vulnerable function, likely when a binary contains it, and "by
-version" when only the version matches, which is all there is for every
-other package. It is evidence, not a verdict, and it does not change the
+calls the vulnerable function, likely when a binary contains it, and
+unknown when nothing checked the code and only the version matches, which
+is all there is for every other package: Python and npm advisories do not
+name the vulnerable function. It is evidence, not a verdict, and it does not change the
 order of the rows.
 
 The rows sort by probability: known exploited first, then by EPSS, then by

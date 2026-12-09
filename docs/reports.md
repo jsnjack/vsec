@@ -93,10 +93,11 @@ source package share a row (curl and libcurl4), because one update fixes them.
   evidence there is. "Confirmed, code called" when govulncheck traced a call
   from the Go source to the vulnerable function; "Likely, code in the binary"
   when a Go binary contains it, which the Go linker keeps only when something
-  can reach it; "By version, code not checked" when only the installed
-  version is in the vulnerable range, which is all vsec knows for packages
-  other than Go and for Go advisories missing from the Go vulnerability
-  database. The other tabs show "Not affected, code not used", "Not
+  can reach it; "Unknown, code not checked" when only the installed version
+  is in the vulnerable range, which is all vsec knows for packages other
+  than Go and for Go advisories missing from the Go vulnerability database.
+  Python and npm advisories do not name the vulnerable function, so no tool
+  can check calls for them without rules of its own. The other tabs show "Not affected, code not used", "Not
   affected, CVE rejected" and "Not shipped".
 - Probability: "exploited" when CISA lists the vulnerability as known
   exploited; otherwise EPSS, the chance of exploitation anywhere in the next

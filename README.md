@@ -205,7 +205,7 @@ the product is affected.
 | --- | --- |
 | Severity | The rating of the record that matched (Debian's for a Debian package, GitHub's for a GHSA, Bodhi's for Fedora), named on hover, with the CVSS base score; a score that disagrees names its source, such as "NVD 9.8" |
 | Impact | What an attack does (full compromise, disclosure, tampering, denial of service) and who can attack, from the CVSS vector: the vulnerability in general |
-| Affected | Whether your product uses the vulnerable code: confirmed when govulncheck finds your Go code calls it, likely when a Go binary contains it, "by version" when only the version matches, as for every package but Go |
+| Affected | Whether your product uses the vulnerable code: confirmed when govulncheck finds your Go code calls it, likely when a Go binary contains it, "unknown" when nothing checked the code and only the version matches, as for every package but Go |
 | Probability | "exploited" for a CISA KEV listing, otherwise the EPSS chance of exploitation in the next 30 days with its percentile |
 
 The rows sort by probability, then severity. A risk map above the table counts
