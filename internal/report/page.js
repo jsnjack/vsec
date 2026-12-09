@@ -545,10 +545,10 @@
         ondblclick: changed(() => { state.sev = new Set([s]); }) },
       el("span", { class: "dot", style: "background: " + sevColor(s) }), SEV_LABEL[s], el("span", { class: "n", text: fmt(n) }));
     }).filter(Boolean));
-    // Only the values the rows have: the other states' values would show 0.
+    // Only the values the tab's rows have: Open has no "Code not used".
     $("affected").replaceChildren(...AFF.map((a) => {
+      if (!rows.some((r) => r.affected === a && (state.state === "all" || r.state === state.state))) return null;
       const n = rows.filter((r) => r.affected === a && passes(r, "aff")).length;
-      if (!n && state.aff.has(a)) return null;
       return el("button", { class: "chip toggle", "aria-pressed": String(state.aff.has(a)), title: AFF_HINT[a] + "\nClick: show or hide. Double-click: only this.",
         onclick: changed(() => { state.aff.has(a) ? state.aff.delete(a) : state.aff.add(a); }),
         ondblclick: changed(() => { state.aff = new Set([a]); }) },
