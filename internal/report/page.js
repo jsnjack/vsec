@@ -140,6 +140,11 @@
   function extLink(url, text) {
     return el("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: text, onclick: (e) => e.stopPropagation() });
   }
+  // breakable lets a path or a module name wrap only after a slash, as
+  // "github.com/andybalholm/ brotli", never inside a name.
+  function breakable(s) {
+    return s.split("/").flatMap((part, i, all) => (i < all.length - 1 ? [part + "/", document.createElement("wbr")] : [part]));
+  }
   function pill(sev) {
     return el("span", { class: "sev-pill", sev: sev, text: SEV_LABEL[sev] });
   }
@@ -611,7 +616,7 @@
   function foundCell(r) {
     const td = el("td", { class: "found col-found" });
     if (!r.found.length) return td;
-    td.append(r.found[0]);
+    td.append(...breakable(r.found[0]));
     if (r.found.length > 1) td.append(el("span", { class: "plus", title: r.found.join("\n"), text: "+" + fmt(r.found.length - 1) }));
     return td;
   }
@@ -650,8 +655,9 @@
       td.append(el("span", { class: "impact-what unscored", title: "No CVSS vector in the data: what an attack could do is unknown", text: "not scored" }));
     }
     if (x.access) {
-      td.append(el("span", { class: "impact-who" + (x.access === "remote, unauthenticated" ? " remote" : ""), title: accessHint(x),
-        text: x.access + ((x.conditions || []).includes("hard to exploit") ? ", hard to exploit" : "") }));
+      // "hard to exploit" wraps to its own line before the access phrase does.
+      td.append(el("span", { class: "impact-who" + (x.access === "remote, unauthenticated" ? " remote" : ""), title: accessHint(x) },
+        el("span", { text: x.access }), (x.conditions || []).includes("hard to exploit") ? [", ", el("span", { text: "hard to exploit" })] : null));
     }
     return td;
   }
@@ -835,7 +841,7 @@
         onclick: () => { open ? expanded.delete(r.index) : expanded.add(r.index); renderRows(); } },
       severityCell(r), vuln, impactCell(r), probCell(r),
       el("td", null, el("span", { class: "pkg", role: "button", title: "Show only " + r.package,
-        onclick: (e) => { e.stopPropagation(); state.q = "package:" + r.package; saveHash(); render(); } }, r.package),
+        onclick: (e) => { e.stopPropagation(); state.q = "package:" + r.package; saveHash(); render(); } }, breakable(r.package)),
       el("span", { class: "ver", text: r.version }), el("span", { class: "eco", text: r.ecosystem }),
         r.packages ? el("span", { class: "also", title: "Built from the same source package, and fixed by the same update", text: "also " + r.packages.join(", ") }) : null),
       affectedCell(r), fixCell(r), foundCell(r));

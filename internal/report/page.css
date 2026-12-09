@@ -54,7 +54,7 @@ button, input, select { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 
-.top, main, footer { max-width: 1440px; margin: 0 auto; padding: 0 28px; }
+.top, main, footer { max-width: 1800px; margin: 0 auto; padding: 0 28px; }
 .top { padding-top: 28px; padding-bottom: 8px; }
 .brand {
   display: flex; align-items: center; gap: 8px;
@@ -208,7 +208,7 @@ td.prob { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .desc { white-space: pre-line; }
 td.exposure-internet, .exposure-internet { color: var(--high); font-weight: 600; }
 .guide { padding: 0 18px 14px; max-width: 120ch; }
-.pkg { font-weight: 600; word-break: break-word; cursor: pointer; }
+.pkg { font-weight: 600; cursor: pointer; }
 .pkg:hover { color: var(--accent); text-decoration: underline; }
 .ver { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin-left: 6px; }
 .also { display: block; font-size: 12px; color: var(--muted); }
@@ -227,12 +227,14 @@ td.fix { min-width: 180px; max-width: 240px; }
 .score { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .score.off { font-weight: 500; white-space: nowrap; }
 .vline { white-space: nowrap; }
-.vtitle { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; max-width: 250px; }
+.vtitle { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px;
+  max-width: clamp(160px, 100vw - 1150px, 460px); }
 td.impact { min-width: 150px; }
 .impact-what { display: block; font-weight: 600; line-height: 1.35; }
 .impact-what.serious { color: var(--fg); }
 .impact-what.unscored { color: var(--faint); font-weight: 400; font-style: italic; }
-.impact-who { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.impact-who { display: block; font-size: 12px; color: var(--muted); }
+.impact-who > span { white-space: nowrap; }
 .impact-who.remote { color: var(--high); font-weight: 600; }
 .col-aff { width: 120px; }
 td.affected { white-space: nowrap; }
