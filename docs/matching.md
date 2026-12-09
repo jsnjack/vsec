@@ -149,7 +149,7 @@ three facts a security engineer weighs, and orders the rows by them:
 
 | Signal | From | Shown as |
 |---|---|---|
-| Severity | The advisory, with the CVSS base score | The Severity column |
+| Severity | The rating of the record that matched: the distribution's own for its packages (Debian, AlmaLinux, Fedora's Bodhi), GitHub's for a GHSA, NVD's for a CPE match; the highest when several match. vsec computes none | The Severity column, with who rated it on hover, and the CVSS base score |
 | Impact | The CVSS vector: what an attack does to confidentiality, integrity and availability, and who can attack (network or local, login, a user's help); for Go, govulncheck's verdict | The Impact column, such as "full compromise, remote, unauthenticated"; the details add the levels, high attack complexity and a changed scope |
 | Probability | EPSS, the chance of exploitation anywhere in the next 30 days, and CISA's KEV catalog | The Probability column: "exploited" for KEV, otherwise EPSS with its percentile and a bar |
 
@@ -169,6 +169,11 @@ these signals and the image's exposure. The label was louder than the facts
 it came from and asked readers to learn the rule, so the report now shows the
 facts.
 
+- The CVSS score is a second rater's, usually NVD's or the CNA's, and can
+  disagree with the severity: Debian rates negligible some CVEs that NVD
+  scores 6.5 or even 9.8, judging them for its own packages
+  (security-tracker.debian.org gives its reasons). The page then names the
+  score's source, "NVD 9.8", so the mismatch explains itself.
 - Rows without a score sort last, because EPSS scores only CVE ids. Sort by
   severity or impact, or use the map's last column, to see them.
 - A finding is not affected when its package is not shipped, govulncheck

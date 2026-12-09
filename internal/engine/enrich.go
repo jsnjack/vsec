@@ -74,6 +74,9 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 			found = append(found, m)
 			if f.Severity == findings.Unknown {
 				f.Severity = severity(m)
+				if f.Severity != findings.Unknown {
+					f.SeverityFrom = raterOf(m.Namespace)
+				}
 			}
 			f.KEV = f.KEV || len(m.KnownExploited) > 0
 			for _, e := range m.EPSS {

@@ -78,7 +78,10 @@ table's in two ways: each vulnerability has its own row, also without a fix,
 so each shows its own impact; and the binary packages of one distribution
 source package share a row (curl and libcurl4), because one update fixes them.
 
-- Severity with the CVSS base score.
+- Severity, as the record that matched rates it, with who rated it on hover
+  (Debian, GitHub, Fedora, NVD), and the CVSS base score. When the score
+  falls in another band, it names its source: "Negligible NVD 6.5", or
+  "CNA" for the CVE's own numbering authority.
 - The vulnerability's id and the first sentence of its description.
 - Impact: what an attack could do (full compromise, disclosure, tampering,
   denial of service, partial or not) and who can attack (remote and

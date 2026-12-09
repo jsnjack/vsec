@@ -161,6 +161,7 @@ func TestPageRows(t *testing.T) {
 	}
 	curl, libcurl := deb("curl", "CVE-2023-38545"), deb("libcurl4", "CVE-2023-38545")
 	libcurl.SourcePackage = "curl"
+	libcurl.SeverityFrom = "Debian" // curl's finding names no rater
 	curl.Details = findings.Details{Description: "SOCKS5 heap overflow.", CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", CVSSScore: 9.8}
 	noFix := func(id, cvss string) findings.Finding {
 		return findings.Finding{Location: "source", Ecosystem: "go", Package: "github.com/blakesmith/ar", Version: "v0.0.0-20190502131153-809d4375e1fb",
@@ -187,6 +188,9 @@ func TestPageRows(t *testing.T) {
 	}
 	if c.Details.Access != "remote, unauthenticated" || strings.Join(c.Details.CIA, "/") != "high/high/high" || c.Details.Description != "SOCKS5 heap overflow." {
 		t.Errorf("curl details: %+v", c.Details)
+	}
+	if r := byID["CVE-2023-38545"]; r.SeverityFrom != "Debian" {
+		t.Errorf("curl row: severity from %q, want Debian, libcurl4's rater", r.SeverityFrom)
 	}
 	if r := byID["GO-2026-6905"]; strings.Join(r.Details.CIA, "/") != "none/none/high" || r.Reach != findings.ReachCalled || r.Status != "no fix yet" {
 		t.Errorf("denial of service row: cia %v, reach %q, status %q", r.Details.CIA, r.Reach, r.Status)

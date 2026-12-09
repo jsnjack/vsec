@@ -127,3 +127,19 @@ func TestEcosystemOf(t *testing.T) {
 		}
 	}
 }
+
+func TestRaterOf(t *testing.T) {
+	for namespace, want := range map[string]string{
+		"debian:distro:debian:11":    "Debian",
+		"github:language:javascript": "GitHub",
+		"rhel:distro:redhat:9":       "Red Hat",
+		"alma:distro:almalinux:10":   "AlmaLinux",
+		"nvd:cpe":                    "NVD",
+		"hummingbird:distro:x:1":     "hummingbird", // a provider without a name: its id
+		"":                           "",
+	} {
+		if got := raterOf(namespace); got != want {
+			t.Errorf("raterOf(%q) = %q, want %q", namespace, got, want)
+		}
+	}
+}

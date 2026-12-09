@@ -223,6 +223,7 @@ td.fix { min-width: 180px; max-width: 240px; }
 .nofix { color: var(--high); font-weight: 600; }
 .nofix-do { display: block; font-size: 12px; font-weight: 500; }
 .score { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.score.off { font-weight: 500; white-space: nowrap; }
 .vline { white-space: nowrap; }
 .vtitle { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; max-width: 320px; }
 td.impact { min-width: 150px; }

@@ -99,6 +99,9 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 	// Grype attaches the metadata (severity, KEV, EPSS, CVSS, …) to each vulnerability.
 	meta := v.Metadata
 	f.Severity = severity(meta)
+	if f.Severity != findings.Unknown {
+		f.SeverityFrom = raterOf(meta.Namespace)
+	}
 	if meta != nil {
 		f.KEV = len(meta.KnownExploited) > 0
 		for _, e := range meta.EPSS {
@@ -128,6 +131,25 @@ func (d *DB) finding(m match.Match, location string) findings.Finding {
 		f.FixState = findings.FixWontFix
 	}
 	return f
+}
+
+// raters name the Grype providers whose severity a finding shows; any other
+// provider is shown by its id.
+var raters = map[string]string{
+	"alma": "AlmaLinux", "alpine": "Alpine", "amazon": "Amazon Linux", "arch": "Arch Linux", "bitnami": "Bitnami",
+	"chainguard": "Chainguard", "chainguard-libraries": "Chainguard", "debian": "Debian", "fedora": "Fedora",
+	"github": "GitHub", "govulndb": "Go", "mariner": "Azure Linux", "nvd": "NVD", "oracle": "Oracle Linux",
+	"photon": "Photon OS", "rhel": "Red Hat", "sles": "SUSE", "ubuntu": "Ubuntu", "wolfi": "Wolfi",
+}
+
+// raterOf names who rated a Grype record's severity, from the record's
+// namespace, such as debian:distro:debian:11 or github:language:javascript.
+func raterOf(namespace string) string {
+	provider, _, _ := strings.Cut(namespace, ":")
+	if name := raters[provider]; name != "" {
+		return name
+	}
+	return provider
 }
 
 func severity(meta *vulnerability.Metadata) findings.Severity {

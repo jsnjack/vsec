@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS findings (
 	epss           REAL NOT NULL,
 	paths          TEXT NOT NULL,
 	fix_date       TEXT NOT NULL DEFAULT '',
+	severity_from  TEXT NOT NULL DEFAULT '',
 	first_seen     INTEGER NOT NULL REFERENCES snapshots(id),
 	last_seen      INTEGER NOT NULL REFERENCES snapshots(id),
 	gone_at        INTEGER REFERENCES snapshots(id),
@@ -180,6 +181,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 // created before gets them when it is opened; CREATE TABLE has them already.
 var addedColumns = []struct{ table, column, definition string }{
 	{"findings", "fix_date", "TEXT NOT NULL DEFAULT ''"},
+	{"findings", "severity_from", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // addColumns adds the columns an older store lacks, in one transaction, so two

@@ -209,7 +209,7 @@ func crossCheck(grype, fedora []Finding) CrossCheck {
 			confirmed[gi] = true
 			g := grype[gi]
 			if f.Severity == Unknown {
-				f.Severity = g.Severity
+				f.Severity, f.SeverityFrom = g.Severity, g.SeverityFrom
 			}
 			f.KEV = f.KEV || g.KEV
 			f.EPSS = max(f.EPSS, g.EPSS)
@@ -292,7 +292,11 @@ func combine(a, b Finding) Finding {
 	out.Aliases = union(ids(a), ids(b))
 	out.GoReport = max(a.GoReport, b.GoReport)
 	out.Paths = union(a.Paths, b.Paths)
-	out.Severity = max(a.Severity, b.Severity)
+	// The highest severity, with whoever rated it.
+	out.Severity, out.SeverityFrom = a.Severity, a.SeverityFrom
+	if b.Severity > a.Severity || (b.Severity == a.Severity && a.SeverityFrom == "") {
+		out.Severity, out.SeverityFrom = b.Severity, b.SeverityFrom
+	}
 	out.KEV = a.KEV || b.KEV
 	out.EPSS = max(a.EPSS, b.EPSS)
 	out.Details.Fill(other.Details)

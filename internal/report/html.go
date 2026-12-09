@@ -96,31 +96,32 @@ type pageCounts struct {
 
 // pageRow is a row of the terminal table, with the findings it stands for.
 type pageRow struct {
-	Severity  string        `json:"severity"`
-	Package   string        `json:"package"`
-	Version   string        `json:"version"`
-	Ecosystem string        `json:"ecosystem"`
-	Packages  []string      `json:"packages,omitempty"` // the other binary packages of its source package
-	ID        string        `json:"id"`
-	IDs       []string      `json:"ids"` // every id of its findings, ID first
-	Status    string        `json:"status"`
-	State     string        `json:"state"` // open, not-shipped or not-affected
-	Fixable   bool          `json:"fixable,omitempty"`
-	FixRoute  string        `json:"fix_route,omitempty"` // rebuild, patch, minor, major or upgrade
-	FixTo     string        `json:"fix_to,omitempty"`    // the fixed version FixRoute leads to
-	Reach     string        `json:"reach,omitempty"`     // govulncheck's strongest reachability of its open findings
-	FixDate   string        `json:"fix_date,omitempty"`  // when the fix was released
-	KEV       bool          `json:"kev,omitempty"`
-	EPSS      float64       `json:"epss,omitempty"`
-	Advisory  string        `json:"advisory,omitempty"`
-	NVD       bool          `json:"nvd,omitempty"`
-	Due       string        `json:"due,omitempty"`      // the earliest deadline of its open findings
-	DueDays   int           `json:"due_days,omitempty"` // days left until Due; negative when overdue
-	Overdue   bool          `json:"overdue,omitempty"`
-	Details   pageDetails   `json:"details"`
-	Found     []string      `json:"found"`     // files of a source scan, or images
-	Locations []string      `json:"locations"` // inventories: "source" or an image
-	Findings  []pageFinding `json:"findings"`
+	Severity     string        `json:"severity"`
+	SeverityFrom string        `json:"severity_from,omitempty"` // who rated the severity: Debian, GitHub, NVD, …
+	Package      string        `json:"package"`
+	Version      string        `json:"version"`
+	Ecosystem    string        `json:"ecosystem"`
+	Packages     []string      `json:"packages,omitempty"` // the other binary packages of its source package
+	ID           string        `json:"id"`
+	IDs          []string      `json:"ids"` // every id of its findings, ID first
+	Status       string        `json:"status"`
+	State        string        `json:"state"` // open, not-shipped or not-affected
+	Fixable      bool          `json:"fixable,omitempty"`
+	FixRoute     string        `json:"fix_route,omitempty"` // rebuild, patch, minor, major or upgrade
+	FixTo        string        `json:"fix_to,omitempty"`    // the fixed version FixRoute leads to
+	Reach        string        `json:"reach,omitempty"`     // govulncheck's strongest reachability of its open findings
+	FixDate      string        `json:"fix_date,omitempty"`  // when the fix was released
+	KEV          bool          `json:"kev,omitempty"`
+	EPSS         float64       `json:"epss,omitempty"`
+	Advisory     string        `json:"advisory,omitempty"`
+	NVD          bool          `json:"nvd,omitempty"`
+	Due          string        `json:"due,omitempty"`      // the earliest deadline of its open findings
+	DueDays      int           `json:"due_days,omitempty"` // days left until Due; negative when overdue
+	Overdue      bool          `json:"overdue,omitempty"`
+	Details      pageDetails   `json:"details"`
+	Found        []string      `json:"found"`     // files of a source scan, or images
+	Locations    []string      `json:"locations"` // inventories: "source" or an image
+	Findings     []pageFinding `json:"findings"`
 }
 
 // pageDetails describe the row's vulnerability, for its expanded view.
@@ -238,6 +239,9 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 			}
 			pr.Findings = append(pr.Findings, pf)
 			pr.EPSS = max(pr.EPSS, f.EPSS)
+			if f.Severity == r.severity && pr.SeverityFrom == "" {
+				pr.SeverityFrom = f.SeverityFrom
+			}
 			pr.Fixable = pr.Fixable || (f.Open() && f.FixState == findings.FixAvailable && releasedFix(f) != "")
 			if route := fixRoute(f); route != "" && (pr.FixRoute == "" || routeRank[route] < routeRank[pr.FixRoute]) {
 				pr.FixRoute, pr.FixTo = route, fixTarget(f, route)

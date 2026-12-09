@@ -244,14 +244,14 @@ func (s *Store) RecordFindings(ctx context.Context, inventoryID string, snap *Sn
 
 func upsertFinding(ctx context.Context, tx *sql.Tx, inventoryID, key string, snapshot int64, f findings.Finding) error {
 	aliases, matchers, paths := jsonList(f.Aliases), jsonList(f.Matchers), jsonList(f.Paths)
-	_, err := tx.ExecContext(ctx, `INSERT INTO findings(inventory_id, key, location, ecosystem, package, version, source_package, vuln_id, aliases, severity, fixed_in, fix_state, advisory, matchers, data, reachability, shipped, kev, epss, paths, fix_date, first_seen, last_seen, gone_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+	_, err := tx.ExecContext(ctx, `INSERT INTO findings(inventory_id, key, location, ecosystem, package, version, source_package, vuln_id, aliases, severity, severity_from, fixed_in, fix_state, advisory, matchers, data, reachability, shipped, kev, epss, paths, fix_date, first_seen, last_seen, gone_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
 		ON CONFLICT(inventory_id, key) DO UPDATE SET location = excluded.location, source_package = excluded.source_package, aliases = excluded.aliases,
-			severity = excluded.severity, fixed_in = excluded.fixed_in, fix_state = excluded.fix_state, advisory = excluded.advisory, matchers = excluded.matchers,
+			severity = excluded.severity, severity_from = excluded.severity_from, fixed_in = excluded.fixed_in, fix_state = excluded.fix_state, advisory = excluded.advisory, matchers = excluded.matchers,
 			data = excluded.data, reachability = excluded.reachability, shipped = excluded.shipped, kev = excluded.kev, epss = excluded.epss, paths = excluded.paths,
 			fix_date = excluded.fix_date, last_seen = excluded.last_seen, gone_at = NULL,
 			first_seen = CASE WHEN findings.gone_at IS NULL THEN findings.first_seen ELSE excluded.first_seen END`,
-		inventoryID, key, f.Location, f.Ecosystem, f.Package, f.Version, f.SourcePackage, f.ID, aliases, int(f.Severity), f.FixedIn, f.FixState, f.Advisory,
+		inventoryID, key, f.Location, f.Ecosystem, f.Package, f.Version, f.SourcePackage, f.ID, aliases, int(f.Severity), f.SeverityFrom, f.FixedIn, f.FixState, f.Advisory,
 		matchers, f.Data, f.Reachability, f.Shipped, f.KEV, f.EPSS, paths, formatTime(f.FixDate), snapshot, snapshot)
 	if err != nil {
 		return fmt.Errorf("save finding %s in %s: %w", f.ID, f.Package, err)
@@ -334,7 +334,7 @@ func (s *Store) OpenFindings(ctx context.Context, inventoryIDs []string) ([]Hist
 	for i, id := range inventoryIDs {
 		args[i], marks[i] = id, "?"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT f.inventory_id, f.location, f.ecosystem, f.package, f.version, f.source_package, f.vuln_id, f.aliases, f.severity, f.fixed_in, f.fix_state, f.advisory,
+	rows, err := s.db.QueryContext(ctx, `SELECT f.inventory_id, f.location, f.ecosystem, f.package, f.version, f.source_package, f.vuln_id, f.aliases, f.severity, f.severity_from, f.fixed_in, f.fix_state, f.advisory,
 			f.matchers, f.data, f.reachability, f.shipped, f.kev, f.epss, f.paths, f.fix_date, f.first_seen, f.last_seen,
 			coalesce(v.description, ''), coalesce(v.cvss, ''), coalesce(v.cvss_score, 0), coalesce(v.cvss_source, ''), coalesce(v.cwes, '[]'),
 			coalesce(v.epss_percentile, 0), coalesce(v.kev_added, ''), coalesce(v.kev_due, ''), coalesce(v.ransomware, 0), coalesce(v.status, '')
@@ -350,7 +350,7 @@ func (s *Store) OpenFindings(ctx context.Context, inventoryIDs []string) ([]Hist
 		var aliases, matchers, paths, cwes, fixDate, kevAdded, kevDue string
 		var sev int
 		d := &h.Details
-		if err := rows.Scan(&h.Inventory, &h.Location, &h.Ecosystem, &h.Package, &h.Version, &h.SourcePackage, &h.ID, &aliases, &sev, &h.FixedIn, &h.FixState, &h.Advisory,
+		if err := rows.Scan(&h.Inventory, &h.Location, &h.Ecosystem, &h.Package, &h.Version, &h.SourcePackage, &h.ID, &aliases, &sev, &h.SeverityFrom, &h.FixedIn, &h.FixState, &h.Advisory,
 			&matchers, &h.Data, &h.Reachability, &h.Shipped, &h.KEV, &h.EPSS, &paths, &fixDate, &h.FirstSeen, &h.LastSeen,
 			&d.Description, &d.CVSS, &d.CVSSScore, &d.CVSSSource, &cwes, &d.EPSSPercentile, &kevAdded, &kevDue, &d.Ransomware, &d.Status); err != nil {
 			return nil, fmt.Errorf("scan finding: %w", err)

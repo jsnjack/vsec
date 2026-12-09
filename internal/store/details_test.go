@@ -26,6 +26,7 @@ func TestDetailsRoundTrip(t *testing.T) {
 	a := finding("CVE-2026-1")
 	a.Details = full
 	a.FixDate = time.Date(2026, 11, 28, 1, 0, 0, 0, time.UTC)
+	a.SeverityFrom = "Debian"
 	// The same id in another package, from a matcher that knew less: the
 	// stored details keep what the first finding had.
 	b := finding("CVE-2026-1")
@@ -43,8 +44,8 @@ func TestDetailsRoundTrip(t *testing.T) {
 	for _, h := range hist {
 		got[h.Package+" "+h.ID] = h.Finding
 	}
-	if f := got["lodash CVE-2026-1"]; !reflect.DeepEqual(f.Details, full) || !f.FixDate.Equal(a.FixDate) {
-		t.Errorf("lodash: details\n%+v\nfix date %v; want\n%+v\n%v", f.Details, f.FixDate, full, a.FixDate)
+	if f := got["lodash CVE-2026-1"]; !reflect.DeepEqual(f.Details, full) || !f.FixDate.Equal(a.FixDate) || f.SeverityFrom != "Debian" {
+		t.Errorf("lodash: details\n%+v\nfix date %v, severity from %q; want\n%+v\n%v, Debian", f.Details, f.FixDate, f.SeverityFrom, full, a.FixDate)
 	}
 	if f := got["lodash-es CVE-2026-1"]; f.Details.Description != "A flaw." || !f.FixDate.IsZero() {
 		t.Errorf("lodash-es: description %q, fix date %v; want the shared details and no fix date", f.Details.Description, f.FixDate)
@@ -54,7 +55,8 @@ func TestDetailsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestOpenAddsColumns opens a store created before fix_date existed.
+// TestOpenAddsColumns opens a store created before fix_date and severity_from
+// existed.
 func TestOpenAddsColumns(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vsec.db")
@@ -77,12 +79,14 @@ func TestOpenAddsColumns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var n int
-		if err := st.DB().QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('findings') WHERE name = 'fix_date'`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n != 1 {
-			t.Errorf("fix_date columns: %d, want 1", n)
+		for _, column := range []string{"fix_date", "severity_from"} {
+			var n int
+			if err := st.DB().QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('findings') WHERE name = ?`, column).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 {
+				t.Errorf("%s columns: %d, want 1", column, n)
+			}
 		}
 		if err := st.Close(); err != nil {
 			t.Fatal(err)

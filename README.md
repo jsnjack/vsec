@@ -202,7 +202,7 @@ each row shows the three facts a security engineer weighs.
 
 | Column | Shows |
 | --- | --- |
-| Severity | The advisory's severity with the CVSS base score |
+| Severity | The rating of the record that matched (Debian's for a Debian package, GitHub's for a GHSA, Bodhi's for Fedora), named on hover, with the CVSS base score; a score that disagrees names its source, such as "NVD 9.8" |
 | Impact | What an attack does (full compromise, disclosure, tampering, denial of service) and who can attack, from the CVSS vector; for Go, whether the vulnerable code is called |
 | Probability | "exploited" for a CISA KEV listing, otherwise the EPSS chance of exploitation in the next 30 days with its percentile |
 

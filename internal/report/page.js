@@ -135,6 +135,21 @@
     if (a !== "none") parts.push(a === "low" ? "degraded service" : "denial of service");
     return parts.length ? parts.join(", ") : "no direct impact";
   }
+  // Who scored a CVSS vector, by the source the data names. NVD names the
+  // CVE Numbering Authority that published a CVE, often the project itself,
+  // only by a UUID.
+  const CVSS_FROM = { "nvd@nist.gov": "NVD", "security-advisories@github.com": "GitHub", "cve@mitre.org": "MITRE", "secalert@redhat.com": "Red Hat" };
+  function cvssFrom(src) {
+    if (!src) return "";
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(src)) return "CNA";
+    return CVSS_FROM[src] || src;
+  }
+  // scoreBand is the severity CVSS gives a base score.
+  const scoreBand = (s) => (s >= 9 ? "critical" : s >= 7 ? "high" : s >= 4 ? "medium" : s > 0 ? "low" : "none");
+  // scoreDisagrees: the CVSS score falls in another band than the severity,
+  // as when Debian rates negligible what NVD scores 9.8.
+  const scoreDisagrees = (r) => !!r.details.cvss_score && r.severity !== "unknown" && scoreBand(r.details.cvss_score) !== r.severity;
+
   // levelsText spells out the CVSS impact metrics behind impactText.
   function levelsText(cia) {
     return "confidentiality " + cia[0] + ", integrity " + cia[1] + ", availability " + cia[2];
@@ -566,9 +581,19 @@
     return td;
   }
 
+  // severityCell shows the severity with who rated it on hover, and the CVSS
+  // base score. A score that says otherwise than the severity names who gave
+  // it, "NVD 9.8", since the two come from different raters.
   function severityCell(r) {
-    const td = el("td", { class: "sev" }, el("span", { class: "caret", text: "▶" }), " ", pill(r.severity));
-    if (r.details.cvss_score) td.append(el("span", { class: "score", title: "CVSS base score", text: r.details.cvss_score.toFixed(1) }));
+    const p = pill(r.severity);
+    if (r.severity_from) p.title = SEV_LABEL[r.severity] + ", rated by " + r.severity_from;
+    const td = el("td", { class: "sev" }, el("span", { class: "caret", text: "▶" }), " ", p);
+    const s = r.details.cvss_score;
+    if (s) {
+      const from = cvssFrom(r.details.cvss_source), off = scoreDisagrees(r);
+      td.append(el("span", { class: "score" + (off ? " off" : ""), text: (off ? (from || "CVSS") + " " : "") + s.toFixed(1),
+        title: "CVSS base score" + (from ? " from " + from : "") + (off ? ", " + scoreBand(s) + "; " + (r.severity_from || "the advisory") + " rates it " + r.severity : "") }));
+    }
     return td;
   }
 
@@ -672,12 +697,13 @@
     const x = r.details || {};
     const risk = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => risk.append(el("dt", { text: term }), el("dd", null, ...value));
+    add("Severity", el("b", { text: SEV_LABEL[r.severity] }), r.severity_from ? ", rated by " + r.severity_from : "",
+      scoreDisagrees(r) ? el("span", { class: "muted", text: " · " + (cvssFrom(x.cvss_source) || "CVSS") + " scores it " + x.cvss_score.toFixed(1) + ", " + scoreBand(x.cvss_score) }) : null);
     // The CVSS vector in words, once: what an attack does, then who can attack
     // and what else it needs. The row shows the same words, shortened.
     if (x.cia) add("Impact", el("b", { text: impactText(x.cia) }), el("span", { class: "muted", text: " · " + levelsText(x.cia) }));
     if (x.access) add("Attack", [x.access, ...(x.conditions || [])].join(", "));
-    // Some sources are a CNA's UUID, which tells a reader nothing.
-    const source = x.cvss_source && !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(x.cvss_source) ? x.cvss_source : "";
+    const source = cvssFrom(x.cvss_source);
     if (x.cvss) add("CVSS", el("b", { text: x.cvss_score ? x.cvss_score.toFixed(1) : "" }), " ", el("span", { class: "mono", text: x.cvss }), source ? el("span", { class: "muted", text: " · " + source }) : null);
     const exploited = [];
     if (r.kev) {

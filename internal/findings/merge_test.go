@@ -199,3 +199,22 @@ func TestGoReportOf(t *testing.T) {
 		}
 	}
 }
+
+// Merging keeps the highest severity with whoever rated it.
+func TestCombineSeverityFrom(t *testing.T) {
+	cases := []struct {
+		a, b Finding
+		want Finding
+	}{
+		{Finding{Severity: Medium, SeverityFrom: "Debian"}, Finding{Severity: High, SeverityFrom: "GitHub"}, Finding{Severity: High, SeverityFrom: "GitHub"}},
+		{Finding{Severity: High, SeverityFrom: "GitHub"}, Finding{Severity: Medium, SeverityFrom: "NVD"}, Finding{Severity: High, SeverityFrom: "GitHub"}},
+		{Finding{Severity: High}, Finding{Severity: High, SeverityFrom: "NVD"}, Finding{Severity: High, SeverityFrom: "NVD"}},
+	}
+	for _, c := range cases {
+		got := combine(c.a, c.b)
+		if got.Severity != c.want.Severity || got.SeverityFrom != c.want.SeverityFrom {
+			t.Errorf("combine(%s %q, %s %q) = %s %q, want %s %q", c.a.Severity, c.a.SeverityFrom, c.b.Severity, c.b.SeverityFrom,
+				got.Severity, got.SeverityFrom, c.want.Severity, c.want.SeverityFrom)
+		}
+	}
+}

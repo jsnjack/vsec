@@ -89,6 +89,7 @@ type Finding struct {
 	ID            string   // primary vulnerability id, CVE when there is one
 	Aliases       []string // every other id of the same vulnerability
 	Severity      Severity
+	SeverityFrom  string // who rated the severity: Debian, GitHub, NVD, Fedora, …; "" when unknown
 	FixedIn       string // fixed version, empty when FixState is not FixAvailable
 	FixState      string
 	Advisory      string   // advisory that fixes it, such as FEDORA-2026-2f88b83676

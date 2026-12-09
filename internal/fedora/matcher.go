@@ -128,6 +128,10 @@ func (m *Matcher) finding(p inventory.Package, source, location string, f fix) f
 	if p.Epoch != nil && *p.Epoch > 0 {
 		version = fmt.Sprintf("%d:%s", *p.Epoch, p.Version)
 	}
+	sev, from := findings.ParseSeverity(f.Severity), ""
+	if sev != findings.Unknown {
+		from = "Fedora" // Bodhi's rating of the update
+	}
 	return findings.Finding{
 		Location:      location,
 		Ecosystem:     inventory.RPM,
@@ -135,7 +139,8 @@ func (m *Matcher) finding(p inventory.Package, source, location string, f fix) f
 		Version:       version,
 		SourcePackage: source,
 		ID:            f.ID,
-		Severity:      findings.ParseSeverity(f.Severity),
+		Severity:      sev,
+		SeverityFrom:  from,
 		FixedIn:       f.EVR.String(),
 		FixState:      findings.FixAvailable,
 		FixDate:       f.Pushed,
