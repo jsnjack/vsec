@@ -100,8 +100,8 @@ patches = ["viewer-fix.patch"]
 ```
 
 The check fails the inventory when a Containerfile downloads from a URL that
-matches a pattern with a different version, or downloads from a host that no
-entry covers. So the entries cannot silently go stale.
+matches a pattern with a different version, so an entry cannot silently go
+stale. A download from a host that no entry covers is reported as a warning.
 
 ## Archive layout
 

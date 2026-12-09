@@ -50,7 +50,7 @@ not_shipped = ["**/requirements_test.txt", "**/requirements_dev.txt"]
 | Key | Default | Meaning |
 |---|---|---|
 | `archive` | `~/.local/share/vsec/archive` | Where inventories are kept ([inventory.md](inventory.md#archive-layout)) |
-| `max_age` | `36h` | Oldest vulnerability data `scan`, `rescan` and `report` accept ([data.md](data.md#freshness)) |
+| `max_age` | `36h` | Oldest vulnerability data `scan` and `rescan` accept ([data.md](data.md#freshness)) |
 | `priority` | EPSS 10 %, no deadlines, no exposure | HTML report settings for every product and for targets that are not a product, such as an image ([Priority](#priority)) |
 | `products.<name>` | None | Product settings below, plus `remote` |
 
