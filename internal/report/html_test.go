@@ -90,9 +90,9 @@ func TestHTMLEscapesData(t *testing.T) {
 	}
 }
 
-// The page rates each row with the policy: its priority with the reasons, the
-// cheapest fix, the earliest deadline, and the vulnerability's details.
-func TestPagePriority(t *testing.T) {
+// The page applies the policy to each row: the cheapest fix, the earliest
+// deadline, each location's exposure, and the vulnerability's details.
+func TestPagePolicy(t *testing.T) {
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	seen := now.AddDate(0, 0, -20)
 	kev := findings.Finding{Inventory: "image:gw", Location: "gateway", Ecosystem: "npm", Package: "lodash", Version: "4.17.20", ID: "CVE-2026-1", Severity: findings.High,
@@ -115,9 +115,6 @@ func TestPagePriority(t *testing.T) {
 		byPkg[r.Package] = r
 	}
 	lodash := byPkg["lodash"]
-	if lodash.Priority != "act-now" || strings.Join(lodash.Reasons, " · ") != "known exploited, in ransomware · EPSS 40% · internet-facing" {
-		t.Errorf("lodash priority %s %q", lodash.Priority, lodash.Reasons)
-	}
 	if lodash.FixRoute != routePatch || lodash.FixDate != "2026-11-09" {
 		t.Errorf("lodash fix route %q, fix date %q", lodash.FixRoute, lodash.FixDate)
 	}
@@ -126,7 +123,7 @@ func TestPagePriority(t *testing.T) {
 	if lodash.Due != "2026-12-04" || lodash.DueDays != -5 || !lodash.Overdue {
 		t.Errorf("lodash due %q in %d days, overdue %v", lodash.Due, lodash.DueDays, lodash.Overdue)
 	}
-	if f := lodash.Findings; len(f) != 2 || f[0].Priority != "act-now" || f[0].Exposure != "internet" || f[1].Priority != "next-release" || f[1].Due != "2026-12-24" {
+	if f := lodash.Findings; len(f) != 2 || f[0].Exposure != "internet" || f[1].Exposure != "internal" || f[1].Due != "2026-12-24" {
 		t.Errorf("lodash findings %+v", f)
 	}
 	x := lodash.Details
@@ -135,14 +132,14 @@ func TestPagePriority(t *testing.T) {
 		t.Errorf("lodash details %+v", x)
 	}
 	curl := byPkg["curl"]
-	if curl.Priority != "track" || curl.FixRoute != routeRebuild || curl.Due != "2027-02-17" || curl.Overdue {
-		t.Errorf("curl: priority %s, route %q, due %q, overdue %v", curl.Priority, curl.FixRoute, curl.Due, curl.Overdue)
+	if curl.FixRoute != routeRebuild || curl.Due != "2027-02-17" || curl.Overdue {
+		t.Errorf("curl: route %q, due %q, overdue %v", curl.FixRoute, curl.Due, curl.Overdue)
 	}
-	if jest := byPkg["jest"]; jest.Priority != "not-affected" || jest.Due != "" || jest.FixRoute != "" {
-		t.Errorf("jest: priority %s, due %q, route %q", jest.Priority, jest.Due, jest.FixRoute)
+	if jest := byPkg["jest"]; jest.State != "not-shipped" || jest.Due != "" || jest.FixRoute != "" {
+		t.Errorf("jest: state %s, due %q, route %q", jest.State, jest.Due, jest.FixRoute)
 	}
-	if c := d.Counts; c.ByPriority["act-now"] != 1 || c.ByPriority["next-release"] != 1 || c.ByPriority["track"] != 1 || c.Overdue != 1 {
-		t.Errorf("counts by priority %v, overdue %d", c.ByPriority, c.Overdue)
+	if c := d.Counts; c.Overdue != 1 {
+		t.Errorf("overdue %d, want 1", c.Overdue)
 	}
 	if d.Policy.EPSS != 0.1 || d.Policy.Deadlines["high"] != 15 || d.Policy.Exposure["gateway"] != "internet" {
 		t.Errorf("policy %+v", d.Policy)
@@ -151,6 +148,68 @@ func TestPagePriority(t *testing.T) {
 		if want := map[string]string{"gateway": "internet", "worker": "internal"}[l.Name]; l.Exposure != want {
 			t.Errorf("location %s exposure %q, want %q", l.Name, l.Exposure, want)
 		}
+	}
+}
+
+// The page has one row per vulnerability, so each shows its own impact, and
+// one row for the binary packages of one source package, which one update
+// fixes. Each row names the version to upgrade to and what an attack does.
+func TestPageRows(t *testing.T) {
+	deb := func(pkg, id string) findings.Finding {
+		return findings.Finding{Location: "nginx", Ecosystem: "deb", Package: pkg, Version: "7.74.0-1.3+deb11u1", ID: id, Severity: findings.Critical,
+			Shipped: true, FixState: findings.FixAvailable, FixedIn: "7.74.0-1.3+deb11u10", Paths: []string{"/var/lib/dpkg/status"}}
+	}
+	curl, libcurl := deb("curl", "CVE-2023-38545"), deb("libcurl4", "CVE-2023-38545")
+	libcurl.SourcePackage = "curl"
+	curl.Details = findings.Details{Description: "SOCKS5 heap overflow.", CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", CVSSScore: 9.8}
+	noFix := func(id, cvss string) findings.Finding {
+		return findings.Finding{Location: "source", Ecosystem: "go", Package: "github.com/blakesmith/ar", Version: "v0.0.0-20190502131153-809d4375e1fb",
+			ID: id, Severity: findings.High, Shipped: true, FixState: findings.FixNone, Reachability: findings.ReachCalled, Details: findings.Details{CVSS: cvss, Description: id}}
+	}
+	dos, leak := noFix("GO-2026-6905", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"), noFix("GO-2026-7000", "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N")
+	lib := findings.Finding{Location: "source", Ecosystem: "python", Package: "jinja2", Version: "3.1.2", ID: "CVE-2026-9", Severity: findings.Medium,
+		Shipped: true, FixState: findings.FixAvailable, FixedIn: "4.0.1, 3.1.4"}
+	rejected := findings.Finding{Location: "source", Ecosystem: "python", Package: "jinja2", Version: "3.1.2", ID: "CVE-2026-10", Severity: findings.High,
+		Shipped: true, FixState: findings.FixNone, Details: findings.Details{Status: findings.StatusRejected}}
+	list := []findings.Finding{curl, libcurl, dos, leak, lib, rejected}
+
+	d := pageDataOf(Header{Title: "app"}, list, Page{Generated: time.Unix(0, 0), Policy: findings.DefaultPolicy()})
+	byID := map[string]pageRow{}
+	for _, r := range d.Rows {
+		byID[r.ID] = r
+	}
+	if len(d.Rows) != 5 {
+		t.Fatalf("got %d rows, want curl and libcurl4 together and each vulnerability without a fix apart", len(d.Rows))
+	}
+	c := byID["CVE-2023-38545"]
+	if c.Package != "curl" || strings.Join(c.Packages, ",") != "libcurl4" || c.FixTo != "7.74.0-1.3+deb11u10" || c.FixRoute != routeRebuild || len(c.Findings) != 2 {
+		t.Errorf("curl row: package %s %v, fix %s by %s, %d findings", c.Package, c.Packages, c.FixTo, c.FixRoute, len(c.Findings))
+	}
+	if c.Details.Access != "remote, unauthenticated" || strings.Join(c.Details.CIA, "/") != "high/high/high" || c.Details.Description != "SOCKS5 heap overflow." {
+		t.Errorf("curl details: %+v", c.Details)
+	}
+	if r := byID["GO-2026-6905"]; strings.Join(r.Details.CIA, "/") != "none/none/high" || r.Reach != findings.ReachCalled || r.Status != "no fix yet" {
+		t.Errorf("denial of service row: cia %v, reach %q, status %q", r.Details.CIA, r.Reach, r.Status)
+	}
+	if r := byID["GO-2026-7000"]; r.Details.Description != "GO-2026-7000" || r.Details.Access != "remote, needs login" {
+		t.Errorf("disclosure row took another vulnerability's details: %+v", r.Details)
+	}
+	if r := byID["CVE-2026-9"]; r.FixRoute != routePatch || r.FixTo != "3.1.4" {
+		t.Errorf("jinja2: fix %s by %s, want 3.1.4 by patch", r.FixTo, r.FixRoute)
+	}
+	if r := byID["CVE-2026-10"]; r.State != "not-affected" || r.Status != "CVE rejected" {
+		t.Errorf("rejected CVE: state %s, status %q; want not affected", r.State, r.Status)
+	}
+	bySeverity := 0
+	for _, n := range d.Counts.BySeverity {
+		bySeverity += n
+	}
+	if c := d.Counts; c.Rejected != 1 || c.Open != 5 || bySeverity != 5 {
+		t.Errorf("counts: rejected %d, open %d, %d by severity; want the rejected CVE left out of the 5 open findings", c.Rejected, c.Open, bySeverity)
+	}
+	// The terminal table still keeps the vulnerabilities without a fix in one row.
+	if n := len(rows(list)); n != 5 {
+		t.Errorf("terminal rows = %d, want curl, libcurl4, jinja2 and one row of each severity without a fix", n)
 	}
 }
 

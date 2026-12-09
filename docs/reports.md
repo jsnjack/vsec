@@ -62,50 +62,74 @@ line.
 
 ### The HTML report
 
-`--format html` on `scan` or `report` writes the findings as one page to read
-in a browser. On a terminal it is saved as
+`--format html` on `scan` (or `vsec` without a command) or `report` writes
+the findings as one page to read in a browser. On a terminal it is saved as
 `~/.cache/vsec/reports/<target>.html`, such as `product-a-v1.4.2.html`, and
 opened in the desktop's browser; the result line and the page's path follow.
 Without a desktop, as over SSH, the path is printed to open by hand. When
 stdout is not a terminal the page is written to stdout, as in CI:
 `vsec report product-a v1.4.2 --format html > report.html`.
 
-The page holds the same rows as the table, with what it takes to decide
-whether to fix a finding now, later, or accept the risk:
+The page is for security engineers deciding what to fix first. Each row
+answers what the vulnerability is, what an attack does, how likely an attack
+is and how to fix it; a click opens the evidence behind it. It gives no
+verdict such as "act now" ([matching.md](matching.md#risk)). Its rows differ from the
+table's in two ways: each vulnerability has its own row, also without a fix,
+so each shows its own impact; and the binary packages of one distribution
+source package share a row (curl and libcurl4), because one update fixes them.
 
-- A priority for each row, with the signals that decided it: act now, next
-  release, track or not affected ([matching.md](matching.md#priority)). The
-  table sorts by priority, then severity, then EPSS. A row covering several
-  images takes the highest priority of its findings.
-- An EPSS column: the chance that the vulnerability is exploited anywhere in
-  the next 30 days, with its percentile among all scored CVEs. A vulnerability
-  without a CVE id has none.
-- The fix route beside a released fix: `rebuild` for a distribution package,
+- Severity with the CVSS base score.
+- The vulnerability's id and the first sentence of its description.
+- Impact: what an attack could do (full compromise, disclosure, tampering,
+  denial of service, partial or not) and who can attack (remote and
+  unauthenticated, remote with a login, local), from the CVSS vector; for Go,
+  whether govulncheck found the vulnerable code called or linked.
+- Probability: "exploited" when CISA lists the vulnerability as known
+  exploited; otherwise EPSS, the chance of exploitation anywhere in the next
+  30 days, with its percentile among all scored CVEs and a bar. A
+  vulnerability without a CVE id shows "not scored". The table sorts by it:
+  known exploited first, then by EPSS, then by severity.
+- Fix: the fixed version and its route, `rebuild` for a distribution package,
   which rebuilding the image with today's updates fixes, or `patch`, `minor`
-  or `major` for the smallest upgrade to a fixed version.
+  or `major` for the smallest upgrade. An open finding without a fix that is
+  likely exploited, or critical or high, says "mitigate or replace".
+- Found in: the images, or the files of a source scan; left out when the
+  header names the only location.
 - With deadlines set ([config.md](config.md#priority)), the deadline of each
   open finding of a saved scan, counted from when the findings history first
   had it, and whether it is overdue.
-- Cards for the open findings by severity, act now, next release, known
-  exploited, overdue (with deadlines), with a released fix, and not affected.
-  They count each finding once per location, as the result line does; a
-  click filters the table.
+- Cards for the open findings by severity, known exploited, overdue (with
+  deadlines), with a released fix, and not affected. They count each finding
+  once per location, as the result line does; a click filters the table.
+- A risk map: the open rows by severity and probability (likely, possible,
+  unlikely, not scored; [matching.md](matching.md#risk)). A click on a cell
+  shows its rows.
 - Where: each image and the source files with their exposure and open
   findings by severity, the worst first; a click shows only that location.
-- How priorities are decided: the rules, and the EPSS threshold, exposure and
-  deadlines in force.
-- Filters by text, status (open by default), priority, severity, ecosystem,
-  minimum EPSS, fix route, known exploited, overdue and location, with
+- How to read this page: what each column means, and the EPSS threshold,
+  exposure and deadlines in force.
+- Filters by text, status (open by default), probability, severity,
+  ecosystem, fix route, known exploited, overdue and location, with
   counts. They are kept in the page's URL, so a reload or a shared link keeps
   them. Columns sort on a click.
-- A click on a row shows why it has its priority, the description, every id
-  with its link, who can attack and what an attack could do (from the CVSS
-  vector), the CVSS score and who scored it, the weakness types (CWE), KEV
-  dates and ransomware use, EPSS with its percentile, a disputed or rejected
-  CVE, when the fix was released and the deadline; then each finding behind
-  the row: location, exposure, files, priority, status, matchers, data
-  source, whether the vulnerable code is used and, for a saved scan, when it
-  was first seen.
+- A click on a row shows the whole description, then:
+  - Risk: the impact and the attack, the CVSS vector
+    and who scored it, KEV dates and ransomware use, EPSS with its
+    percentile, govulncheck's verdict, the weakness types (CWE), a disputed
+    CVE, and every id with its link.
+  - Fix: what fixes it and when that fix was released, with the command that
+    installs it (`go get`, `npm install`, `dnf upgrade -y --advisory=…`,
+    `apt-get update && apt-get install -y --only-upgrade`) and a copy button.
+    Distribution commands run unattended in a Containerfile: dnf without a
+    terminal answers no unless given `-y`, and container images ship without
+    apt's package lists. For a distribution package, where to run it: in the
+    Containerfile, by rebuilding on the current base image, or, for an image
+    someone else builds, by moving to a newer tag. Without a fix, how to
+    mitigate it or that the risk can be accepted; the deadline.
+  - Where: each finding behind the row, with only the columns that add
+    something: location, exposure, package, files (package databases are
+    named as such, not listed), matchers and less precise data, whether the
+    vulnerable code is used and, for a saved scan, when it was first seen.
 - The Scanned section of a directory scan.
 
 The page is self-contained: styles, script and data are inline, nothing loads

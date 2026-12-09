@@ -31,9 +31,10 @@ type Config struct {
 	Path     string                 `toml:"-"` // the file it was read from, "" for defaults
 }
 
-// Priority is a [priority] table: how the HTML report rates findings.
+// Priority is a [priority] table: the HTML report's settings. The name is from
+// earlier versions, which gave every finding a priority.
 type Priority struct {
-	EPSS      *float64          `toml:"epss"`      // EPSS from which a finding counts as likely exploited
+	EPSS      *float64          `toml:"epss"`      // EPSS from which exploitation counts as likely
 	Deadlines map[string]int    `toml:"deadlines"` // days to fix, by severity
 	Exposure  map[string]string `toml:"exposure"`  // image name or "*" → internet or internal
 }

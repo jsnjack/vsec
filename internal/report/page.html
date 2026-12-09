@@ -22,10 +22,10 @@
       <table id="locations" class="grid compact"></table>
     </details>
   </section>
-  <section id="policy-panel" class="panel">
-    <details id="policy-box">
-      <summary><h2>How priorities are decided</h2><span id="policy-hint" class="muted"></span></summary>
-      <div id="policy" class="policy"></div>
+  <section id="guide-panel" class="panel">
+    <details id="guide-box">
+      <summary><h2>How to read this page</h2><span id="guide-hint" class="muted"></span></summary>
+      <div id="guide" class="guide"></div>
     </details>
   </section>
   <section class="panel findings-panel" aria-label="Findings">
@@ -34,12 +34,11 @@
         <input id="q" type="search" placeholder="Filter by package, vulnerability or location  ( / )" autocomplete="off" spellcheck="false">
       </div>
       <div id="states" class="segmented" role="radiogroup" aria-label="Status"></div>
-      <select id="epss" aria-label="Chance of exploitation (EPSS)" title="EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days"></select>
       <select id="fix" aria-label="Fix"></select>
       <select id="location" aria-label="Location"></select>
     </div>
     <div class="toolbar chips-row">
-      <div id="priorities" class="chips" aria-label="Priority"></div>
+      <div id="probabilities" class="chips" aria-label="Probability of exploitation"></div>
       <span class="sep"></span>
       <div id="severities" class="chips" aria-label="Severity"></div>
       <span class="sep"></span>
@@ -54,13 +53,13 @@
     <div class="table-wrap">
       <table id="findings" class="grid findings">
         <thead><tr>
-          <th data-sort="priority" class="col-pri" title="How urgent the fix is: see How priorities are decided">Priority</th>
-          <th data-sort="severity" class="col-sev">Severity</th>
-          <th data-sort="package">Package</th>
+          <th data-sort="severity" class="col-sev" title="Severity and CVSS base score">Severity</th>
           <th data-sort="id">Vulnerability</th>
-          <th data-sort="epss" class="num" title="EPSS: the chance of exploitation anywhere in the next 30 days">EPSS</th>
-          <th data-sort="status">Status</th>
-          <th data-sort="found">Found in</th>
+          <th data-sort="impact" class="col-impact" title="What an attack could do and who can attack, from the CVSS vector; for Go, whether the vulnerable code is called">Impact</th>
+          <th data-sort="epss" class="col-prob" title="The chance of exploitation in the next 30 days (EPSS), or exploited when CISA lists it as known exploited">Probability</th>
+          <th data-sort="package">Package</th>
+          <th data-sort="status" title="What fixes it: the fixed version and how to get it">Fix</th>
+          <th data-sort="found" class="col-found">Found in</th>
         </tr></thead>
         <tbody></tbody>
       </table>

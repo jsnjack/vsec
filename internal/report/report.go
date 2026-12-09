@@ -100,6 +100,7 @@ type row struct {
 	others    int
 	fix       string
 	ecosystem string
+	pkgs      []string // the other binary packages of its source package, when grouped by source
 	advisory  string
 	nvd       bool
 	locations []string
@@ -115,7 +116,20 @@ func noFix(f findings.Finding) bool {
 	return f.Open() && (f.FixState == findings.FixNone || f.FixState == findings.FixWontFix)
 }
 
-func rows(list []findings.Finding) []row {
+func rows(list []findings.Finding) []row { return groupRows(list, grouping{noFix: true}) }
+
+// grouping says which findings share a row beyond one package version and
+// vulnerability.
+type grouping struct {
+	// noFix puts all the open vulnerabilities of a package without a fix in
+	// one row, as the terminal table does to stay short.
+	noFix bool
+	// source puts the binary packages of one distribution source package in
+	// one row, as curl and libcurl4: one update fixes them all.
+	source bool
+}
+
+func groupRows(list []findings.Finding, by grouping) []row {
 	locate := locator(list)
 	index := map[string]int{}
 	ids := map[int]map[string]bool{}
@@ -125,25 +139,32 @@ func rows(list []findings.Finding) []row {
 	for fi, f := range list {
 		group := f.ID
 		switch {
-		case noFix(f):
+		case by.noFix && noFix(f):
 			group = "no fix\x00" + f.Severity.String()
 		case f.Advisory != "" && f.Ecosystem == "rpm":
 			group = f.Advisory
 		}
-		key := f.Ecosystem + "\x00" + f.Package + "\x00" + f.Version + "\x00" + group
+		name := f.Package
+		if by.source && distroEcosystems[f.Ecosystem] && f.SourcePackage != "" {
+			name = f.SourcePackage
+		}
+		key := f.Ecosystem + "\x00" + name + "\x00" + f.Version + "\x00" + group
 		i, ok := index[key]
 		if !ok {
 			i = len(out)
 			index[key] = i
 			ids[i], locs[i] = map[string]bool{}, map[string]bool{}
 			r := row{severity: f.Severity, pkg: f.Package, version: f.Version, id: f.ID, fix: fixText(f), ecosystem: f.Ecosystem}
-			if !noFix(f) {
+			if !by.noFix || !noFix(f) {
 				r.advisory = f.Advisory
 			}
 			out = append(out, r)
 		}
 		r := &out[i]
 		r.members = append(r.members, fi)
+		if f.Package != r.pkg && !slices.Contains(r.pkgs, f.Package) {
+			r.pkgs = append(r.pkgs, f.Package)
+		}
 		if !ids[i][f.ID] && f.FixState == findings.FixWontFix {
 			wontFix[i]++
 		}

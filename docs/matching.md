@@ -114,7 +114,6 @@ two locations.
 | data | advisory, NVD (less precise), Fedora advisory store |
 | reachability | called, present, not present, unknown |
 | fix | fixed in version X, fixed in installed build, no fix yet |
-| priority | act now, next release, track, not affected; see [Priority](#priority) |
 
 Grype attaches severity, KEV and EPSS only to its own matches. A finding only
 govulncheck reports carries none of them, and a Fedora finding Grype does not
@@ -143,26 +142,41 @@ fixed version.
 The store keeps the details once per vulnerability id, in the `vulnerabilities`
 table, as the newest data gave them ([data.md](data.md#the-local-store)).
 
-## Priority
+## Risk
 
-`findings.Assess` rates each finding by how likely an attack is, what it could
-do and who can reach the image: CISA's SSVC decision tree reduced to the
-signals vsec has. It prints the signals that decided it, so nobody has to
-trust an opaque score.
+vsec gives a finding no verdict such as "act now". The HTML report shows the
+three facts a security engineer weighs, and orders the rows by them:
 
-| Priority | When |
+| Signal | From | Shown as |
+|---|---|---|
+| Severity | The advisory, with the CVSS base score | The Severity column |
+| Impact | The CVSS vector: what an attack does to confidentiality, integrity and availability, and who can attack (network or local, login, a user's help); for Go, govulncheck's verdict | The Impact column, such as "full compromise, remote, unauthenticated" |
+| Probability | EPSS, the chance of exploitation anywhere in the next 30 days, and CISA's KEV catalog | The Probability column: "exploited" for KEV, otherwise EPSS with its percentile and a bar |
+
+The rows sort by probability: known exploited first, then by EPSS, then by
+severity. A risk map above the table counts the open rows by severity and
+probability, and a click on a cell shows its rows:
+
+| Probability | When |
 |---|---|
-| Act now | Known exploited (KEV), or EPSS at or above the policy's (10 % by default), in an image the internet may reach |
-| Next release | Exploited, in an internal image; or anyone on the network can exploit it without a login or a user's help (CVSS `AV:N/PR:N/UI:N`) and it reads or changes data, or stops an internet-facing service; without a CVSS vector, critical, or high in an internet-facing image |
-| Track | Everything else still open: fix it with the routine rebuild or upgrade, or accept the risk with a reason |
-| Not affected | Not shipped, vulnerable code not used, or the CVE was rejected |
+| Likely | Known exploited, or EPSS at or above the policy's threshold (10 % by default) |
+| Possible | EPSS from 1 % up to the threshold |
+| Unlikely | EPSS below 1 % |
+| Not scored | No EPSS: the vulnerability has no CVE id, such as a GO id without one, or FIRST has not scored it yet |
 
-- A disputed CVE that is not known exploited is tracked at most.
-- An image without an exposure setting counts as internet-facing, so a
-  missing setting never hides an urgent finding.
+Earlier versions labelled each row act now, act soon or track by a rule over
+these signals and the image's exposure. The label was louder than the facts
+it came from and asked readers to learn the rule, so the report now shows the
+facts.
+
+- Rows without a score sort last, because EPSS scores only CVE ids. Sort by
+  severity or impact, or use the map's last column, to see them.
+- A finding is not affected when its package is not shipped, govulncheck
+  found its code not used, or its CVE was rejected. A disputed CVE stays open
+  with a "disputed" badge.
 - The EPSS threshold, the exposure of each image and the fix deadlines are
-  settings ([config.md](config.md#priority)). Only the HTML report shows
-  priorities ([reports.md](reports.md#the-html-report)).
+  settings ([config.md](config.md#priority)). Exposure shows in a row's
+  details and in Where; it does not change the order.
 
 ## Findings history
 

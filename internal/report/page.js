@@ -8,18 +8,16 @@
   const SEV_RANK = { critical: 5, high: 4, medium: 3, low: 2, negligible: 1, unknown: 0 };
   const SEV_LABEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low", negligible: "Negligible", unknown: "Unknown" };
   const SEV_VAR = { critical: "--critical", high: "--high", medium: "--medium", low: "--low", negligible: "--unknown", unknown: "--unknown" };
-  const PRI = ["act-now", "next-release", "track", "not-affected"];
-  const PRI_RANK = { "act-now": 3, "next-release": 2, track: 1, "not-affected": 0 };
-  const PRI_LABEL = { "act-now": "Act now", "next-release": "Next release", track: "Track", "not-affected": "Not affected" };
-  const PRI_VAR = { "act-now": "--critical", "next-release": "--high", track: "--low", "not-affected": "--unknown" };
-  const PRI_HINT = {
-    "act-now": "Exploited, in an image the internet may reach: fix and release outside the normal schedule",
-    "next-release": "Fix before the next release",
-    track: "Fix with the routine rebuild or upgrade, or accept the risk with a reason",
-    "not-affected": "No action: not shipped, vulnerable code not used, or CVE rejected",
-  };
+  // How likely exploitation is: known exploited or EPSS at the policy's
+  // threshold, at least 1%, below that, or not scored at all. An EPSS
+  // threshold of 0 turns EPSS off, so only a KEV listing counts as likely.
+  const PROB = ["likely", "possible", "unlikely", "unscored"];
+  const EPSS_OFF = !(D.policy && D.policy.epss > 0);
+  const LIKELY = EPSS_OFF ? Infinity : D.policy.epss;
+  const POSSIBLE = LIKELY > 0.01 ? 0.01 : LIKELY / 10;
+  // Rows of the risk map: severities, with the lowest ones together.
+  const SEV_GROUPS = [["critical", ["critical"]], ["high", ["high"]], ["medium", ["medium"]], ["lower", ["low", "negligible", "unknown"]]];
   const STATES = [["open", "Open"], ["not-shipped", "Not shipped"], ["not-affected", "Not affected"], ["all", "All"]];
-  const EPSS_STEPS = [[0, "any"], [0.001, "≥ 0.1%"], [0.01, "≥ 1%"], [0.1, "≥ 10%"], [0.5, "≥ 50%"]];
   const FIXES = [["", "Any fix state"], ["released", "Released fix"], ["rebuild", "Rebuild with updates"], ["patch", "Patch upgrade"],
     ["minor", "Minor upgrade"], ["major", "Major upgrade"], ["none", "No released fix"]];
   const ROUTE_LABEL = { rebuild: "rebuild", patch: "patch", minor: "minor", major: "major", upgrade: "upgrade" };
@@ -32,6 +30,13 @@
   };
   const KEV_URL = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog";
   const REACH = { called: "vulnerable code called", present: "vulnerable code linked", "not-present": "vulnerable code not used" };
+  const REACH_LONG = {
+    called: "govulncheck: the source calls the vulnerable function",
+    present: "govulncheck: the binary links the vulnerable function; whether it is called is unknown",
+    "not-present": "govulncheck: the vulnerable code is not linked",
+  };
+  // Package databases, which say nothing about where a package is used.
+  const DB_PATH = /^\/(var\/lib\/(dpkg|rpm|apk)|usr\/lib\/sysimage\/rpm|usr\/share\/doc|lib\/apk\/db)\//;
   const DATA_LABEL = { advisory: "advisory", nvd: "NVD (less precise)", fedora: "Fedora updates" };
   const EXPOSURE_LABEL = { internet: "internet", internal: "internal" };
   const hasDeadlines = !!(D.policy && D.policy.deadlines && Object.keys(D.policy.deadlines).length);
@@ -44,7 +49,6 @@
         if (k === "class") e.className = v;
         else if (k === "text") e.textContent = v;
         else if (k === "sev") e.style.setProperty("--c", "var(" + SEV_VAR[v] + ")");
-        else if (k === "pri") e.style.setProperty("--c", "var(" + PRI_VAR[v] + ")");
         else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
         else e.setAttribute(k, v === true ? "" : v);
       }
@@ -59,7 +63,6 @@
   const fmt = (n) => n.toLocaleString("en-US");
   const plural = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
   const sevColor = (s) => "var(" + SEV_VAR[s] + ")";
-  const priColor = (p) => "var(" + PRI_VAR[p] + ")";
   function percent(p) {
     const v = 100 * p + 1e-9; // 0.29 is 28.999… in floating point
     if (v >= 10) return Math.floor(v) + "%"; // rounded down: 0.9998 is not 100%
@@ -72,6 +75,30 @@
     return n + (s[(v - 20) % 10] || s[v] || s[0]);
   }
   const percentile = (p) => ordinal(Math.floor(100 * p)) + " percentile";
+  const PROB_LABEL = EPSS_OFF
+    ? { likely: "KEV", possible: "≥ " + percent(POSSIBLE), unlikely: "< " + percent(POSSIBLE), unscored: "not scored" }
+    : { likely: "KEV or ≥ " + percent(LIKELY), possible: percent(POSSIBLE) + "–" + percent(LIKELY), unlikely: "< " + percent(POSSIBLE), unscored: "not scored" };
+  const PROB_HINT = {
+    likely: EPSS_OFF ? "Known exploited: in CISA's KEV catalog" : "Known exploited (CISA KEV), or EPSS at least " + percent(LIKELY) + ": likely to be exploited in the next 30 days",
+    possible: EPSS_OFF ? "EPSS at least " + percent(POSSIBLE) : "EPSS between " + percent(POSSIBLE) + " and " + percent(LIKELY),
+    unlikely: "EPSS below " + percent(POSSIBLE),
+    unscored: "No EPSS score: the vulnerability has no CVE id, or FIRST has not scored it yet",
+  };
+  const PROB_VAR = { likely: "--critical", possible: "--high", unlikely: "--unknown", unscored: "--unknown" };
+  function bucket(r) {
+    if (r.kev || (r.epss || 0) >= LIKELY) return "likely";
+    if ((r.epss || 0) >= POSSIBLE) return "possible";
+    return r.epss ? "unlikely" : "unscored";
+  }
+  // probRank orders by probability: known exploited first, unscored last.
+  const probRank = (r) => (r.kev ? 2 : 0) + (r.epss || -1);
+  // riskVar colours a cell of the risk map: severity and probability together.
+  function riskVar(sevGroup, prob) {
+    if (prob === "unscored") return "--unknown";
+    const risk = { critical: 3, high: 2, medium: 1, lower: 0 }[sevGroup] + { likely: 2, possible: 1, unlikely: 0 }[prob];
+    return risk >= 4 ? "--critical" : risk >= 3 ? "--high" : risk >= 2 ? "--medium" : "--low";
+  }
+  const sevGroupOf = (sev) => SEV_GROUPS.find(([, list]) => list.includes(sev))[0];
 
   function link(id, cls) {
     const url = D.urls[id];
@@ -83,9 +110,6 @@
   }
   function pill(sev) {
     return el("span", { class: "sev-pill", sev: sev, text: SEV_LABEL[sev] });
-  }
-  function priPill(r) {
-    return el("span", { class: "pri-pill pri-" + r.priority, pri: r.priority, title: PRI_HINT[r.priority] + (r.reasons && r.reasons.length ? "\n\nWhy: " + r.reasons.join(" · ") : ""), text: PRI_LABEL[r.priority] });
   }
   function dueText(r) {
     if (!r.due) return "";
@@ -99,20 +123,49 @@
     return days === 0 ? "today" : plural(days, "day", "days") + " ago";
   }
 
+  // impactText names what an attack could do from the CVSS impact levels, as a
+  // security reader says it: "denial of service", "disclosure, tampering".
+  function impactText(cia) {
+    if (!cia) return "";
+    const [c, i, a] = cia;
+    if (c === "high" && i === "high" && a === "high") return "full compromise";
+    const parts = [];
+    if (c !== "none") parts.push((c === "low" ? "partial " : "") + "disclosure");
+    if (i !== "none") parts.push((i === "low" ? "partial " : "") + "tampering");
+    if (a !== "none") parts.push(a === "low" ? "degraded service" : "denial of service");
+    return parts.length ? parts.join(", ") : "no direct impact";
+  }
+  // impactRank sorts by what an attack could do, then by who can attack.
+  function impactRank(r) {
+    const x = r.details || {};
+    if (!x.cia) return -1;
+    const level = { high: 2, low: 1, none: 0 };
+    return 10 * x.cia.reduce((n, l) => n + level[l], 0) + (x.access === "remote, unauthenticated" ? 2 : (x.access || "").startsWith("remote") ? 1 : 0);
+  }
+  // summary is the first sentence of a description, for a table row.
+  function summary(text) {
+    if (!text) return "";
+    const m = /^(.+?[.!?])(\s|$)/s.exec(text);
+    return (m ? m[1] : text).replace(/\s+/g, " ").trim();
+  }
+
   // Rows with what filtering and sorting need.
   const rows = D.rows.map((r, i) => Object.assign({}, r, {
     index: i,
     rank: SEV_RANK[r.severity] ?? 0,
-    prank: PRI_RANK[r.priority] ?? 0,
-    text: [r.package, r.version, r.ecosystem, r.status, r.advisory || "", PRI_LABEL[r.priority] || "", ...(r.reasons || []),
+    prob: bucket(r),
+    title: summary(r.details.description),
+    irank: impactRank(r),
+    text: [r.package, ...(r.packages || []), r.version, r.ecosystem, r.status, r.advisory || "",
+      r.details.description || "", impactText(r.details.cia), r.details.access || "",
       ...(r.details.cwes || []), ...r.ids, ...r.found, ...r.locations].join("\n").toLowerCase(),
   }));
   const ecosystems = [...new Set(rows.map((r) => r.ecosystem))].sort();
   const locations = D.locations;
   const locationLabel = Object.fromEntries(locations.map((l) => [l.name, l.label]));
 
-  const defaults = () => ({ q: "", state: "open", pri: new Set(PRI), sev: new Set(SEV), eco: new Set(ecosystems), kev: false, overdue: false,
-    epss: 0, fix: "", loc: "", sort: "priority", dir: -1 });
+  const defaults = () => ({ q: "", state: "open", prob: new Set(PROB), sev: new Set(SEV), eco: new Set(ecosystems), kev: false, overdue: false,
+    fix: "", loc: "", sort: "epss", dir: -1 });
   let state = defaults();
   const expanded = new Set();
 
@@ -122,12 +175,11 @@
     const d = defaults();
     if (state.q) p.set("q", state.q);
     if (state.state !== d.state) p.set("state", state.state);
-    if (state.pri.size !== PRI.length) p.set("pri", [...state.pri].join(","));
+    if (state.prob.size !== PROB.length) p.set("prob", [...state.prob].join(","));
     if (state.sev.size !== SEV.length) p.set("sev", [...state.sev].join(","));
     if (state.eco.size !== ecosystems.length) p.set("eco", [...state.eco].join(","));
     if (state.kev) p.set("kev", "1");
     if (state.overdue) p.set("due", "1");
-    if (state.epss) p.set("epss", String(state.epss));
     if (state.fix) p.set("fix", state.fix);
     if (state.loc) p.set("loc", state.loc);
     if (state.sort !== d.sort || state.dir !== d.dir) p.set("sort", (state.dir < 0 ? "-" : "") + state.sort);
@@ -139,15 +191,11 @@
     const s = defaults();
     if (p.has("q")) s.q = p.get("q");
     if (STATES.some(([k]) => k === p.get("state"))) s.state = p.get("state");
-    if (p.has("pri")) s.pri = new Set(p.get("pri").split(",").filter((x) => PRI.includes(x)));
+    if (p.has("prob")) s.prob = new Set(p.get("prob").split(",").filter((x) => PROB.includes(x)));
     if (p.has("sev")) s.sev = new Set(p.get("sev").split(",").filter((x) => SEV.includes(x)));
     if (p.has("eco")) s.eco = new Set(p.get("eco").split(",").filter((x) => ecosystems.includes(x)));
     s.kev = p.get("kev") === "1";
     s.overdue = p.get("due") === "1" && hasDeadlines;
-    if (p.has("epss")) {
-      const v = Number(p.get("epss"));
-      if (EPSS_STEPS.some(([x]) => x === v)) s.epss = v;
-    }
     if (p.has("fix")) {
       const v = p.get("fix") === "1" ? "released" : p.get("fix"); // fix=1: links from before the fix routes
       if (FIXES.some(([k]) => k === v)) s.fix = v;
@@ -174,12 +222,11 @@
   // chips of that filter count the rows each of its choices would show.
   function passes(r, skip) {
     if (skip !== "state" && state.state !== "all" && r.state !== state.state) return false;
-    if (skip !== "pri" && !state.pri.has(r.priority)) return false;
+    if (skip !== "prob" && !state.prob.has(r.prob)) return false;
     if (skip !== "sev" && !state.sev.has(r.severity)) return false;
     if (skip !== "eco" && !state.eco.has(r.ecosystem)) return false;
     if (skip !== "kev" && state.kev && !r.kev) return false;
     if (skip !== "overdue" && state.overdue && !r.overdue) return false;
-    if (skip !== "epss" && state.epss && !((r.epss || 0) >= state.epss)) return false;
     if (skip !== "fix" && !fixPasses(r, state.fix)) return false;
     if (skip !== "loc" && state.loc && !r.locations.includes(state.loc)) return false;
     if (skip !== "q" && state.q) {
@@ -197,12 +244,13 @@
       case "id": c = a.id.localeCompare(b.id, undefined, { numeric: true }); break;
       case "status": c = a.status.localeCompare(b.status); break;
       case "found": c = a.found.length - b.found.length; break;
-      case "epss": c = (a.epss || 0) - (b.epss || 0); break;
+      case "epss": c = probRank(a) - probRank(b) || a.rank - b.rank; break;
+      case "impact": c = a.irank - b.irank || a.rank - b.rank; break;
       case "severity": c = a.rank - b.rank || (a.state === "open") - (b.state === "open") || a.kev - b.kev; break;
-      default: c = a.prank - b.prank || a.rank - b.rank || (a.epss || 0) - (b.epss || 0);
+      default: c = probRank(a) - probRank(b) || a.rank - b.rank;
     }
     c *= state.dir;
-    return c || b.prank - a.prank || b.rank - a.rank || a.package.localeCompare(b.package) || a.id.localeCompare(b.id);
+    return c || probRank(b) - probRank(a) || b.rank - a.rank || a.package.localeCompare(b.package) || a.id.localeCompare(b.id);
   }
 
   function changed(fn) {
@@ -258,25 +306,15 @@
       cards.push([b, pressed]);
       return b;
     };
-    const onlyPriority = (p) => () => {
-      const on = state.pri.size === 1 && state.pri.has(p);
-      state.pri = on ? new Set(PRI) : new Set([p]);
-      if (!on) state.state = "open";
-    };
-    const pri = c.by_priority || {};
-    const list = [
-      card("Act now", pri["act-now"] || 0, "exploited, and the internet may reach the image", "act-now", onlyPriority("act-now"), () => state.pri.size === 1 && state.pri.has("act-now")),
-      card("Next release", pri["next-release"] || 0, "fix before the next release ships", "next-release", onlyPriority("next-release"), () => state.pri.size === 1 && state.pri.has("next-release")),
-      card("Known exploited", c.kev, "in CISA's catalog of exploited vulnerabilities", "kev", () => { state.kev = !state.kev; if (state.kev) state.state = "open"; }, () => state.kev),
-    ];
+    const list = [riskMap(), card("Known exploited", c.kev, "in CISA's catalog of exploited vulnerabilities", "kev", () => { state.kev = !state.kev; if (state.kev) state.state = "open"; }, () => state.kev)];
     if (hasDeadlines) {
       list.push(card("Overdue", c.overdue, "open past the deadline for their severity", "overdue", () => { state.overdue = !state.overdue; if (state.overdue) state.state = "open"; }, () => state.overdue));
     }
     list.push(
       card("With a released fix", c.fixable, "of the open findings", "", () => { state.fix = state.fix === "released" ? "" : "released"; if (state.fix) state.state = "open"; }, () => state.fix === "released"),
-      card("Not affected", c.not_shipped + c.not_present, plural(c.not_shipped, "not shipped", "not shipped") + " · " + fmt(c.not_present) + " vulnerable code not used", "",
-        () => { state.state = state.state === "all" ? "open" : "all"; state.pri = state.state === "all" ? new Set(["not-affected"]) : new Set(PRI); }, () => state.state === "all" && state.pri.size === 1 && state.pri.has("not-affected")));
-    $("summary").style.setProperty("--n", list.length);
+      card("Not affected", c.not_present + (c.rejected || 0), notAffectedHint(c), "",
+        () => { state.state = state.state === "not-affected" ? "open" : "not-affected"; }, () => state.state === "not-affected"));
+    $("summary").style.setProperty("--n", list.length - 1);
     $("summary").replaceChildren(main, ...list);
 
     if (locations.length > 1) {
@@ -304,7 +342,7 @@
       $("locations").replaceChildren(head, body);
     }
 
-    renderPolicy();
+    renderGuide();
 
     if (D.files && D.files.length) {
       $("files-panel").hidden = false;
@@ -328,35 +366,71 @@
       ". The cards count each finding once per location; a table row is one package version and vulnerability, wherever it was found.";
   }
 
-  // renderPolicy explains how priorities are decided, with the settings in force.
-  function renderPolicy() {
+  // notAffectedHint says why findings are not affected, with numbers only when
+  // there is more than one reason, and how many more are not shipped.
+  function notAffectedHint(c) {
+    const parts = [[c.not_present, "vulnerable code not used"], [c.rejected || 0, "CVE rejected"]].filter(([n]) => n);
+    let hint = parts.length > 1 ? parts.map(([n, t]) => fmt(n) + " " + t).join(" · ") : parts.length ? parts[0][1] : "vulnerable code not used, or CVE rejected";
+    if (c.not_shipped) hint += " · " + fmt(c.not_shipped) + " more not shipped";
+    return hint;
+  }
+
+  // riskMap counts the open rows by severity and probability. A click on a
+  // cell shows its rows; a second click shows all again.
+  function riskMap() {
+    const open = rows.filter((r) => r.state === "open");
+    const box = el("div", { class: "card riskmap" }, el("span", { class: "label", text: "Risk: severity × probability of exploitation" }));
+    const t = el("table", { class: "heat" });
+    t.append(el("tr", null, el("th"), ...PROB.map((p) => el("th", { title: PROB_HINT[p], text: PROB_LABEL[p] }))));
+    for (const [g, sevs] of SEV_GROUPS) {
+      const tr = el("tr", null, el("th", { class: "row", text: g === "lower" ? "Low & other" : SEV_LABEL[g] }));
+      for (const p of PROB) {
+        const n = open.filter((r) => sevs.includes(r.severity) && r.prob === p).length;
+        const pick = () => state.state === "open" && state.prob.size === 1 && state.prob.has(p) && state.sev.size === sevs.length && sevs.every((x) => state.sev.has(x));
+        const b = el("button", { class: "cell" + (n ? "" : " none"), title: fmt(n) + " open " + (n === 1 ? "row" : "rows") + ": " + (g === "lower" ? "low or other" : g) + " severity, " + PROB_HINT[p].toLowerCase(),
+          onclick: changed(() => {
+            if (pick()) { state.prob = new Set(PROB); state.sev = new Set(SEV); return; }
+            state.prob = new Set([p]); state.sev = new Set(sevs); state.state = "open";
+          }) }, n ? fmt(n) : "–");
+        b.style.setProperty("--c", "var(" + riskVar(g, p) + ")");
+        b.style.setProperty("--a", n ? Math.min(60, 14 + Math.sqrt(n) * 3) + "%" : "0%");
+        cards.push([b, pick]);
+        tr.append(el("td", null, b));
+      }
+      t.append(tr);
+    }
+    box.append(t);
+    return box;
+  }
+
+  // renderGuide explains how to read the page, with the settings in force.
+  function renderGuide() {
     const p = D.policy || {};
-    const threshold = p.epss ? percent(p.epss) : "";
     const exposure = p.exposure || {};
     const names = Object.keys(exposure).filter((k) => k !== "*").sort();
-    $("policy-hint").textContent = "EPSS " + (threshold ? "≥ " + threshold : "not used") + " · " +
+    $("guide-hint").textContent = (EPSS_OFF ? "likely only when known exploited" : "likely from EPSS " + percent(LIKELY)) + " · " +
       (names.length || exposure["*"] ? plural(names.length, "image", "images") + " with an exposure" + (exposure["*"] ? ", the rest " + exposure["*"] : "") : "exposure not set") +
       " · " + (hasDeadlines ? "deadlines set" : "no deadlines");
-    const rule = (pri, text) => el("li", null, el("span", { class: "pri-pill pri-" + pri, pri: pri, text: PRI_LABEL[pri] }), " ", text);
-    const rules = el("ul", { class: "rules" },
-      rule("act-now", "Known exploited (in CISA's KEV catalog)" + (threshold ? ", or EPSS at or above " + threshold : "") + ", in an image the internet may reach."),
-      rule("next-release", "Exploited but in an internal image; or anyone on the network can exploit it without a login or a user's help, and it reads or changes data, or stops an internet-facing service. Without a CVSS vector: critical, or high in an image the internet may reach."),
-      rule("track", "Everything else still open: no known exploitation, local access or a login needed, or partial impact. Fix it with the routine rebuild or upgrade, or accept the risk with a reason. A disputed CVE that is not known exploited stays here."),
-      rule("not-affected", "Not shipped, vulnerable code not used (govulncheck), or the CVE was rejected."));
     const settings = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => settings.append(el("dt", { text: term }), el("dd", null, ...value));
-    add("Likely exploited", threshold ? "EPSS ≥ " + threshold + ": the chance of exploitation anywhere in the next 30 days" : "EPSS not used");
+    add("Severity", "From the advisory, with the CVSS base score beside it.");
+    add("Impact", "What an attack could do and who can attack, from the CVSS vector: full compromise, disclosure, tampering or denial of service; remote without a login, remote with one, or local. For Go, whether govulncheck found the vulnerable code called or linked.");
+    add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
+    add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
+      ? "known exploited counts as likely, EPSS of at least " + percent(POSSIBLE) + " as possible"
+      : "known exploited or EPSS of at least " + percent(LIKELY) + " counts as likely, " + percent(POSSIBLE) + " to " + percent(LIKELY) + " as possible") +
+      ", less as unlikely. A click on a cell shows its rows. Set the EPSS that counts as likely with [priority] epss in .vsec.toml.");
     if (names.length || exposure["*"]) {
       add("Exposure", names.map((n) => n + ": " + exposure[n]).join(" · ") + (exposure["*"] ? (names.length ? " · " : "") + "every other image: " + exposure["*"] : ""));
     } else {
-      add("Exposure", "Not set, so every image counts as reachable from the internet. Set [priority.exposure] in .vsec.toml.");
+      add("Exposure", "Not set. Set [priority.exposure] in .vsec.toml to show which images the internet can reach.");
     }
     if (hasDeadlines) {
       add("Deadlines", SEV.filter((s) => p.deadlines[s]).map((s) => SEV_LABEL[s] + " " + plural(p.deadlines[s], "day", "days")).join(" · ") + ", counted from when a saved release first had the finding");
     } else {
       add("Deadlines", "None. Set [priority.deadlines] to see what is overdue.");
     }
-    $("policy").replaceChildren(rules, settings);
+    $("guide").replaceChildren(settings);
   }
 
   function renderControls() {
@@ -365,13 +439,13 @@
       const n = rows.filter((r) => (k === "all" || r.state === k) && passes(r, "state")).length;
       return el("button", { role: "radio", "aria-checked": String(state.state === k), onclick: changed(() => { state.state = k; }) }, label, el("span", { class: "n", text: fmt(n) }));
     }));
-    $("priorities").replaceChildren(...PRI.map((p) => {
-      const n = rows.filter((r) => r.priority === p && passes(r, "pri")).length;
-      if (!n && !rows.some((r) => r.priority === p)) return null;
-      return el("button", { class: "chip toggle", pri: p, "aria-pressed": String(state.pri.has(p)), title: PRI_HINT[p] + "\nClick: show or hide. Double-click: only this.",
-        onclick: changed(() => { state.pri.has(p) ? state.pri.delete(p) : state.pri.add(p); }),
-        ondblclick: changed(() => { state.pri = new Set([p]); }) },
-      el("span", { class: "dot", style: "background: " + priColor(p) }), PRI_LABEL[p], el("span", { class: "n", text: fmt(n) }));
+    $("probabilities").replaceChildren(...PROB.map((p) => {
+      const n = rows.filter((r) => r.prob === p && passes(r, "prob")).length;
+      if (!n && !rows.some((r) => r.prob === p)) return null;
+      return el("button", { class: "chip toggle", "aria-pressed": String(state.prob.has(p)), title: PROB_HINT[p] + "\nClick: show or hide. Double-click: only this.",
+        onclick: changed(() => { state.prob.has(p) ? state.prob.delete(p) : state.prob.add(p); }),
+        ondblclick: changed(() => { state.prob = new Set([p]); }) },
+      el("span", { class: "dot", style: "background: var(" + PROB_VAR[p] + ")" }), PROB_LABEL[p], el("span", { class: "n", text: fmt(n) }));
     }).filter(Boolean));
     $("severities").replaceChildren(...SEV.map((s) => {
       const n = rows.filter((r) => r.severity === s && passes(r, "sev")).length;
@@ -391,14 +465,8 @@
     $("kev").setAttribute("aria-pressed", String(state.kev));
     $("kev").hidden = !rows.some((r) => r.kev);
     $("overdue").hidden = !hasDeadlines;
+    $("kev").parentElement.hidden = $("kev").hidden && $("overdue").hidden;
     $("overdue").setAttribute("aria-pressed", String(state.overdue));
-    const epss = $("epss");
-    epss.replaceChildren(...EPSS_STEPS.map(([v, label]) => {
-      const n = rows.filter((r) => (!v || (r.epss || 0) >= v) && passes(r, "epss")).length;
-      return el("option", { value: String(v), text: "EPSS " + label + "  (" + fmt(n) + ")" });
-    }));
-    epss.value = String(state.epss);
-    epss.classList.toggle("active", !!state.epss);
     const fix = $("fix");
     fix.replaceChildren(...FIXES.map(([k, label]) => {
       const n = rows.filter((r) => fixPasses(r, k) && passes(r, "fix")).length;
@@ -420,89 +488,219 @@
     for (const [b, pressed] of cards) b.setAttribute("aria-pressed", String(!!pressed()));
   }
 
-  function statusCell(r) {
-    const td = el("td");
-    if (r.status.startsWith("fixed in ")) {
-      td.append(el("span", { class: "status-fix" }, el("span", { class: "muted", text: "fixed in " }), el("span", { class: "v", text: r.status.slice(9) })));
-    } else if (r.state !== "open") {
+  // urgent: what needs a plan even without a fix, likely exploited or critical
+  // or high.
+  const urgent = (r) => r.prob === "likely" || r.rank >= SEV_RANK.high;
+
+  // fixCell says what to do: the fixed version and how to get it, or that
+  // there is none, which for an urgent finding means mitigating it.
+  function fixCell(r) {
+    const td = el("td", { class: "fix" });
+    if (r.state !== "open") {
       td.append(el("span", { class: "status-quiet", text: r.status }));
+      return td;
+    }
+    if (r.fix_to) {
+      td.append(el("span", { class: "status-fix" }, el("span", { class: "muted", text: "fixed in " }), el("span", { class: "v", text: r.fix_to })),
+        el("span", { class: "route route-" + r.fix_route, title: ROUTE_HINT[r.fix_route], text: ROUTE_LABEL[r.fix_route] }));
+      if (r.advisory) td.append(el("span", { class: "via muted" }, "via ", link(r.advisory)));
+    } else if (urgent(r) && (r.status.startsWith("no fix") || r.status.startsWith("won't fix"))) {
+      td.append(el("span", { class: "nofix", title: "No fixed version: mitigate the exposure, replace the package, or accept the risk with a reason" },
+        r.status.startsWith("won't") ? "won't fix" : "no fix yet", el("span", { class: "nofix-do", text: "mitigate or replace" })));
     } else {
       td.append(el("span", { class: "status-other", text: r.status }));
     }
-    if (r.fix_route) td.append(el("span", { class: "route route-" + r.fix_route, title: ROUTE_HINT[r.fix_route], text: ROUTE_LABEL[r.fix_route] }));
-    if (r.advisory) td.append(el("span", { class: "via muted" }, "via ", link(r.advisory)));
-    if (r.due && r.state === "open") td.append(el("span", { class: "due" + (r.overdue ? " overdue" : ""), title: "Deadline " + r.due, text: dueText(r) }));
+    if (r.due) td.append(el("span", { class: "due" + (r.overdue ? " overdue" : ""), title: "Deadline " + r.due, text: dueText(r) }));
     return td;
   }
 
   function foundCell(r) {
-    const td = el("td", { class: "found" });
+    const td = el("td", { class: "found col-found" });
     if (!r.found.length) return td;
     td.append(r.found[0]);
     if (r.found.length > 1) td.append(el("span", { class: "plus", title: r.found.join("\n"), text: "+" + fmt(r.found.length - 1) }));
     return td;
   }
 
-  function epssCell(r) {
-    const td = el("td", { class: "num epss" });
+  // probCell shows the chance of exploitation: "exploited" for a KEV listing,
+  // otherwise EPSS with its percentile and a bar.
+  function probCell(r) {
+    const td = el("td", { class: "prob" });
+    const bar = (width, cls) => { const s = el("span", { class: cls }); s.style.width = width; return el("span", { class: "pbar" }, s); };
+    if (r.kev) {
+      td.title = "In CISA's Known Exploited Vulnerabilities catalog" + (r.details.ransomware ? "; used in ransomware campaigns" : "");
+      td.append(el("span", { class: "pv likely", text: "exploited" }), el("span", { class: "pct", text: "KEV" + (r.epss ? " · EPSS " + percent(r.epss) : "") }), bar("100%", "likely"));
+      return td;
+    }
     if (!r.epss) {
-      td.append(el("span", { class: "zero", title: "No EPSS score: the vulnerability has no CVE id, or FIRST has not scored it", text: "–" }));
+      const cve = r.ids.some((id) => id.startsWith("CVE-"));
+      td.title = PROB_HINT.unscored;
+      td.append(el("span", { class: "pv unscored", text: "not scored" }), el("span", { class: "pct", text: cve ? "not yet" : "no CVE id" }));
       return td;
     }
     const p = r.details.epss_percentile;
     td.title = "Chance of exploitation in the next 30 days" + (p ? "; higher than " + Math.floor(100 * p) + "% of scored CVEs" : "");
-    td.append(el("span", { class: "epss-v" + (r.epss >= (D.policy.epss || 1) ? " high" : ""), text: percent(r.epss) }));
-    if (p) td.append(el("span", { class: "pct", text: ordinal(Math.floor(100 * p)) }));
+    td.append(el("span", { class: "pv " + r.prob, text: percent(r.epss) }), p ? el("span", { class: "pct", text: ordinal(Math.floor(100 * p)) }) : null,
+      bar(Math.max(2, 100 * r.epss) + "%", r.prob));
     return td;
+  }
+
+  // impactCell shows what an attack could do and who can attack, from the
+  // CVSS vector, and govulncheck's verdict on Go code.
+  function impactCell(r) {
+    const x = r.details || {};
+    const td = el("td", { class: "impact" });
+    if (x.cia) {
+      td.append(el("span", { class: "impact-what" + (x.cia.includes("high") ? " serious" : ""), title: x.impact, text: impactText(x.cia) }));
+    } else {
+      td.append(el("span", { class: "impact-what unscored", title: "No CVSS vector in the data: what an attack could do is unknown", text: "not scored" }));
+    }
+    const who = el("span", { class: "impact-who" });
+    if (x.access) who.append(el("span", { class: x.access === "remote, unauthenticated" ? "remote" : "", title: x.attack, text: x.access }));
+    if (r.reach === "called" || r.reach === "present") who.append(el("span", { class: "reach reach-" + r.reach, title: REACH_LONG[r.reach], text: r.reach === "called" ? "code called" : "code linked" }));
+    if (who.childNodes.length) td.append(who);
+    return td;
+  }
+
+  function severityCell(r) {
+    const td = el("td", { class: "sev" }, el("span", { class: "caret", text: "▶" }), " ", pill(r.severity));
+    if (r.details.cvss_score) td.append(el("span", { class: "score", title: "CVSS base score", text: r.details.cvss_score.toFixed(1) }));
+    return td;
+  }
+
+  // fixCommand gives the command that installs the fixed version, where one
+  // command does it.
+  function fixCommand(r) {
+    const p = r.package, v = r.fix_to, all = [p, ...(r.packages || [])].join(" ");
+    switch (r.ecosystem) {
+      case "go": return "go get " + p + "@" + (v.startsWith("v") ? v : "v" + v);
+      case "npm": return "npm install " + p + "@" + v;
+      case "python": return "pip install '" + p + ">=" + v + "'";
+      case "rust": return "cargo update -p " + p + " --precise " + v;
+      case "ruby": return "bundle update " + p;
+      case "php": return "composer require " + p + ":^" + v;
+      // Distribution commands run unattended in a Containerfile: -y, and the
+      // package lists a container image ships without. dnf fetches its own.
+      case "rpm": return /^FEDORA-/.test(r.advisory || "") ? "dnf upgrade -y --advisory=" + r.advisory : "dnf upgrade -y " + all;
+      case "deb": return "apt-get update && apt-get install -y --only-upgrade " + all;
+      case "apk": return "apk upgrade --no-cache " + all;
+    }
+    return "";
+  }
+
+  function command(text) {
+    const b = el("button", { class: "copy", title: "Copy the command", text: "Copy" });
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const done = () => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => {});
+    });
+    return el("div", { class: "cmd" }, el("code", { text: text }), b);
+  }
+
+  // fixAdvice says how to fix the row's vulnerability, or what to do without a fix.
+  function fixAdvice(r) {
+    const out = [];
+    if (r.state === "not-shipped") return [el("p", { text: "Nothing to do: the package is used only for tests, development or the build, and is not shipped." })];
+    if (r.state !== "open") return [el("p", { text: "Nothing to do: " + r.status + "." })];
+    if (r.fix_to) {
+      const how = {
+        rebuild: "Install the distribution's update:",
+        patch: "Upgrade to the patch release:",
+        minor: "Upgrade to the newer minor version:",
+        major: "Upgrade to the next major version; callers may need changes:",
+      }[r.fix_route] || "Upgrade:";
+      const what = r.ecosystem === "go-stdlib" ? ["Build the binaries with Go ", el("code", { text: r.fix_to.replace(/^go/, "") }), " or later."]
+        : [how + " ", el("code", { text: r.package + " " + r.fix_to })];
+      out.push(el("p", null, ...what, r.advisory ? [" (", link(r.advisory), ")"] : null,
+        r.fix_date ? el("span", { class: "muted", text: " · released " + r.fix_date + ", " + daysAgo(r.fix_date) }) : null));
+      const cmd = fixCommand(r);
+      if (cmd) out.push(command(cmd));
+      if (r.fix_route === "rebuild") {
+        out.push(el("p", { class: "note muted", text: "Run it in the Containerfile, or rebuild on the current base image, which usually has the update. " +
+          "An image someone else builds, such as an upstream release tag, never changes: move to a newer tag." }));
+      }
+    } else if (r.status === "fix not released yet") {
+      out.push(el("p", { text: "Fixed upstream in a commit that no release contains yet. Pin that commit, or wait for the release." }));
+    } else {
+      const wont = r.status.startsWith("won't");
+      out.push(el("p", null, el("b", { text: wont ? "The vendor will not fix it. " : "No fixed version exists yet. " }),
+        urgent(r) ? "Until one does: mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), replace " + r.package + ", or accept the risk with a reason."
+          : "Watch for a fix, or accept the risk with a reason."));
+      if (r.ecosystem === "go" && urgent(r)) out.push(el("p", { class: "muted", text: "A patched fork can replace the module in go.mod:" }), command("go mod edit -replace=" + r.package + "=<fork>@<version>"));
+    }
+    if (r.due) out.push(el("p", null, "Deadline " + r.due + " (" + dueText(r) + ")."));
+    return out;
+  }
+
+  // whereTable lists where the vulnerability was found, with only the columns
+  // that tell the locations apart or add something.
+  function whereTable(r) {
+    const fs = r.findings;
+    const differ = (key) => new Set(fs.map((f) => f[key] || "")).size > 1;
+    const cols = [
+      ["Location", (f) => el("td", { text: locationLabel[f.location] || f.location })],
+      fs.some((f) => f.exposure) ? ["Exposure", (f) => el("td", { class: f.exposure ? "exposure-" + f.exposure : "muted", text: EXPOSURE_LABEL[f.exposure] || "not set" })] : null,
+      differ("package") ? ["Package", (f) => el("td", { text: f.package })] : null,
+      ["Files", (f) => {
+        const paths = (f.paths || []).filter((x) => !DB_PATH.test(x));
+        return el("td", { class: "paths" + (paths.length ? "" : " muted"), text: paths.length ? paths.join("\n") : (f.paths || []).length ? "package database" : "" });
+      }],
+      fs.some((f) => f.id !== r.id) ? ["Id", (f) => el("td", { class: "mono", text: f.id })] : null,
+      differ("status") ? ["Fix", (f) => el("td", { text: f.status })] : null,
+      fs.some((f) => f.reachability) ? ["Code", (f) => el("td", { text: REACH[f.reachability] || "–" })] : null,
+      ["Matched by", (f) => el("td", { text: (f.matchers || []).join(", ") + (f.data && f.data !== "advisory" ? " · " + (DATA_LABEL[f.data] || f.data) : "") })],
+      fs.some((f) => f.first_seen) ? ["First seen", (f) => el("td", { text: f.first_seen || "" })] : null,
+      fs.some((f) => f.due) ? ["Deadline", (f) => el("td", { text: f.due || "" })] : null,
+    ].filter(Boolean);
+    const table = el("table", { class: "sub" }, el("thead", null, el("tr", null, ...cols.map(([h]) => el("th", { text: h })))),
+      el("tbody", null, ...fs.map((f) => el("tr", null, ...cols.map(([, cell]) => cell(f))))));
+    const note = !fs.some((f) => f.exposure) && fs.some((f) => f.location !== "source")
+      ? el("p", { class: "note muted", text: "Exposure not set: set [priority.exposure] in .vsec.toml to show whether the internet can reach the image." }) : null;
+    return [table, note];
+  }
+
+  function section(title, ...kids) {
+    return el("section", { class: "dsec" }, el("h3", { text: title }), ...kids);
   }
 
   function detailRow(r) {
     const x = r.details || {};
-    const dl = el("dl", { class: "detail-grid" });
-    const add = (term, ...value) => dl.append(el("dt", { text: term }), el("dd", null, ...value));
-    add("Priority", el("span", { class: "pri-pill pri-" + r.priority, pri: r.priority, text: PRI_LABEL[r.priority] }), " ", (r.reasons || []).join(" · "));
-    if (x.description) add("Description", el("span", { class: "desc", text: x.description }));
-    add("Identifiers", el("div", { class: "idlist" }, ...r.ids.map((id) => link(id))));
-    if (x.status) add("CVE status", el("b", { text: x.status }), x.status === "disputed" ? ": the vendor or others dispute that this is a vulnerability" : "");
-    if (x.attack) add("Attack", x.attack);
-    if (x.impact) add("Impact", x.impact);
-    if (x.cvss) add("CVSS", el("b", { text: String(x.cvss_score || "") }), " ", el("span", { class: "mono", text: x.cvss }), x.cvss_source ? el("span", { class: "muted", text: " · scored by " + x.cvss_source }) : null);
+    const risk = el("dl", { class: "detail-grid" });
+    const add = (term, ...value) => risk.append(el("dt", { text: term }), el("dd", null, ...value));
+    if (x.cia || x.attack) {
+      add("Impact", el("b", { text: impactText(x.cia) || "unknown" }), x.impact ? el("span", { class: "muted", text: " (" + x.impact + ")" }) : null,
+        x.attack ? [el("br"), x.attack] : null);
+    }
+    // Some sources are a CNA's UUID, which tells a reader nothing.
+    const source = x.cvss_source && !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(x.cvss_source) ? x.cvss_source : "";
+    if (x.cvss) add("CVSS", el("b", { text: x.cvss_score ? x.cvss_score.toFixed(1) : "" }), " ", el("span", { class: "mono", text: x.cvss }), source ? el("span", { class: "muted", text: " · " + source }) : null);
+    const exploited = [];
+    if (r.kev) {
+      exploited.push(el("b", { class: "ransom", text: "Known exploited" }), " (", extLink(KEV_URL, "CISA KEV"),
+        x.kev_added ? " since " + x.kev_added : "", x.kev_due ? ", federal deadline " + x.kev_due : "", ")",
+        x.ransomware ? el("b", { class: "ransom", text: " · used in ransomware" }) : "");
+    }
+    if (r.epss) {
+      if (exploited.length) exploited.push(" · ");
+      exploited.push("EPSS " + percent(r.epss) + " chance in the next 30 days" + (x.epss_percentile ? " (" + percentile(x.epss_percentile) + ")" : ""));
+    }
+    add("Exploitation", ...(exploited.length ? exploited : [el("span", { class: "muted", text: "No known exploitation; no EPSS score" })]));
+    if (r.reach) add("Code", REACH_LONG[r.reach]);
     if (x.cwes && x.cwes.length) {
       add("Weakness", el("div", { class: "idlist" }, ...x.cwes.map((c) => {
         const m = /^CWE-(\d+)/.exec(c);
         return m ? extLink("https://cwe.mitre.org/data/definitions/" + m[1] + ".html", c) : el("span", { text: c });
       })));
     }
-    if (r.kev) {
-      add("Known exploited", "Listed in ", extLink(KEV_URL, "CISA's Known Exploited Vulnerabilities catalog"),
-        x.kev_added ? " since " + x.kev_added : "", x.kev_due ? " · CISA's deadline " + x.kev_due : "",
-        x.ransomware ? el("b", { class: "ransom", text: " · used in ransomware campaigns" }) : "");
-    }
-    if (r.epss) add("EPSS", percent(r.epss) + " chance of exploitation in the next 30 days" + (x.epss_percentile ? ", higher than " + Math.floor(100 * x.epss_percentile) + "% of scored CVEs (" + percentile(x.epss_percentile) + ")" : ""));
-    add("Status", r.status, r.advisory ? [" · ", link(r.advisory)] : null,
-      r.fix_route ? el("span", { class: "muted", text: " · " + ROUTE_HINT[r.fix_route] }) : null);
-    if (r.fix_date) add("Fix released", r.fix_date + " (" + daysAgo(r.fix_date) + ")");
-    if (r.due) add("Deadline", r.due + " (" + dueText(r) + ")");
-    const seen = r.findings.some((f) => f.first_seen);
-    const due = r.findings.some((f) => f.due);
-    const head = el("tr", null, ...["Location", "Exposure", "Files", "Priority", "Status", "Matched by", "Data", "Code", seen ? "First seen" : null, due ? "Deadline" : null]
-      .filter(Boolean).map((h) => el("th", { text: h })));
-    const body = el("tbody");
-    for (const f of r.findings) {
-      body.append(el("tr", null,
-        el("td", { text: locationLabel[f.location] || f.location }),
-        el("td", { class: f.exposure ? "" : "muted", text: EXPOSURE_LABEL[f.exposure] || "not set" }),
-        el("td", { class: "paths", text: (f.paths || []).join("\n") }),
-        el("td", { text: PRI_LABEL[f.priority] || "" }),
-        el("td", { text: f.status + (f.id !== r.id ? " (" + f.id + ")" : "") }),
-        el("td", { text: (f.matchers || []).join(", ") }),
-        el("td", { text: DATA_LABEL[f.data] || f.data || "" }),
-        el("td", { text: REACH[f.reachability] || "–" }),
-        seen ? el("td", { text: f.first_seen || "" }) : null,
-        due ? el("td", { text: f.due || "" }) : null));
-    }
-    const table = el("table", { class: "sub" }, el("thead", null, head), body);
-    return el("tr", { class: "detail" }, el("td", { colspan: "7" }, dl, table));
+    if (x.status) add("CVE status", el("b", { text: x.status }), x.status === "disputed" ? ": the vendor or others dispute that this is a vulnerability" : "");
+    add("References", el("div", { class: "idlist" }, ...r.ids.map((id) => link(id)), r.advisory && !r.ids.includes(r.advisory) ? link(r.advisory) : null));
+
+    const body = el("div", { class: "detail-body" },
+      x.description ? el("p", { class: "desc", text: x.description }) : null,
+      el("div", { class: "detail-cols" }, section("Risk", risk), section("Fix", ...fixAdvice(r))),
+      section("Where", ...whereTable(r)));
+    return el("tr", { class: "detail" }, el("td", { colspan: "8" }, body));
   }
 
   function renderRows() {
@@ -510,25 +708,26 @@
     const body = el("tbody");
     for (const r of shown) {
       const open = expanded.has(r.index);
-      const vuln = el("td", null, link(r.id, "vid"));
-      if (r.ids.length > 1) vuln.append(el("span", { class: "more", title: r.ids.slice(1).join("\n"), text: "+" + (r.ids.length - 1) + " more" }));
-      if (r.kev) vuln.append(el("span", { class: "badge kev", title: "In CISA's Known Exploited Vulnerabilities catalog" + (r.details.ransomware ? "; used in ransomware campaigns" : ""), text: r.details.ransomware ? "KEV · ransomware" : "KEV" }));
-      if (r.details.status === "disputed") vuln.append(el("span", { class: "badge nvd", title: "The vendor or others dispute that this is a vulnerability", text: "disputed" }));
-      if (r.nvd) vuln.append(el("span", { class: "badge nvd", title: "Matched by NVD data, which is less precise than advisories", text: "NVD" }));
+      const head = el("div", { class: "vline" }, link(r.id, "vid"));
+      if (r.ids.length > 1) head.append(el("span", { class: "more", title: r.ids.slice(1).join("\n"), text: "+" + (r.ids.length - 1) }));
+      if (r.kev) head.append(el("span", { class: "badge kev", title: "In CISA's Known Exploited Vulnerabilities catalog" + (r.details.ransomware ? "; used in ransomware campaigns" : ""), text: r.details.ransomware ? "KEV · ransomware" : "KEV" }));
+      if (r.details.status === "disputed") head.append(el("span", { class: "badge nvd", title: "The vendor or others dispute that this is a vulnerability", text: "disputed" }));
+      if (r.nvd) head.append(el("span", { class: "badge nvd", title: "Matched by NVD data, which is less precise than advisories", text: "NVD" }));
+      const vuln = el("td", { class: "vuln" }, head, r.title ? el("div", { class: "vtitle", title: r.details.description, text: r.title }) : null);
       const tr = el("tr", { class: "row" + (open ? " open-row" : "") + (r.state === "open" ? "" : " dim"), "aria-expanded": String(open),
         onclick: () => { open ? expanded.delete(r.index) : expanded.add(r.index); renderRows(); } },
-      el("td", null, el("span", { class: "caret", text: "▶" }), " ", priPill(r)),
-      el("td", null, pill(r.severity)),
-      el("td", null, el("span", { class: "pkg", text: r.package }), el("span", { class: "ver", text: r.version }), el("span", { class: "eco", text: r.ecosystem })),
-      vuln, epssCell(r), statusCell(r), foundCell(r));
+      severityCell(r), vuln, impactCell(r), probCell(r),
+      el("td", null, el("span", { class: "pkg", text: r.package }), el("span", { class: "ver", text: r.version }), el("span", { class: "eco", text: r.ecosystem }),
+        r.packages ? el("span", { class: "also", title: "Built from the same source package, and fixed by the same update", text: "also " + r.packages.join(", ") }) : null),
+      fixCell(r), foundCell(r));
       body.append(tr);
       if (open) body.append(detailRow(r));
     }
     $("findings").tBodies[0].replaceWith(body);
     $("showing").textContent = shown.length === rows.length ? "Showing all " + plural(rows.length, "row", "rows") : "Showing " + fmt(shown.length) + " of " + plural(rows.length, "row", "rows");
     const d = defaults();
-    $("reset").hidden = !(state.q || state.state !== d.state || state.pri.size !== PRI.length || state.sev.size !== SEV.length || state.eco.size !== ecosystems.length ||
-      state.kev || state.overdue || state.epss || state.fix || state.loc);
+    $("reset").hidden = !(state.q || state.state !== d.state || state.prob.size !== PROB.length || state.sev.size !== SEV.length || state.eco.size !== ecosystems.length ||
+      state.kev || state.overdue || state.fix || state.loc);
     const empty = $("empty");
     empty.hidden = shown.length > 0;
     if (!shown.length) {
@@ -547,7 +746,6 @@
   $("q").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("q").value = ""; state.q = ""; saveHash(); render(); $("q").blur(); } });
   $("kev").addEventListener("click", changed(() => { state.kev = !state.kev; }));
   $("overdue").addEventListener("click", changed(() => { state.overdue = !state.overdue; }));
-  $("epss").addEventListener("change", changed(() => { state.epss = Number($("epss").value) || 0; }));
   $("fix").addEventListener("change", changed(() => { state.fix = $("fix").value; }));
   $("location").addEventListener("change", changed(() => { state.loc = $("location").value; }));
   $("reset").addEventListener("click", changed(() => { const s = defaults(); s.sort = state.sort; s.dir = state.dir; state = s; }));
@@ -555,7 +753,7 @@
     th.addEventListener("click", changed(() => {
       const k = th.dataset.sort;
       if (state.sort === k) state.dir = -state.dir;
-      else { state.sort = k; state.dir = ["priority", "severity", "found", "epss"].includes(k) ? -1 : 1; }
+      else { state.sort = k; state.dir = ["severity", "impact", "found", "epss"].includes(k) ? -1 : 1; }
     }));
   }
   document.addEventListener("keydown", (e) => {
@@ -565,6 +763,9 @@
     }
   });
   window.addEventListener("hashchange", () => { loadHash(); render(); });
+
+  // Found in is left out when the header names the only location.
+  $("findings").classList.toggle("no-found", !rows.some((r) => r.found.length));
 
   loadHash();
   renderStatic();

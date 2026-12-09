@@ -51,7 +51,7 @@ not_shipped = ["**/requirements_test.txt", "**/requirements_dev.txt"]
 |---|---|---|
 | `archive` | `~/.local/share/vsec/archive` | Where inventories are kept ([inventory.md](inventory.md#archive-layout)) |
 | `max_age` | `36h` | Oldest vulnerability data `scan`, `rescan` and `report` accept ([data.md](data.md#freshness)) |
-| `priority` | EPSS 10 %, no deadlines, no exposure | Priority settings for every product and for targets that are not a product, such as an image ([Priority](#priority)) |
+| `priority` | EPSS 10 %, no deadlines, no exposure | HTML report settings for every product and for targets that are not a product, such as an image ([Priority](#priority)) |
 | `products.<name>` | None | Product settings below, plus `remote` |
 
 ## Product settings
@@ -83,7 +83,7 @@ patches = ["viewer-fix.patch"]
 | `image_names` | File in the repository, one name per line, that fills `{name}` in `images` |
 | `not_shipped` | Globs for lockfiles whose packages are not shipped, such as test requirements |
 | `[[vendored]]` | Files shipped without a package manager ([inventory.md](inventory.md#vendored-files)) |
-| `[priority]` | How the HTML report rates findings for this product ([Priority](#priority)) |
+| `[priority]` | HTML report settings for this product: EPSS threshold, deadlines, exposure ([Priority](#priority)) |
 
 ## Image templates
 
@@ -133,13 +133,14 @@ password, so a scan in CI fails instead of waiting.
 
 ## Priority
 
-The HTML report gives every finding a priority: act now, next release, track
-or not affected ([matching.md](matching.md#priority)). Three settings decide
-it, in a `[priority]` table:
+A `[priority]` table holds the HTML report's settings ([matching.md](matching.md#risk)):
+the EPSS from which exploitation counts as likely, the days to fix a finding,
+and who can reach each image. The name comes from earlier versions, which
+gave every finding a priority.
 
 ```toml
 [priority]
-epss = 0.1             # EPSS from which a finding counts as likely exploited
+epss = 0.1             # EPSS from which exploitation counts as likely
 
 [priority.deadlines]   # days to fix an open finding, by severity
 critical = 15
@@ -154,9 +155,9 @@ gateway = "internet"
 
 | Key | Default | Meaning |
 |---|---|---|
-| `epss` | `0.1` | A finding with an EPSS at or above it counts as likely exploited, as a known exploited one does; `0` turns EPSS off |
+| `epss` | `0.1` | From this EPSS on, the report's risk map counts exploitation as likely, as for a known exploited vulnerability; `0` counts only known exploited ones |
 | `deadlines.<severity>` | None | Days to fix an open finding of that severity (`critical`, `high`, `medium`, `low`, `negligible`, `unknown`), counted from when a saved scan first had it; the report marks findings past it as overdue |
-| `exposure.<image>` | None | `internet` or `internal`; `*` covers every other image. An image without a setting counts as internet-facing |
+| `exposure.<image>` | None | `internet` or `internal`; `*` covers every other image. The report shows it in each row's details and in Where |
 
 An exposure key is an image name as in `image_names`, or the last part of a
 scanned image reference without its tag, such as `gateway` for

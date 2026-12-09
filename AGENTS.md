@@ -189,9 +189,11 @@ vsec reads the logins `podman login` and `docker login` already saved.
   whether vulnerable code is present.
 - The findings history stores first-seen and last-seen snapshots per finding,
   not daily copies.
-- A finding's priority is a rule over named signals (KEV, EPSS, the CVSS
-  attack and impact, the image's exposure), not a score, and the HTML report
-  prints the signals that decided it ([docs/matching.md](docs/matching.md#priority)).
+- The HTML report gives no verdict or score for urgency. It shows severity,
+  impact and probability (EPSS, KEV), sorts by probability and maps open rows
+  by severity × probability ([docs/matching.md](docs/matching.md#risk)). A
+  rule-based "act now" label was tried and dropped: it hid the facts it came
+  from.
 - Company-specific settings (registries, products, customers) live in the
   product repository's `.vsec.toml` or the user config, never in this
   repository.

@@ -161,7 +161,7 @@ func releaseArgs(args []string) (product, release string, err error) {
 	return product, release, nil
 }
 
-// releasePage gives the HTML report of a saved release, with the priority
+// releasePage gives the HTML report of a saved release, with the [priority]
 // settings the release scan would read.
 func releasePage(ctx context.Context, st *store.Store, hist []store.History, product, commit string) (report.Page, error) {
 	cwd, err := os.Getwd()

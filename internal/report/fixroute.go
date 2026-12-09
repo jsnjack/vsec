@@ -45,6 +45,21 @@ func fixRoute(f findings.Finding) string {
 	return best
 }
 
+// fixTarget returns the fixed version of f that route leads to: the nearest
+// one of that step, so a patch route names the patch release.
+func fixTarget(f findings.Finding, route string) string {
+	fixed := releasedFix(f)
+	if route == routeRebuild {
+		return fixed
+	}
+	for _, v := range strings.Split(fixed, ", ") {
+		if versionStep(f.Version, v) == route {
+			return v
+		}
+	}
+	return fixed
+}
+
 // versionStep compares an installed and a fixed version by their leading
 // numbers: 1.4.2 → 1.4.5 is a patch, → 1.6.0 minor, → 2.0.1 major. A fixed
 // version below the installed one, as a fix on an older branch, does not

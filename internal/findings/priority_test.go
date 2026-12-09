@@ -12,50 +12,27 @@ const (
 	localTotal  = "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
 )
 
-func TestAssess(t *testing.T) {
-	policy := Policy{EPSS: 0.1, Exposure: map[string]string{"gateway": ExposureInternet, "worker": ExposureInternal}}
-	open := func(location, cvss string) Finding {
-		return Finding{Location: location, Shipped: true, Severity: Medium, Details: Details{CVSS: cvss}}
-	}
-	with := func(f Finding, change func(*Finding)) Finding { change(&f); return f }
+func TestVectorAccess(t *testing.T) {
 	cases := []struct {
-		name    string
-		f       Finding
-		want    Priority
-		reasons []string
+		vector, access string
+		levels         []string
 	}{
-		{"not shipped", with(open("gateway", remoteTotal), func(f *Finding) { f.Shipped = false; f.KEV = true }), PriorityNone, []string{"not shipped"}},
-		{"code not used", with(open("gateway", remoteTotal), func(f *Finding) { f.Reachability = ReachNotPresent }), PriorityNone, []string{"vulnerable code not used"}},
-		{"CVE rejected", with(open("gateway", remoteTotal), func(f *Finding) { f.Details.Status = StatusRejected }), PriorityNone, []string{"CVE rejected"}},
-		{"known exploited, internet", with(open("gateway", localTotal), func(f *Finding) { f.KEV = true; f.Details.Ransomware = true }), PriorityNow,
-			[]string{"known exploited, in ransomware", "internet-facing"}},
-		{"likely exploited, exposure not set", with(open("other", ""), func(f *Finding) { f.EPSS = 0.12 }), PriorityNow, []string{"EPSS 12%", "exposure not set"}},
-		{"known exploited, internal", with(open("worker", remoteTotal), func(f *Finding) { f.KEV = true }), PriorityNext, []string{"known exploited", "internal only"}},
-		{"EPSS below the threshold", with(open("gateway", localTotal), func(f *Finding) { f.EPSS = 0.09 }), PriorityTrack, []string{"local access needed, login needed, no user interaction"}},
-		{"remote, takes data, internal", open("worker", remoteTotal), PriorityNext,
-			[]string{"network, no login, no user interaction", "reads data, changes data, stops the service"}},
-		{"remote denial of service, internet", open("gateway", remoteDoS), PriorityNext,
-			[]string{"network, no login, no user interaction", "stops the service", "internet-facing"}},
-		{"remote denial of service, internal", open("worker", remoteDoS), PriorityTrack,
-			[]string{"network, no login, no user interaction", "stops the service", "internal only"}},
-		{"remote, partial impact", open("gateway", remoteLow), PriorityTrack,
-			[]string{"network, no login, no user interaction", "reads some data", "internet-facing"}},
-		{"no vector, critical", with(open("worker", ""), func(f *Finding) { f.Severity = Critical }), PriorityNext, []string{"no CVSS vector, critical severity", "internal only"}},
-		{"no vector, high, internal", with(open("worker", ""), func(f *Finding) { f.Severity = High }), PriorityTrack, []string{"no known exploitation"}},
-		{"disputed", with(open("gateway", remoteTotal), func(f *Finding) { f.Details.Status = StatusDisputed; f.EPSS = 0.5 }), PriorityTrack,
-			[]string{"CVE disputed", "EPSS 50%", "internet-facing"}},
-		{"disputed but known exploited", with(open("gateway", remoteTotal), func(f *Finding) { f.Details.Status = StatusDisputed; f.KEV = true }), PriorityNow,
-			[]string{"known exploited", "internet-facing"}},
-		{"code called", with(open("gateway", localTotal), func(f *Finding) { f.Reachability = ReachCalled }), PriorityTrack,
-			[]string{"local access needed, login needed, no user interaction", "vulnerable code called"}},
+		{remoteTotal, "remote, unauthenticated", []string{"high", "high", "high"}},
+		{remoteDoS, "remote, unauthenticated", []string{"none", "none", "high"}},
+		{remoteLow, "remote, unauthenticated", []string{"low", "none", "none"}},
+		{localTotal, "local", []string{"high", "high", "high"}},
+		{"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N", "remote, needs login", []string{"high", "none", "none"}},
+		{"CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N", "remote, needs user action", []string{"high", "high", "none"}},
+		{"", "", nil},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			a := policy.Assess(c.f)
-			if a.Priority != c.want || !reflect.DeepEqual(a.Reasons, c.reasons) {
-				t.Errorf("Assess = %s %q, want %s %q", a.Priority.Key(), a.Reasons, c.want.Key(), c.reasons)
-			}
-		})
+		v := ParseCVSS(c.vector)
+		if got := v.Access(); got != c.access {
+			t.Errorf("Access(%s) = %q, want %q", c.vector, got, c.access)
+		}
+		if got := v.Levels(); !reflect.DeepEqual(got, c.levels) {
+			t.Errorf("Levels(%s) = %v, want %v", c.vector, got, c.levels)
+		}
 	}
 }
 

@@ -322,6 +322,10 @@ func combine(a, b Finding) Finding {
 
 var reachRank = map[string]int{ReachUnknown: 0, ReachNotPresent: 1, ReachPresent: 2, ReachCalled: 3}
 
+// Strongest returns the stronger of two reachability states: called over
+// present over not present over unknown.
+func Strongest(a, b string) string { return strongest(a, b) }
+
 func strongest(a, b string) string {
 	if reachRank[b] > reachRank[a] {
 		return b
