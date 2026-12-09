@@ -141,3 +141,42 @@ func TestArtifactName(t *testing.T) {
 		}
 	}
 }
+
+// An inventory in the archive but not in the store, left by a scan stopped
+// between the two, is listed again before its findings are recorded.
+func TestIndexManifests(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(dir, "vsec.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	env := &Env{Archive: inventory.NewArchive(filepath.Join(dir, "archive")), Store: st}
+	m, err := env.Archive.SaveImage(inventory.Manifest{Digest: "sha256:" + strings.Repeat("c", 64), Location: "web"}, map[string][]byte{inventory.SBOMFile: []byte("{}")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := func() int {
+		invs, err := st.Inventories(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(invs)
+	}
+	if n := listed(); n != 0 {
+		t.Fatalf("store lists %d inventories before, want 0", n)
+	}
+	for range 2 {
+		if err := indexManifests(ctx, env, []*inventory.Manifest{m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := listed(); n != 1 {
+		t.Errorf("store lists %d inventories, want 1", n)
+	}
+}

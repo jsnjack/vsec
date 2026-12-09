@@ -111,7 +111,23 @@ func Run(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, err
 
 // matchSaved matches saved inventories in parallel and records their history.
 func matchSaved(ctx context.Context, env *Env, d *Data, manifests []*inventory.Manifest, out *Outcome) error {
+	if err := indexManifests(ctx, env, manifests); err != nil {
+		return err
+	}
 	return matchAll(ctx, env, d, nil, manifests, out)
+}
+
+// indexManifests makes sure the store lists every saved inventory before its
+// findings are recorded. A scan stopped between saving an inventory to the
+// archive and listing it in the store left it unlisted, and every later scan
+// that found it in the archive failed on the findings' foreign key.
+func indexManifests(ctx context.Context, env *Env, manifests []*inventory.Manifest) error {
+	for _, m := range manifests {
+		if err := env.Store.SaveInventory(ctx, indexRow(m, env.Archive)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // matchUnsaved matches one inventory that is not saved.
