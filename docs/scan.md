@@ -15,6 +15,7 @@ vsec github.com/acme/shop@v1.4.2                       # the repository at a tag
 vsec registry.example.com/shop/web:v1.4.2              # one image
 vsec 'registry.example.com/shop/*:v1.4.2'              # every image with the tag
 vsec github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2
+vsec /                                                 # the running system
 ```
 
 `vsec rescan` matches every saved inventory again against the newest data
@@ -31,12 +32,16 @@ means the same in every directory and on every machine.
 |---|---|---|---|
 | 1 | Nothing, or `.` | The current directory | As a directory |
 | 2 | `podman:NAME`, `docker:NAME`, `oci-dir:PATH` | A local image | No |
-| 3 | A path that exists | A directory, or a file read by its content: SBOM, image archive, binary or lockfile | A clean clone's top, as its commit; nothing else |
+| 3 | A path that exists | A directory, or a file read by its content: SBOM, image archive, binary or lockfile. `/` is the running system ([The host](#the-host)) | A clean clone's top, as its commit; nothing else |
 | 4 | `REPO@REF`, where REF has no colon | A git repository at a tag, branch or full commit ([Repositories at a ref](#repositories-at-a-ref)) | As the commit |
 | 5 | A reference with `*` in its repository | Every image whose repository matches and that has the tag ([Image patterns](#image-patterns)) | Each by digest |
 | 6 | An image reference | One image, from its registry | By digest |
 | 7 | Anything else | An error that lists rules 1 to 6 | |
 
+- `/`, however it is written (`/usr/..`, or `vsec` alone in `/`), is the
+  running system; a directory below it, such as `/usr`, is a directory. A
+  directory scan of `/` would read the whole disk as if it were a repository,
+  with the clones of every user.
 - A path wins over everything after it: a directory named `v1.0` is a
   directory. A path that starts with `/`, `.` or `~` and does not exist is
   an error, never an image.
@@ -265,6 +270,59 @@ other images continue:
       Fix: run podman login registry.example.com
 ```
 
+## The host
+
+`vsec /` scans the running system: the software installed on it, not the
+lockfiles of the projects on its disk.
+
+```
+  ✓ Host cm             fedora 45 · 3,126 RPMs · 88 Go binaries, 25 not from an RPM   52s
+  ✓ Matching            1,731 findings                                               22s
+  ! 24 findings labelled not used: installed, not running: kernel 7.3.6-300.fc45.x86_64 runs
+  ! 57 findings labelled not used: /usr/lib/node_modules.rpmmoved was left behind by an RPM upgrade
+  ! not checked: ~/.local/bin is on $PATH and holds 6 files; scan it with vsec ~/.local/bin
+  …
+→ sudo dnf upgrade --refresh fixes 296 open findings in 69 packages, then reboot into the new kernel
+```
+
+- **What it reads.** Syft's catalogers for images, run on `/`: the RPM
+  database, Python and npm packages installed outside RPMs, and Go and other
+  binaries. A lockfile under `/usr/share/doc` is not installed software.
+- **What it skips.** Home directories (`/home`, `/root`), container image
+  storage, Flatpak, the disks of virtual machines (`/var/lib/libvirt`,
+  `/var/lib/incus`), caches, logs, `/tmp`, `/mnt`, `/media`, and every
+  network or FUSE mount listed in `/proc/self/mountinfo`. Syft itself skips
+  `/proc`, `/sys`, `/dev` and tmpfs mounts. Skipping home directories gives
+  every user the same result; a warning names each directory on `$PATH` in a
+  home directory with the command to scan it, and counts Flatpak apps.
+- **One package per thing installed.** A package that another cataloger
+  finds in a file an RPM owns is dropped: Fedora's package notes in every
+  ELF file name the RPM again, and a binary classifier recognises the
+  python3 an RPM installed. RPM file lists are compared with their directory
+  symlinks resolved (`/lib` → `/usr/lib`), then dropped, because no matcher
+  reads them.
+- **Go binaries** are checked by govulncheck where they are, several at a
+  time; the warning on the Host line counts those no RPM owns, which `dnf`
+  does not update.
+- **Not used.** Findings in packages that are on disk but that nothing uses
+  are labelled "not used" and not counted as open: kernels that are
+  installed but do not run, a directory an RPM upgrade moved aside, and the
+  site-packages of a Python version the host no longer has
+  ([matching.md](matching.md#labels)).
+- **Warnings** also name a kernel image no RPM owns (an old rescue image),
+  a newer kernel that needs a reboot, and a toolbox or distrobox container,
+  where `/` is the container's file system and the host's is at `/run/host`.
+- **Hint.** On Fedora, RHEL and their rebuilds, the last line says how many
+  open findings `dnf upgrade` fixes.
+- **Not saved.** A host changes with every upgrade, so its findings are
+  printed only ([roadmap.md](roadmap.md)).
+- It runs as the user: everyone can read the RPM database. Directories the
+  user cannot read are skipped.
+
+Measured on a Fedora 45 workstation (3,126 RPMs, 418,000 files outside home
+directories): 76 seconds and 2.4 GB of memory. With Syft's default settings
+the same scan took 8 minutes; see the Gotchas in AGENTS.md.
+
 ## What is saved
 
 Only scans of a fixed state are saved, so the history never mixes in work that
@@ -276,6 +334,7 @@ was not committed or pushed:
 | The top directory of a git repository with nothing to commit (`git status` empty) | A source inventory of the product's commit; the product is named as for `REPO@REF` |
 | `REPO@REF` | A source inventory of the fetched commit |
 | An image from a registry, or each image of a pattern | An image inventory, by digest |
+| The host (`vsec /`) | Nothing; a host changes with every upgrade |
 | Anything else, without `--as`: changed files, a subdirectory, a local image, an archive, an SBOM, a single file | Nothing; the findings are printed only |
 
 The report header says which applies, for example

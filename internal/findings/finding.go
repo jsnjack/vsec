@@ -96,8 +96,9 @@ type Finding struct {
 	Matchers      []string // matchers that reported it
 	Data          string   // DataAdvisory, DataNVD or DataFedora
 	Reachability  string
-	Shipped       bool // false for test, dev and build-only packages
-	KEV           bool // in CISA's known exploited vulnerabilities list
+	Shipped       bool   // false for test, dev and build-only packages
+	Unused        string // why a package on a host is on disk but not used, such as a kernel that does not run; "" when it may be
+	KEV           bool   // in CISA's known exploited vulnerabilities list
 	EPSS          float64
 	Paths         []string  // files the package was found in
 	FixDate       time.Time // when the fix was released; zero when unknown
@@ -158,7 +159,7 @@ func (f Finding) Key() string {
 }
 
 // Open reports whether the finding counts as open: present in shipped code that
-// may be reached.
+// may be reached, and on a host in a package that is used.
 func (f Finding) Open() bool {
-	return f.Shipped && f.Reachability != ReachNotPresent
+	return f.Shipped && f.Unused == "" && f.Reachability != ReachNotPresent
 }

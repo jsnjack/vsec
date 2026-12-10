@@ -28,7 +28,7 @@ ok task=release product=app release=v1.4.2 commit=aaa2dfb… images=20 artifacts
 failed task=image:gateway error="401 unauthorized" fix="run podman login registry.example.com" duration=0.3s
 warning msg="Fedora 43: no data, Grype's Fedora data used instead; run vsec update, then vsec rescan"
 progress task=image:worker done=112 total=193 unit=MB status=cataloguing elapsed=30s
-result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 high=3 medium=7 low=2 negligible=0 unknown=0 kev=0 not_shipped=4 not_present=9 new=2 gone=1 warnings=1 failures=0 snapshot=2026-12-08T12:40:00Z
+result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 high=3 medium=7 low=2 negligible=0 unknown=0 kev=0 not_shipped=4 not_used=0 not_present=9 new=2 gone=1 warnings=1 failures=0 snapshot=2026-12-08T12:40:00Z
 ```
 
 | Status | Meaning |

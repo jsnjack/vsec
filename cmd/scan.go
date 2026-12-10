@@ -30,7 +30,8 @@ rules, in order, without config and without asking git or a registry:
   2. podman:NAME, docker:NAME,   a local image
      oci-dir:PATH
   3. a path that exists          a directory, or a file read by its content:
-                                 SBOM, binary, lockfile or image archive
+                                 SBOM, binary, lockfile or image archive;
+                                 / is the running system
   4. REPO@REF                    a git repository at a tag, branch or full
                                  commit, fetched into vsec's own cache
   5. REGISTRY/PATH*:TAG          every image whose repository matches and
@@ -42,7 +43,8 @@ REPO is github.com/org/repo (fetched over SSH), git@host:org/repo.git, or an
 https:// URL. vsec never reads or changes your clones.
 
 Saved: a clean clone and REPO@REF as the repository's commit, images by
-digest. A directory with changes, local images and files are printed only.
+digest. A directory with changes, local images, files and the host (/) are
+printed only.
 --as product@version saves all targets of the command as one release, which
 vsec report shows: a clean clone or REPO@REF as its source, images, files.
 
@@ -62,7 +64,8 @@ reads and saves everything. The HTML page keeps every row, filtered.`,
   vsec scan 'registry.example.com/shop/*:v1.4.2'    # every image with the tag
   vsec scan github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2
   vsec scan . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2   # in CI, in the checkout
-  vsec scan registry.example.com/shop/web:v1.4.2 --ecosystem rpm      # OS packages only`,
+  vsec scan registry.example.com/shop/web:v1.4.2 --ecosystem rpm      # OS packages only
+  vsec scan /                                       # the running system`,
 	}
 	addScan(cmd)
 	return cmd
@@ -109,6 +112,9 @@ func runScan(ctx context.Context, inputs []string, format, as string, ecosystems
 	for i, input := range inputs {
 		if targets[i], err = target.Detect(input, env.Cwd); err != nil {
 			return fail(d, "Scan", err)
+		}
+		if as != "" && targets[i].Kind == target.Host {
+			return fail(d, "Scan", fmt.Errorf("--as cannot save the host (%s): it changes with every upgrade; scan it without --as", input))
 		}
 	}
 	data, err := scan.OpenData(ctx, env)
@@ -244,7 +250,7 @@ func countFields(c report.Counts, h report.Header) []any {
 	for s := findings.Critical; s >= findings.Unknown; s-- {
 		fields = append(fields, strings.ToLower(s.String()), c.BySeverity[s])
 	}
-	fields = append(fields, "kev", c.KEV, "not_shipped", c.NotShipped, "not_present", c.NotPresent)
+	fields = append(fields, "kev", c.KEV, "not_shipped", c.NotShipped, "not_used", c.NotUsed, "not_present", c.NotPresent)
 	if len(h.Ecosystems) > 0 {
 		fields = append(fields, "ecosystems", strings.Join(h.Ecosystems, ","), "hidden_open", h.HiddenOpen)
 	}

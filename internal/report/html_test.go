@@ -328,3 +328,27 @@ func TestPageEcosystems(t *testing.T) {
 		t.Error("a page without --ecosystem names ecosystems to open with")
 	}
 }
+
+// On the page, a row whose findings nothing uses has its own state, with the
+// reason, and a host's findings are found in "host".
+func TestPageNotUsed(t *testing.T) {
+	list := []findings.Finding{
+		{Location: "cm", Ecosystem: "rpm", Package: "kernel-core", Version: "7.3.4-300.fc45", ID: "FEDORA-1", Severity: findings.High, Shipped: true, Unused: "installed, not running: kernel 7.3.6-300.fc45.x86_64 runs"},
+		{Location: "cm", Ecosystem: "rpm", Package: "kernel-core", Version: "7.3.6-300.fc45", ID: "FEDORA-1", Severity: findings.High, Shipped: true},
+	}
+	d := pageDataOf(Header{Title: "cm"}, list, Page{Kinds: map[string]string{"cm": "host"}})
+	byVersion := map[string]pageRow{}
+	for _, r := range d.Rows {
+		byVersion[r.Version] = r
+	}
+	old := byVersion["7.3.4-300.fc45"]
+	if old.State != "not-used" || old.Affected != "not-used" || old.Status != "not used: installed, not running: kernel 7.3.6-300.fc45.x86_64 runs" {
+		t.Errorf("row of the kernel that does not run: %+v", old)
+	}
+	if r := byVersion["7.3.6-300.fc45"]; r.State != "open" || strings.Join(r.Kinds, ",") != "host" {
+		t.Errorf("row of the running kernel: state %q, kinds %v", r.State, r.Kinds)
+	}
+	if d.Counts.Open != 1 || d.Counts.NotUsed != 1 || d.Counts.Rejected != 0 {
+		t.Errorf("counts %+v", d.Counts)
+	}
+}

@@ -17,7 +17,7 @@
   const POSSIBLE = LIKELY > 0.01 ? 0.01 : LIKELY / 10;
   // Rows of the risk map: severities, with the lowest ones together.
   const SEV_GROUPS = [["critical", ["critical"]], ["high", ["high"]], ["medium", ["medium"]], ["lower", ["low", "negligible", "unknown"]]];
-  const STATES = [["open", "Open"], ["not-shipped", "Not shipped"], ["not-affected", "Not affected"], ["all", "All"]];
+  const STATES = [["open", "Open"], ["not-shipped", "Not shipped"], ["not-used", "Not used"], ["not-affected", "Not affected"], ["all", "All"]];
   const FIXES = [["", "Any fix state"], ["released", "Released fix"], ["rebuild", "Rebuild with updates"], ["patch", "Patch upgrade"],
     ["minor", "Minor upgrade"], ["major", "Major upgrade"], ["none", "No released fix"]];
   const ROUTE_LABEL = { rebuild: "rebuild", patch: "patch", minor: "minor", major: "major", upgrade: "upgrade" };
@@ -32,27 +32,29 @@
   const REACH = { called: "vulnerable code called", present: "vulnerable code linked", "not-present": "vulnerable code not used" };
   // How strongly the product is affected, strongest first: the Affected
   // column, its chips and its sort. The row's data names one of these.
-  const AFF = ["called", "linked", "unknown", "unused", "not-shipped", "rejected"];
-  const AFF_LABEL = { called: "Confirmed", linked: "Likely", unknown: "Unknown", unused: "Not affected", "not-shipped": "Not shipped", rejected: "Not affected" };
-  const AFF_NOTE = { called: "code called", linked: "code in the binary", unknown: "code not checked", unused: "code not used", "not-shipped": "tests or development", rejected: "CVE rejected" };
-  const AFF_CHIP = { called: "Confirmed", linked: "Likely", unknown: "Unknown", unused: "Code not used", "not-shipped": "Not shipped", rejected: "CVE rejected" };
+  const AFF = ["called", "linked", "unknown", "unused", "not-shipped", "not-used", "rejected"];
+  const AFF_LABEL = { called: "Confirmed", linked: "Likely", unknown: "Unknown", unused: "Not affected", "not-shipped": "Not shipped", "not-used": "Not used", rejected: "Not affected" };
+  const AFF_NOTE = { called: "code called", linked: "code in the binary", unknown: "code not checked", unused: "code not used", "not-shipped": "tests or development", "not-used": "on disk, nothing uses it", rejected: "CVE rejected" };
+  const AFF_CHIP = { called: "Confirmed", linked: "Likely", unknown: "Unknown", unused: "Code not used", "not-shipped": "Not shipped", "not-used": "Not used", rejected: "CVE rejected" };
   const AFF_HINT = {
     called: "govulncheck traced a call from your Go code to the vulnerable function: the product uses it.",
     linked: "The Go binary contains the vulnerable function. The Go linker leaves out code that nothing can reach, so it is probably used, but govulncheck cannot tell from a binary whether it is called. A scan of the source can confirm it.",
     unknown: "Nothing checked whether the product uses the vulnerable code; only the installed version is in the advisory's vulnerable range. vsec checks code only for Go, with govulncheck, and only for advisories in the Go vulnerability database: Python and npm advisories do not name the vulnerable function. Treat it as affected until someone checks.",
     unused: "govulncheck found that the product does not use the vulnerable code: the binary does not contain the function, or the source never calls it.",
     "not-shipped": "Used only for tests, development or the build: a development dependency, a Go module only tests use, or a file listed in not_shipped in .vsec.toml. What you ship does not contain it.",
+    "not-used": "On this host but not used: a kernel that is installed but does not run, or a directory nothing loads, such as one an RPM upgrade moved aside or the packages of a Python version the host no longer has.",
     rejected: "Whoever assigned the CVE withdrew it, for example as a duplicate or as no vulnerability.",
   };
-  const AFF_VAR = { called: "--critical", linked: "--high", unknown: "--muted", unused: "--faint", "not-shipped": "--faint", rejected: "--faint" };
+  const AFF_VAR = { called: "--critical", linked: "--high", unknown: "--muted", unused: "--faint", "not-shipped": "--faint", "not-used": "--faint", rejected: "--faint" };
 
   // The kinds of scan a finding comes from: the Found in column and its chips.
-  const KINDS = ["repo", "image", "file"];
-  const KIND_CHIP = { repo: "Repo", image: "Images", file: "Files" };
+  const KINDS = ["repo", "image", "file", "host"];
+  const KIND_CHIP = { repo: "Repo", image: "Images", file: "Files", host: "Host" };
   const KIND_HINT = {
     repo: "Found in the repository's lockfiles and go.mod files: what the code requires at the scanned commit. A package only here may never reach an image.",
     image: "Found in a container image: what you ship, including the distribution's packages, which no lockfile lists.",
     file: "Found in a single file or SBOM given to the scan.",
+    host: "Found on the running system: its RPMs, and the binaries and packages installed outside them.",
   };
 
   // Who can attack, from the CVSS vector, in plain words for a hover.
@@ -480,6 +482,7 @@
     const parts = [[c.not_present, "vulnerable code not used"], [c.rejected || 0, "CVE rejected"]].filter(([n]) => n);
     let hint = parts.length > 1 ? parts.map(([n, t]) => fmt(n) + " " + t).join(" · ") : parts.length ? parts[0][1] : "vulnerable code not used, or CVE rejected";
     if (c.not_shipped) hint += " · " + fmt(c.not_shipped) + " more not shipped";
+    if (c.not_used) hint += " · " + fmt(c.not_used) + " more not used";
     return hint;
   }
 
@@ -545,7 +548,8 @@
 
   function renderControls() {
     $("q").value = state.q;
-    $("states").replaceChildren(...STATES.map(([k, label]) => {
+    // Not used appears only on a host that has such rows.
+    $("states").replaceChildren(...STATES.filter(([k]) => k !== "not-used" || rows.some((r) => r.state === k)).map(([k, label]) => {
       const n = rows.filter((r) => (k === "all" || r.state === k) && passes(r, "state")).length;
       return el("button", { role: "radio", "aria-checked": String(state.state === k), onclick: changed(() => { state.state = k; }) }, label, el("span", { class: "n", text: fmt(n) }));
     }));

@@ -92,6 +92,7 @@ type pageCounts struct {
 	KEV        int            `json:"kev"`
 	Fixable    int            `json:"fixable"`
 	NotShipped int            `json:"not_shipped"`
+	NotUsed    int            `json:"not_used,omitempty"`
 	NotPresent int            `json:"not_present"`
 	Rejected   int            `json:"rejected"` // open findings whose CVE was rejected
 	Locations  int            `json:"locations"`
@@ -109,7 +110,7 @@ type pageRow struct {
 	ID           string        `json:"id"`
 	IDs          []string      `json:"ids"` // every id of its findings, ID first
 	Status       string        `json:"status"`
-	State        string        `json:"state"` // open, not-shipped or not-affected
+	State        string        `json:"state"` // open, not-shipped, not-used or not-affected
 	Fixable      bool          `json:"fixable,omitempty"`
 	FixRoute     string        `json:"fix_route,omitempty"` // rebuild, patch, minor, major or upgrade
 	FixTo        string        `json:"fix_to,omitempty"`    // the fixed version FixRoute leads to
@@ -196,8 +197,8 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		Generated: p.Generated.UTC().Format("2006-01-02 15:04 UTC"),
 		Version:   p.Version,
 		Counts: pageCounts{
-			Open: c.Open, KEV: c.KEV, Fixable: c.Fixable, NotShipped: c.NotShipped,
-			NotPresent: c.NotPresent, Rejected: len(list) - c.Open - c.NotShipped - c.NotPresent, Locations: c.Locations, BySeverity: map[string]int{},
+			Open: c.Open, KEV: c.KEV, Fixable: c.Fixable, NotShipped: c.NotShipped, NotUsed: c.NotUsed,
+			NotPresent: c.NotPresent, Rejected: len(list) - c.Open - c.NotShipped - c.NotUsed - c.NotPresent, Locations: c.Locations, BySeverity: map[string]int{},
 		},
 		Rows:       []pageRow{},
 		Locations:  []pageLocation{},
@@ -232,7 +233,8 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		}
 		found := map[string]map[string]bool{}
 		idSet, locations := map[string]bool{}, map[string]bool{}
-		shipped := false
+		shipped, used := false, false
+		unused := "" // why a finding of it is on a host but not used
 		var due time.Time
 		for _, i := range r.members {
 			f := list[i]
@@ -272,6 +274,11 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 				}
 			}
 			shipped = shipped || f.Shipped
+			if f.Unused == "" {
+				used = true
+			} else if unused == "" {
+				unused = f.Unused
+			}
 			locations[f.Location] = true
 			kind := foundKind(f, p.Kinds)
 			if found[kind] == nil {
@@ -305,6 +312,8 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		case r.open:
 		case !shipped:
 			pr.State = "not-shipped"
+		case !used:
+			pr.State, pr.Status = "not-used", "not used: "+unused
 		default:
 			pr.State = "not-affected"
 		}
@@ -427,12 +436,13 @@ func locationCounts(list []findings.Finding, kinds map[string]string) []pageLoca
 // contains it, and "unknown" when nothing checked the code and only the
 // version is in the vulnerable range, which is all there is for any package
 // but Go. Other rows:
-// "not-shipped", "rejected" for a withdrawn CVE, and "unused" when
-// govulncheck found the vulnerable code neither linked nor called.
+// "not-shipped", "not-used" for a package on a host that nothing uses,
+// "rejected" for a withdrawn CVE, and "unused" when govulncheck found the
+// vulnerable code neither linked nor called.
 func affectedOf(r pageRow) string {
 	switch {
-	case r.State == "not-shipped":
-		return "not-shipped"
+	case r.State == "not-shipped", r.State == "not-used":
+		return r.State
 	case r.State == "not-affected" && r.Details.Status == findings.StatusRejected:
 		return "rejected"
 	case r.State == "not-affected":
@@ -447,11 +457,11 @@ func affectedOf(r pageRow) string {
 
 // foundKinds are the kinds of scan a finding can come from, in the order the
 // page shows them.
-var foundKinds = []string{"repo", "image", "file"}
+var foundKinds = []string{"repo", "image", "file", "host"}
 
 // foundKind says what kind of scan found f: "repo" for the lockfiles and
-// go.mod files of a repository, "image" for a container image, and "file"
-// for one file or SBOM. A saved finding names it in its inventory id; for
+// go.mod files of a repository, "image" for a container image, "file" for
+// one file or SBOM, and "host" for the running system. A saved finding names it in its inventory id; for
 // one not saved, the scan reports it in kinds.
 func foundKind(f findings.Finding, kinds map[string]string) string {
 	kind := kinds[f.Location]
@@ -463,6 +473,8 @@ func foundKind(f findings.Finding, kinds map[string]string) string {
 		return "repo"
 	case kind == inventory.KindArtifact:
 		return "file"
+	case kind == inventory.KindHost:
+		return "host"
 	}
 	return "image"
 }

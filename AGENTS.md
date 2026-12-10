@@ -100,7 +100,7 @@ them ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
 vsec update                       # refresh all vulnerability data, in parallel
-vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern or file
+vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern, file or / (the host)
 vsec [TARGET...]                  # the same as vsec scan
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
@@ -143,6 +143,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
   (`product@version`, a bare tag, `images` templates, kind prefixes), and
   users could not tell which of several ways a scan had taken. A bare word is
   an error that lists the forms, never a guess.
+- `vsec /` scans the running system with Syft's catalogers for images,
+  because a host ships installed packages, not lockfiles
+  ([docs/scan.md](docs/scan.md#the-host)). It skips home directories, so
+  every user gets the same result, and it is printed only, because a host
+  changes with every upgrade. A directory scan of `/` read every user's
+  clones and never finished.
 - `--ecosystem` filters what is shown, never what is read: inventories
   are always taken whole, because `rescan` and releases need them whole, and
   skipping catalogers would save little next to walking the files. The
@@ -318,3 +324,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - Test requirements files often repeat every runtime pin; deduplicate.
 - Findings from NVD data (`nvd:language:*`) are less precise than advisory
   data; label them.
+- Syft's `ExcludeBinaryPackagesWithFileOwnershipOverlap` re-hashes every file
+  relationship for each package it drops: on a host with 3,126 RPMs it took
+  40% of an 8-minute scan. `engine.CatalogHost` turns it off, and the kernel
+  module cataloguer too (10%), and `slimHost` drops the same duplicates with
+  one map lookup each: 52 seconds. Fedora's package notes in every ELF file
+  name the RPM again, 1,255 duplicates on that host.
+- RPMs list files through usrmerge symlinks (`/lib/modules/…/vmlinuz`), and
+  Syft reports the real path (`/usr/lib/modules/…`). Compare RPM file paths
+  only after resolving their directories (`engine.realDirs`).

@@ -391,3 +391,31 @@ func TestHiddenByEcosystem(t *testing.T) {
 		t.Errorf("summary lacks the filter when nothing open is hidden:\n%s", md.String())
 	}
 }
+
+// A finding in a package on a host that nothing uses is shown, but counted
+// apart from the open ones.
+func TestNotUsed(t *testing.T) {
+	list := []findings.Finding{
+		{Location: "cm", Ecosystem: "rpm", Package: "kernel-core", Version: "7.3.4-300.fc45", ID: "FEDORA-1", Severity: findings.High, Shipped: true, Unused: "installed, not running: kernel 7.3.6-300.fc45.x86_64 runs"},
+		{Location: "cm", Ecosystem: "rpm", Package: "kernel-core", Version: "7.3.6-300.fc45", ID: "FEDORA-1", Severity: findings.High, Shipped: true},
+	}
+	if c := Count(list); c.Open != 1 || c.NotUsed != 1 || c.BySeverity[findings.High] != 1 {
+		t.Errorf("counts %+v", c)
+	}
+	var term bytes.Buffer
+	if err := Terminal(&term, false, 0, Header{Title: "cm"}, list); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"kernel-core 7.3.4-300.fc45  FEDORA-1       not used", "1 open finding · 1 not used"} {
+		if !strings.Contains(term.String(), want) {
+			t.Errorf("table lacks %q:\n%s", want, term.String())
+		}
+	}
+	var md bytes.Buffer
+	if err := Markdown(&md, Header{Title: "cm"}, list); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md.String(), "1 not used on this host") {
+		t.Errorf("summary lacks the not used count:\n%s", md.String())
+	}
+}

@@ -30,6 +30,7 @@ const (
 	Image          // an image reference, fetched from its registry
 	Images         // every image matching a reference with * in its repository
 	Local          // a local image or image archive, read by Syft (podman:, docker-archive:, …)
+	Host           // the running system: the path /
 )
 
 func (k Kind) String() string {
@@ -48,6 +49,8 @@ func (k Kind) String() string {
 		return "images"
 	case Local:
 		return "local image"
+	case Host:
+		return "host"
 	default:
 		return "unknown"
 	}
@@ -79,7 +82,8 @@ const Forms = "a path (., ~/Downloads/sbom.json), a repository at a tag, branch 
 //
 //  1. nothing: the current directory cwd;
 //  2. podman:NAME, docker:NAME, oci-dir:PATH: a local image;
-//  3. a path that exists: a directory, or a file read by its content;
+//  3. a path that exists: a directory, or a file read by its content; the
+//     path / is the running system;
 //  4. REPO@REF, where REF has no colon: a git repository at a tag, branch or
 //     commit (an image digest always has one: @sha256:…);
 //  5. a reference with * in its repository: every matching image;
@@ -87,7 +91,7 @@ const Forms = "a path (., ~/Downloads/sbom.json), a repository at a tag, branch 
 //  7. anything else: an error.
 func Detect(input, cwd string) (Target, error) {
 	if input == "" || input == "." {
-		return Target{Kind: Directory, Input: cwd}, nil
+		return directory(cwd), nil
 	}
 	for _, p := range localPrefixes {
 		if strings.HasPrefix(input, p) {
@@ -110,7 +114,7 @@ func Detect(input, cwd string) (Target, error) {
 	}
 	if info, err := os.Stat(path); err == nil {
 		if info.IsDir() {
-			return Target{Kind: Directory, Input: path}, nil
+			return directory(path), nil
 		}
 		return fileTarget(path)
 	}
@@ -135,6 +139,16 @@ func Detect(input, cwd string) (Target, error) {
 		return Target{Kind: Image, Input: input}, nil
 	}
 	return Target{}, fmt.Errorf("%q is not %s", input, Forms)
+}
+
+// directory is a directory target, or the host when the directory is /: a
+// directory scan of / would read every file of the system as if it were a
+// repository, including other people's clones.
+func directory(path string) Target {
+	if filepath.Clean(path) == "/" {
+		return Target{Kind: Host, Input: "/"}
+	}
+	return Target{Kind: Directory, Input: path}
 }
 
 var productName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)

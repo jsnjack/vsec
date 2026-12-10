@@ -19,6 +19,9 @@ documents describe how they fit; this list keeps them in one place.
 | Base image inventories | Daily scan of what the next release would ship |
 | Source inventories on every push | CI runs `vsec scan` in each clean checkout of the main branch, for fixes merged but not released; needs a shared store |
 | Back-fill | Inventories of every release still in the registry |
+| Saved host history | `vsec /` saved per host (machine-id) by the hash of its inventory, rescanned and reported, for ISO 27001 evidence of fix times |
+| Remote hosts | `vsec ssh://host`: os-release, `uname -r` and `rpm -qa` over SSH, matched where the data is, without vsec or its 3.6 GB database on the server |
+| Processes on old libraries | After an upgrade, the processes still running a replaced library, as `dnf needs-restarting` finds them; needs root |
 | Accepted risks | Reviewed TOML file, applied during matching, exported as OpenVEX |
 | Red Hat Bugzilla trackers | Fedora CVEs with no Fedora fix yet |
 | npm bundle contents from webpack stats | Exact shipped/build-only labels for bundled packages |

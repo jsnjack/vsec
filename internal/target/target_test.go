@@ -98,3 +98,25 @@ func TestDetect(t *testing.T) {
 		})
 	}
 }
+
+// The path / is the running system, however it is written; a directory below
+// it stays a directory.
+func TestDetectHost(t *testing.T) {
+	cases := []struct {
+		input, cwd string
+		want       Target
+	}{
+		{"/", "/tmp", Target{Kind: Host, Input: "/"}},
+		{"", "/", Target{Kind: Host, Input: "/"}},
+		{".", "/", Target{Kind: Host, Input: "/"}},
+		{"/usr/..", "/tmp", Target{Kind: Host, Input: "/"}},
+		{"..", "/usr", Target{Kind: Host, Input: "/"}},
+		{"/usr", "/tmp", Target{Kind: Directory, Input: "/usr"}},
+	}
+	for _, c := range cases {
+		got, err := Detect(c.input, c.cwd)
+		if err != nil || got != c.want {
+			t.Errorf("Detect(%q) in %s = %+v, %v; want %+v", c.input, c.cwd, got, err, c.want)
+		}
+	}
+}

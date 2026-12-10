@@ -111,9 +111,25 @@ two locations.
 | Label | Values |
 |---|---|
 | shipped | shipped, not shipped (test, dev, build-only) |
+| used | used, not used (on a host: a kernel that does not run, a leftover directory) |
 | data | advisory, NVD (less precise), Fedora advisory store |
 | reachability | called, present, not present, unknown |
 | fix | fixed in version X, fixed in installed build, no fix yet |
+
+On a host (`vsec /`), a finding in a package that is on disk but not used is
+labelled not used: shown and filterable, but not open.
+
+- A kernel RPM whose version-release is not the one `uname -r` names, such as
+  7.3.4-300.fc45 when 7.3.6-300.fc45.x86_64 runs. dnf keeps three kernels
+  installed, and only one runs.
+- A package in a directory an RPM upgrade moved aside
+  (`/usr/lib/node_modules.rpmmoved`).
+- A Python package in the site-packages of a version the host has no
+  interpreter for: `/usr/local/lib/python3.12` without `python3.12` in
+  `/usr/bin` or `/usr/local/bin`.
+
+A finding is labelled only when every file it was found in qualifies, and a
+warning counts the findings of each reason.
 
 Grype attaches severity, KEV and EPSS only to its own matches. A finding only
 govulncheck reports carries none of them, and a Fedora finding Grype does not

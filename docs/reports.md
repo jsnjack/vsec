@@ -45,9 +45,11 @@ line.
   released yet" means the only fix is a Go commit that no release contains (a
   pseudo-version, kept in the TSV); "no fix yet" adds "N won't fix" when the
   distribution has decided not to fix some; "not affected" is govulncheck's
-  finding that the vulnerable code is not used, and "not shipped" a package
-  only tests or development use: both are shown but not counted as open;
-  "fix unknown" means the data has no fix state.
+  finding that the vulnerable code is not used, "not shipped" a package
+  only tests or development use, and "not used" a package on a host that
+  nothing uses, such as a kernel that does not run
+  ([matching.md](matching.md#labels)): all three are shown but not counted
+  as open; "fix unknown" means the data has no fix state.
 - Found in: the ecosystem, the advisory of an RPM fix, "NVD" for findings from
   NVD data, and the files or images: two by name, or the first and how many
   other files or images. When every finding has the same one, as in a scan of
@@ -155,7 +157,7 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - How to read this page: what each column means, and the EPSS threshold,
   exposure and deadlines in force.
 - Filters by text, status (open by default), probability, severity,
-  affected, kind of scan (Repo, Images, Files; when the scan read more than
+  affected, kind of scan (Repo, Images, Files, Host; when the scan read more than
   one), ecosystem, fix route, known exploited, overdue and location, with
   counts. They are kept in the page's URL, so a reload or a shared link keeps
   them. Columns sort on a click. A search word matches the start of a word,

@@ -21,6 +21,8 @@ const (
 	// KindArtifact is a file, a local image or an SBOM saved as part of a
 	// release named with --as, stored by the digest of what was read.
 	KindArtifact = "artifact"
+	// KindHost is the running system, scanned with vsec /; it is not saved.
+	KindHost = "host"
 )
 
 // Files of an inventory directory.

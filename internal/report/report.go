@@ -71,6 +71,7 @@ type Counts struct {
 	Open       int // shipped and possibly reached
 	BySeverity map[findings.Severity]int
 	NotShipped int
+	NotUsed    int // on a host but not used, such as a kernel that does not run
 	NotPresent int // Go code not present
 	Locations  int // locations with open findings
 	KEV        int
@@ -102,6 +103,8 @@ func Count(list []findings.Finding) Counts {
 		switch {
 		case !f.Shipped:
 			c.NotShipped++
+		case f.Unused != "":
+			c.NotUsed++
 		case f.Reachability == findings.ReachNotPresent:
 			c.NotPresent++
 		default:
@@ -307,6 +310,8 @@ func fixText(f findings.Finding) string {
 	switch {
 	case !f.Shipped:
 		return "not shipped"
+	case f.Unused != "":
+		return "not used"
 	case f.Reachability == findings.ReachNotPresent:
 		return "not affected"
 	case f.FixedIn != "" && f.FixState != findings.FixWontFix:
@@ -690,6 +695,9 @@ func resultLine(p painter, h Header, c Counts) string {
 	if c.NotShipped > 0 {
 		extra = append(extra, display.Count(c.NotShipped)+" not shipped")
 	}
+	if c.NotUsed > 0 {
+		extra = append(extra, display.Count(c.NotUsed)+" not used")
+	}
 	if c.NotPresent > 0 {
 		extra = append(extra, display.Count(c.NotPresent)+" not affected (vulnerable code not used)")
 	}
@@ -785,8 +793,12 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 		b.WriteString("\n")
 	}
-	if c.NotShipped > 0 || c.NotPresent > 0 {
-		fmt.Fprintf(&b, "Not counted: %s not shipped, %s not affected (vulnerable code not used).\n\n", display.Count(c.NotShipped), display.Count(c.NotPresent))
+	if c.NotShipped > 0 || c.NotPresent > 0 || c.NotUsed > 0 {
+		text := fmt.Sprintf("Not counted: %s not shipped, %s not affected (vulnerable code not used)", display.Count(c.NotShipped), display.Count(c.NotPresent))
+		if c.NotUsed > 0 {
+			text += fmt.Sprintf(", %s not used on this host", display.Count(c.NotUsed))
+		}
+		b.WriteString(text + ".\n\n")
 	}
 	if len(h.Ecosystems) > 0 {
 		text := "Only " + strings.Join(h.Ecosystems, ", ")

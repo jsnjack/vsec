@@ -96,6 +96,8 @@ func Run(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, err
 		out, err = scanInput(ctx, env, d, t.Input, t.Input)
 	case target.SBOM:
 		out, err = scanSBOM(ctx, env, d, t.Input)
+	case target.Host:
+		out, err = scanHost(ctx, env, d, t.Input)
 	default:
 		return nil, fmt.Errorf("cannot scan a %s", t.Kind)
 	}
