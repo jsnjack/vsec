@@ -140,11 +140,12 @@ button.card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 
 }
 .chip:hover { border-color: var(--faint); color: var(--fg); }
 .chip[aria-pressed="true"] { color: var(--fg); border-color: color-mix(in srgb, var(--c, var(--accent)) 60%, transparent); background: color-mix(in srgb, var(--c, var(--accent)) 12%, var(--panel)); }
-.chip[aria-pressed="false"].sev { opacity: .55; }
+/* A filter that shows only some of its chips dims the others. */
+.chips.filtered .chip[aria-pressed="false"] { opacity: .55; }
+.chips.filtered .chip[aria-pressed="false"]:hover { opacity: 1; }
 .chip .n { color: var(--faint); font-variant-numeric: tabular-nums; }
 .kev-toggle[aria-pressed="true"] { --c: var(--critical); }
 .overdue-toggle[aria-pressed="true"] { --c: var(--high); }
-.chip[aria-pressed="false"][style*="--c"] { opacity: .55; }
 select { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 7px 10px; max-width: 280px; }
 select.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .showing { padding: 10px 18px 8px; color: var(--muted); font-size: 12.5px; display: flex; gap: 12px; align-items: baseline; }
@@ -299,4 +300,5 @@ footer { color: var(--faint); font-size: 12px; padding-top: 6px; padding-bottom:
   .toolbar, .showing, .findings th::after { display: none; }
   .panel, .card { box-shadow: none; }
   .findings th { position: static; }
+  .findings-panel { min-height: 0 !important; }
 }

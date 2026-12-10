@@ -546,6 +546,34 @@
     $("guide").replaceChildren(settings);
   }
 
+  // renderChips puts the chips of the filter state[key] in the element id:
+  // one chip for each of values, which is all or part of all, and has(r, v)
+  // says whether row r has value v. While every chip is chosen the filter
+  // shows every row and its chips look plain. A click on a plain chip shows
+  // only its rows, the common wish; after that a click adds or removes a chip,
+  // and removing the last one or adding the last missing one shows every row
+  // again.
+  function renderChips(id, key, all, values, has, look) {
+    const chosen = state[key];
+    const filtered = !values.every((v) => chosen.has(v));
+    $(id).classList.toggle("filtered", filtered);
+    $(id).replaceChildren(...values.map((v) => {
+      const n = rows.filter((r) => has(r, v) && passes(r, key)).length;
+      // The count takes the room of the most it can show, so that the chips
+      // stay in place when another filter changes it.
+      const most = fmt(rows.filter((r) => has(r, v)).length);
+      const { hint, sev, kids } = look(v);
+      return el("button", { class: "chip toggle", sev: sev, "aria-pressed": String(filtered && chosen.has(v)),
+        title: (hint ? hint + "\n" : "") + (filtered ? (chosen.has(v) ? "Click: hide these." : "Click: show these too.") : "Click: show only these."),
+        onclick: changed(() => {
+          const set = filtered ? new Set(chosen) : new Set();
+          set.has(v) ? set.delete(v) : set.add(v);
+          state[key] = set.size && !values.every((x) => set.has(x)) ? set : new Set(all);
+        }) },
+      ...kids, el("span", { class: "n", style: "min-width: " + most.length + "ch", text: fmt(n) }));
+    }));
+  }
+
   function renderControls() {
     $("q").value = state.q;
     // Not used appears only on a host that has such rows.
@@ -553,46 +581,19 @@
       const n = rows.filter((r) => (k === "all" || r.state === k) && passes(r, "state")).length;
       return el("button", { role: "radio", "aria-checked": String(state.state === k), onclick: changed(() => { state.state = k; }) }, label, el("span", { class: "n", text: fmt(n) }));
     }));
-    $("probabilities").replaceChildren(...PROB.map((p) => {
-      const n = rows.filter((r) => r.prob === p && passes(r, "prob")).length;
-      if (!n && !rows.some((r) => r.prob === p)) return null;
-      return el("button", { class: "chip toggle", "aria-pressed": String(state.prob.has(p)), title: PROB_HINT[p] + "\nClick: show or hide. Double-click: only this.",
-        onclick: changed(() => { state.prob.has(p) ? state.prob.delete(p) : state.prob.add(p); }),
-        ondblclick: changed(() => { state.prob = new Set([p]); }) },
-      el("span", { class: "dot", style: "background: var(" + PROB_VAR[p] + ")" }), PROB_LABEL[p], el("span", { class: "n", text: fmt(n) }));
-    }).filter(Boolean));
-    $("severities").replaceChildren(...SEV.map((s) => {
-      const n = rows.filter((r) => r.severity === s && passes(r, "sev")).length;
-      if (!n && !rows.some((r) => r.severity === s)) return null;
-      return el("button", { class: "chip toggle sev", sev: s, "aria-pressed": String(state.sev.has(s)), title: "Click: show or hide. Double-click: only this.",
-        onclick: changed(() => { state.sev.has(s) ? state.sev.delete(s) : state.sev.add(s); }),
-        ondblclick: changed(() => { state.sev = new Set([s]); }) },
-      el("span", { class: "dot", style: "background: " + sevColor(s) }), SEV_LABEL[s], el("span", { class: "n", text: fmt(n) }));
-    }).filter(Boolean));
+    const dot = (color) => el("span", { class: "dot", style: "background: " + color });
+    renderChips("probabilities", "prob", PROB, PROB.filter((p) => rows.some((r) => r.prob === p)), (r, p) => r.prob === p,
+      (p) => ({ hint: PROB_HINT[p], kids: [dot("var(" + PROB_VAR[p] + ")"), PROB_LABEL[p]] }));
+    renderChips("severities", "sev", SEV, SEV.filter((s) => rows.some((r) => r.severity === s)), (r, s) => r.severity === s,
+      (s) => ({ sev: s, kids: [dot(sevColor(s)), SEV_LABEL[s]] }));
     // Only the values the tab's rows have: Open has no "Code not used".
-    $("affected").replaceChildren(...AFF.map((a) => {
-      if (!rows.some((r) => r.affected === a && (state.state === "all" || r.state === state.state))) return null;
-      const n = rows.filter((r) => r.affected === a && passes(r, "aff")).length;
-      return el("button", { class: "chip toggle", "aria-pressed": String(state.aff.has(a)), title: AFF_HINT[a] + "\nClick: show or hide. Double-click: only this.",
-        onclick: changed(() => { state.aff.has(a) ? state.aff.delete(a) : state.aff.add(a); }),
-        ondblclick: changed(() => { state.aff = new Set([a]); }) },
-      el("span", { class: "dot", style: "background: var(" + AFF_VAR[a] + ")" }), AFF_CHIP[a], el("span", { class: "n", text: fmt(n) }));
-    }).filter(Boolean));
+    renderChips("affected", "aff", AFF, AFF.filter((a) => rows.some((r) => r.affected === a && (state.state === "all" || r.state === state.state))), (r, a) => r.affected === a,
+      (a) => ({ hint: AFF_HINT[a], kids: [dot("var(" + AFF_VAR[a] + ")"), AFF_CHIP[a]] }));
     // Repository or images: shown when the scan read both.
-    $("kinds").replaceChildren(...(kinds.length > 1 ? kinds.map((k) => {
-      const n = rows.filter((r) => r.kinds.includes(k) && passes(r, "kind")).length;
-      return el("button", { class: "chip toggle", "aria-pressed": String(state.kind.has(k)), title: KIND_HINT[k] + "\nClick: show or hide. Double-click: only this.",
-        onclick: changed(() => { state.kind.has(k) ? state.kind.delete(k) : state.kind.add(k); }),
-        ondblclick: changed(() => { state.kind = new Set([k]); }) },
-      KIND_CHIP[k], el("span", { class: "n", text: fmt(n) }));
-    }) : []));
-    $("ecosystems").replaceChildren(...(ecosystems.length > 1 ? ecosystems.map((e) => {
-      const n = rows.filter((r) => r.ecosystem === e && passes(r, "eco")).length;
-      return el("button", { class: "chip toggle", "aria-pressed": String(state.eco.has(e)), title: "Click: show or hide. Double-click: only this.",
-        onclick: changed(() => { state.eco.has(e) ? state.eco.delete(e) : state.eco.add(e); }),
-        ondblclick: changed(() => { state.eco = new Set([e]); }) },
-      e, el("span", { class: "n", text: fmt(n) }));
-    }) : []));
+    renderChips("kinds", "kind", KINDS, kinds.length > 1 ? kinds : [], (r, k) => r.kinds.includes(k),
+      (k) => ({ hint: KIND_HINT[k], kids: [KIND_CHIP[k]] }));
+    renderChips("ecosystems", "eco", ecosystems, ecosystems.length > 1 ? ecosystems : [], (r, e) => r.ecosystem === e,
+      (e) => ({ kids: [e] }));
     $("kev").setAttribute("aria-pressed", String(state.kev));
     $("kev").hidden = !rows.some((r) => r.kev);
     $("overdue").hidden = !hasDeadlines;
@@ -900,8 +901,18 @@
   }
 
   function render() {
+    holdPlace();
     renderControls();
     renderRows();
+  }
+
+  // holdPlace stretches the findings panel to the bottom of the window before
+  // a filter changes the table. Otherwise a shorter table ends the page above
+  // it, the browser scrolls up to the new end, and the chips move away from
+  // the pointer.
+  function holdPlace() {
+    const panel = $("findings-panel");
+    panel.style.minHeight = Math.max(0, innerHeight - panel.getBoundingClientRect().top) + "px";
   }
 
   $("q").addEventListener("input", () => { state.q = $("q").value.trim(); saveHash(); render(); });
@@ -937,5 +948,6 @@
     saveHash();
   }
   renderStatic();
-  render();
+  renderControls();
+  renderRows();
 })();
