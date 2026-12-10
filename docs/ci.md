@@ -28,7 +28,7 @@ ok task=release product=app release=v1.4.2 commit=aaa2dfb… images=20 artifacts
 failed task=image:gateway error="401 unauthorized" fix="run podman login registry.example.com" duration=0.3s
 warning msg="Fedora 43: no data, Grype's Fedora data used instead; run vsec update, then vsec rescan"
 progress task=image:worker done=112 total=193 unit=MB status=cataloguing elapsed=30s
-result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 high=3 medium=7 low=2 negligible=0 unknown=0 kev=0 not_shipped=4 not_used=0 not_present=9 new=2 gone=1 warnings=1 failures=0 snapshot=2026-12-08T12:40:00Z
+result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 high=3 medium=7 low=2 negligible=0 unknown=0 found=58 locations=20 kev=0 not_shipped=4 not_used=0 not_present=9 rejected=0 new=2 gone=1 warnings=1 failures=0 snapshot=2026-12-08T12:40:00Z
 ```
 
 | Status | Meaning |
@@ -39,9 +39,17 @@ result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 hi
 | `cancelled` | Interrupted; the command exits 1 |
 | `progress` | A long task is still running |
 
-With `--ecosystem`, the `result=` line counts the findings of only those
-ecosystems and adds `ecosystems` (the names shown, `go` with `go-stdlib`) and
-`hidden_open`, the open findings in other ecosystems. `new` and `gone` still
+The `result=` line counts vulnerabilities, as the rows of the HTML report:
+one package version and one vulnerability wherever it was found, an RPM
+update's ids together ([reports.md](reports.md#vsec-report)). `open` and the
+severities count the open ones; `found` counts them once in each location
+they were found in, and `locations` counts those locations; `not_shipped`,
+`not_used`, `not_present` and `rejected` (a rejected CVE) count the others by
+why. The TSV still has one row per finding in each location.
+
+With `--ecosystem`, the `result=` line counts the vulnerabilities of only
+those ecosystems and adds `ecosystems` (the names shown, `go` with
+`go-stdlib`) and `hidden_open`, the open vulnerabilities in other ecosystems. `new` and `gone` still
 count every ecosystem, because they describe the saved history.
 
 ## stdout TSV

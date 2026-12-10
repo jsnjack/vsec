@@ -29,7 +29,7 @@ $ vsec report product-a@v1.4.2
     expat 2.7.3-2.fc44        CVE-2026-137992 +1 more  no fix yet              rpm · worker
     …
 
-  ! 140 open findings in 20 images · 52 with a fix · 3 not shipped · 8 not affected (vulnerable code not used)
+  ! 38 open vulnerabilities in 20 images, found 140 times · 24 with a fix · 3 not shipped · 8 not affected (vulnerable code not used)
 ```
 
 vsec helps developers and support answer a customer's scan report: is this

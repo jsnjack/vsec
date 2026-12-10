@@ -30,13 +30,20 @@ line.
     expat 2.7.3-2.fc44        CVE-2026-137992 +1 more  no fix yet              rpm · worker
     …
 
-  ! 140 open findings in 20 images · 52 with a fix · 3 not shipped · 8 not affected (vulnerable code not used)
+  ! 38 open vulnerabilities in 20 images, found 140 times · 24 with a fix · 3 not shipped · 8 not affected (vulnerable code not used)
 ```
 
 - One line per vulnerability and package version. RPM findings fixed by the
   same update (`FEDORA-…`, AlmaLinux's `ALSA-…`) share a line, and so do the
   findings of a package version that has no fix; "+8 more" counts the other
   ids, which the TSV lists.
+- The result line counts open vulnerabilities as the HTML report's rows do:
+  one package version and one vulnerability wherever it was found, an RPM
+  update's ids together and the binary packages of one source package
+  together. "found 140 times" counts each once in every image it is in. The
+  CI summary and the `result=` line count the same way; the table can have
+  fewer lines, because it puts a package's vulnerabilities without a fix on
+  one line.
 - Ids link to their explanation, on terminals that support links (OSC 8) and
   in the Markdown summary: CVE ids to NVD, `GHSA-` to GitHub, `GO-` to
   pkg.go.dev, `FEDORA-` to Bodhi, Red Hat errata to Red Hat, any other id to
@@ -77,9 +84,9 @@ vsec report shop@v1.4.2 --ecosystem go,python
   same inventories with or without it, because `rescan` and releases need
   them whole.
 - The table, the TSV and the CI summary hold only those ecosystems. The
-  result line counts the open findings left out
-  (`1,255 open findings in other ecosystems not shown`), and so do the
-  summary and the `result=` line (`ecosystems=rpm hidden_open=1255`), so a
+  result line counts the open vulnerabilities left out
+  (`412 open vulnerabilities in other ecosystems not shown`), and so do the
+  summary and the `result=` line (`ecosystems=rpm hidden_open=412`), so a
   filtered report never looks complete.
 - The HTML report holds every row and opens with those ecosystems selected
   in its Ecosystem filter; Clear filters shows the others.
@@ -146,14 +153,18 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - With deadlines set ([config.md](config.md#priority)), the deadline of each
   open finding of a saved scan, counted from when the findings history first
   had it, and whether it is overdue.
-- Cards for the open findings by severity, known exploited, overdue (with
-  deadlines), with a released fix, and not affected. They count each finding
-  once per location, as the result line does; a click filters the table.
+- Cards for the open vulnerabilities by severity, known exploited, overdue
+  (with deadlines), with a released fix, and not affected. Like the tabs,
+  chips and risk map they count table rows, as the result line does, so each
+  number matches the rows a click shows. The first card adds how often the
+  open rows were found, once in each image they are in: "in 24 images, found
+  806 times" for 42 rows.
 - A risk map: the open rows by severity and probability (likely, possible,
   unlikely, not scored; [matching.md](matching.md#risk)). A click on a cell
   shows its rows.
-- Where: each image and the source files with their exposure and open
-  findings by severity, the worst first; a click shows only that location.
+- Where: each image and the source files with their exposure and open rows
+  by severity, the worst first; a click shows only that location, with as
+  many open rows as the panel counts.
 - How to read this page: what each column means, and the EPSS threshold,
   exposure and deadlines in force.
 - Filters by text, status (open by default), probability, severity,

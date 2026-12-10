@@ -95,9 +95,10 @@ type pageCounts struct {
 	NotShipped int            `json:"not_shipped"`
 	NotUsed    int            `json:"not_used,omitempty"`
 	NotPresent int            `json:"not_present"`
-	Rejected   int            `json:"rejected"` // open findings whose CVE was rejected
+	Rejected   int            `json:"rejected"` // rows whose CVE was rejected
 	Locations  int            `json:"locations"`
-	Overdue    int            `json:"overdue"` // open findings past their deadline
+	Found      int            `json:"found"`   // the open rows counted once in each location
+	Overdue    int            `json:"overdue"` // open rows past their deadline
 }
 
 // pageRow is a row of the terminal table, with the findings it stands for.
@@ -165,7 +166,7 @@ type pageFinding struct {
 	Due          string   `json:"due,omitempty"`
 }
 
-// pageLocation counts one inventory's open findings by severity.
+// pageLocation counts one inventory's open rows by severity.
 // pageFound lists where one kind of scan found a row: the files of a
 // repository, or images.
 type pageFound struct {
@@ -186,10 +187,9 @@ type pageLocation struct {
 func severityKey(s findings.Severity) string { return strings.ToLower(s.String()) }
 
 func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
-	// The page shows an open finding whose CVE was rejected as not affected,
-	// so its counts leave it out of the open ones.
-	rejected := func(f findings.Finding) bool { return f.Open() && f.Details.Status == findings.StatusRejected }
-	c := Count(slices.DeleteFunc(slices.Clone(list), rejected))
+	// The cards count rows, as the tabs, chips and risk map do, so every
+	// number on the page matches rows a reader can see.
+	c := Count(list)
 	d := pageData{
 		Title:     h.Title,
 		Details:   h.Details,
@@ -199,7 +199,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		Version:   p.Version,
 		Counts: pageCounts{
 			Open: c.Open, KEV: c.KEV, Fixable: c.Fixable, NotShipped: c.NotShipped, NotUsed: c.NotUsed,
-			NotPresent: c.NotPresent, Rejected: len(list) - c.Open - c.NotShipped - c.NotUsed - c.NotPresent, Locations: c.Locations, BySeverity: map[string]int{},
+			NotPresent: c.NotPresent, Rejected: c.Rejected, Locations: c.Locations, Found: c.Found, BySeverity: map[string]int{},
 		},
 		Rows:       []pageRow{},
 		Locations:  []pageLocation{},
@@ -226,16 +226,14 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 	// One row per vulnerability, so each shows its own impact: the page
 	// filters and sorts, so it need not group those without a fix. The binary
 	// packages of one source package share a row, as one update fixes them.
-	for _, r := range groupRows(list, grouping{source: true}) {
+	for _, r := range vulnerabilities(list) {
 		pr := pageRow{
 			Severity: severityKey(r.severity), Package: r.pkg, Version: displayVersion(r.version),
-			Ecosystem: r.ecosystem, Packages: r.pkgs, ID: r.id, Status: r.fix, State: "open", KEV: r.kev,
+			Ecosystem: r.ecosystem, Packages: r.pkgs, ID: r.id, Status: r.fix, KEV: r.kev,
 			Advisory: r.advisory, NVD: r.nvd, Found: []pageFound{}, Kinds: []string{}, Findings: []pageFinding{},
 		}
 		found := map[string]map[string]bool{}
-		idSet, locations := map[string]bool{}, map[string]bool{}
-		shipped, used := false, false
-		unused := "" // why a finding of it is on a host but not used
+		idSet := map[string]bool{}
 		var due time.Time
 		for _, i := range r.members {
 			f := list[i]
@@ -247,26 +245,22 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 			if !first.IsZero() {
 				pf.FirstSeen = first.UTC().Format(time.DateOnly)
 			}
-			if days := p.Policy.Deadlines[f.Severity]; days > 0 && f.Open() && !first.IsZero() {
+			if days := p.Policy.Deadlines[f.Severity]; days > 0 && isOpen(f) && !first.IsZero() {
 				fd := first.UTC().Truncate(24*time.Hour).AddDate(0, 0, days)
 				pf.Due = fd.Format(time.DateOnly)
 				if due.IsZero() || fd.Before(due) {
 					due = fd
 				}
 			}
-			if f.Open() && pf.Due != "" && pf.Due < today.Format(time.DateOnly) {
-				d.Counts.Overdue++
-			}
 			pr.Findings = append(pr.Findings, pf)
 			pr.EPSS = max(pr.EPSS, f.EPSS)
 			if f.Severity == r.severity && pr.SeverityFrom == "" {
 				pr.SeverityFrom = f.SeverityFrom
 			}
-			pr.Fixable = pr.Fixable || (f.Open() && f.FixState == findings.FixAvailable && releasedFix(f) != "")
 			if route := fixRoute(f); route != "" && (pr.FixRoute == "" || routeRank[route] < routeRank[pr.FixRoute]) {
 				pr.FixRoute, pr.FixTo = route, fixTarget(f, route)
 			}
-			if f.Open() {
+			if isOpen(f) {
 				pr.Reach = findings.Strongest(pr.Reach, f.Reachability)
 			}
 			if !f.FixDate.IsZero() && f.FixState == findings.FixAvailable {
@@ -274,13 +268,6 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 					pr.FixDate = fd
 				}
 			}
-			shipped = shipped || f.Shipped
-			if f.Unused == "" {
-				used = true
-			} else if unused == "" {
-				unused = f.Unused
-			}
-			locations[f.Location] = true
 			kind := foundKind(f, p.Kinds)
 			if found[kind] == nil {
 				found[kind] = map[string]bool{}
@@ -306,17 +293,15 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 			pr.DueDays = int(due.Sub(today).Hours() / 24)
 			pr.Overdue = due.Before(today)
 		}
+		pr.State, pr.Fixable = r.state(), r.fixable
 		switch {
-		case r.open && pr.Details.Status == findings.StatusRejected:
+		case pr.State == stateNotAffected && r.rejected:
 			// A rejected CVE is no vulnerability: nothing to fix.
-			pr.State, pr.Status = "not-affected", "CVE rejected"
-		case r.open:
-		case !shipped:
-			pr.State = "not-shipped"
-		case !used:
-			pr.State, pr.Status = "not-used", "not used: "+unused
-		default:
-			pr.State = "not-affected"
+			pr.Status = "CVE rejected"
+		case pr.State == stateNotUsed:
+			pr.Status = "not used: " + r.unused
+		case pr.State == stateOpen && pr.Overdue:
+			d.Counts.Overdue++
 		}
 		for _, k := range foundKinds {
 			if set, ok := found[k]; ok {
@@ -328,14 +313,14 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		}
 		pr.Affected = affectedOf(pr)
 		pr.IDs = append([]string{r.id}, without(keys(idSet), r.id)...)
-		pr.Locations = keys(locations)
+		pr.Locations = r.inventories
 		for _, id := range pr.IDs {
 			link(id)
 		}
 		link(r.advisory)
 		d.Rows = append(d.Rows, pr)
 	}
-	d.Locations = locationCounts(list, p.Kinds)
+	d.Locations = locationCounts(list, d.Rows, p.Kinds)
 	for i := range d.Locations {
 		d.Locations[i].Exposure = p.Policy.ExposureOf(d.Locations[i].Name)
 	}
@@ -391,24 +376,30 @@ func without(list []string, drop string) []string {
 	return out
 }
 
-// locationCounts counts the open findings of each inventory, the most
-// severe first; inventories without open findings come last.
-func locationCounts(list []findings.Finding, kinds map[string]string) []pageLocation {
+// locationCounts counts the open rows of each inventory, as the table shows
+// them when filtered to it, the most severe first; inventories without open
+// rows come last.
+func locationCounts(list []findings.Finding, rows []pageRow, kinds map[string]string) []pageLocation {
 	byName := map[string]*pageLocation{}
 	for _, f := range list {
-		l := byName[f.Location]
-		if l == nil {
-			label := shortRef(f.Location)
-			if f.Location == "source" {
-				label = "repository files"
-			}
-			l = &pageLocation{Name: f.Location, Label: label, Kind: foundKind(f, kinds), BySeverity: map[string]int{}}
-			byName[f.Location] = l
+		if byName[f.Location] != nil {
+			continue
 		}
-		if f.Open() {
+		label := shortRef(f.Location)
+		if f.Location == "source" {
+			label = "repository files"
+		}
+		byName[f.Location] = &pageLocation{Name: f.Location, Label: label, Kind: foundKind(f, kinds), BySeverity: map[string]int{}}
+	}
+	for _, r := range rows {
+		if r.State != stateOpen {
+			continue
+		}
+		for _, name := range r.Locations {
+			l := byName[name]
 			l.Open++
-			l.BySeverity[severityKey(f.Severity)]++
-			if f.KEV {
+			l.BySeverity[r.Severity]++
+			if r.KEV {
 				l.KEV++
 			}
 		}

@@ -404,9 +404,13 @@
       dot.style.background = sevColor(s);
       legend.append(el("button", { title: "Show only " + SEV_LABEL[s].toLowerCase() + " findings", onclick: changed(() => { state.sev = new Set([s]); state.state = "open"; }) }, dot, SEV_LABEL[s], el("b", { text: fmt(n) })));
     }
-    const where = D.unit && c.open > 0 ? "in " + plural(c.locations, D.unit.replace(/s$/, ""), D.unit) + ", counted once in each" : "";
+    // The cards count rows; found tells how often they occur in the
+    // locations, which a reader would otherwise take for the count.
+    const one = D.unit ? D.unit.replace(/s$/, "") : "";
+    const where = D.unit && c.open > 0 ? "in " + plural(c.locations, one, D.unit) +
+      (c.found !== c.open ? ", found " + fmt(c.found) + " times: each counts once, however many " + D.unit + " it is in" : "") : "";
     const main = el("div", { class: "card main" + (c.open ? "" : " good") },
-      el("span", { class: "label", text: "Open findings" }),
+      el("span", { class: "label", text: "Open vulnerabilities" }),
       el("span", { class: "value", text: fmt(c.open) }),
       where ? el("span", { class: "hint", text: where }) : el("span", { class: "hint", text: c.open ? "" : "Nothing to fix." }),
       c.open ? bar(c.by_severity, SEV, c.open, sevColor) : null, legend);
@@ -421,7 +425,7 @@
       list.push(card("Overdue", c.overdue, "open past the deadline for their severity", "overdue", () => { state.overdue = !state.overdue; if (state.overdue) state.state = "open"; }, () => state.overdue));
     }
     list.push(
-      card("With a released fix", c.fixable, "of the open findings", "", () => { state.fix = state.fix === "released" ? "" : "released"; if (state.fix) state.state = "open"; }, () => state.fix === "released"),
+      card("With a released fix", c.fixable, "of the open vulnerabilities", "", () => { state.fix = state.fix === "released" ? "" : "released"; if (state.fix) state.state = "open"; }, () => state.fix === "released"),
       card("Not affected", c.not_present + (c.rejected || 0), notAffectedHint(c), "",
         () => { state.state = state.state === "not-affected" ? "open" : "not-affected"; }, () => state.state === "not-affected"));
     $("summary").style.setProperty("--n", list.length - 1);
@@ -457,7 +461,7 @@
     renderScanned();
 
     $("footer").textContent = "Generated " + D.generated + (D.version ? " by vsec " + D.version : "") +
-      ". The cards count each finding once per location; a table row is one package version and vulnerability, wherever it was found.";
+      ". Every count is of table rows: a row is one package version and vulnerability, wherever it was found. The Where panel counts a row once in each location it was found in.";
   }
 
   // renderScanned fills the Scanned panel: each place the scan read with what

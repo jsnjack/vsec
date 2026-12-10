@@ -224,6 +224,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
   whether vulnerable code is present.
 - The findings history stores first-seen and last-seen snapshots per finding,
   not daily copies.
+- Every count is of vulnerabilities, the rows of the HTML report: one package
+  version and one vulnerability wherever it was found (`report.Count`). The
+  result line, the `result=` fields, the CI summary and every card, tab, chip
+  and Where row of the page agree; how often the open ones occur across
+  locations is a second number, `found`. The cards once counted each finding
+  once per image, and a reader compared their 806 with the table's 50 rows.
 - The HTML report gives no verdict or score for urgency. It shows severity,
   impact and probability (EPSS, KEV), sorts by probability and maps open rows
   by severity × probability ([docs/matching.md](docs/matching.md#risk)). A

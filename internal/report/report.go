@@ -32,13 +32,13 @@ type Header struct {
 	// Ecosystems are the ecosystems --ecosystem shows; nil shows all. The
 	// HTML page holds every row and opens with these selected.
 	Ecosystems []string
-	// HiddenOpen counts the open findings in other ecosystems, which the
-	// table, the TSV and the summary leave out.
+	// HiddenOpen counts the open vulnerabilities in other ecosystems, which
+	// the table, the TSV and the summary leave out.
 	HiddenOpen int
 }
 
-// FilterEcosystems keeps the findings in ecosystems and counts the open ones it
-// leaves out. No ecosystems keeps every finding.
+// FilterEcosystems keeps the findings in ecosystems and counts the open
+// vulnerabilities it leaves out. No ecosystems keeps every finding.
 func FilterEcosystems(list []findings.Finding, ecosystems []string) ([]findings.Finding, int) {
 	if len(ecosystems) == 0 {
 		return list, 0
@@ -59,7 +59,7 @@ func HiddenText(h Header) string {
 	if h.HiddenOpen == 0 {
 		return ""
 	}
-	return display.Plural(h.HiddenOpen, "open findings") + " in other ecosystems not shown"
+	return display.Plural(h.HiddenOpen, "open vulnerabilities") + " in other ecosystems not shown"
 }
 
 // Root is one place a scan read: the running system, an image, a repository
@@ -83,16 +83,21 @@ type File struct {
 	Warn      bool   `json:"warn,omitempty"`     // its dependencies are not checked, or it could not be read
 }
 
-// Counts summarises a list of findings.
+// Counts summarises a list of findings by vulnerability: one row of the HTML
+// report, a package version and a vulnerability wherever it was found (see
+// vulnerabilities). Every report counts these, so each number matches the rows
+// a reader can see; Found tells how often they occur across locations.
 type Counts struct {
-	Open       int // shipped and possibly reached
+	Open       int // shipped, possibly reached and not a rejected CVE
 	BySeverity map[findings.Severity]int
 	NotShipped int
 	NotUsed    int // on a host but not used, such as a kernel that does not run
 	NotPresent int // Go code not present
-	Locations  int // locations with open findings
+	Rejected   int // the CVE was rejected: no vulnerability
+	Locations  int // locations with open vulnerabilities
+	Found      int // the open vulnerabilities counted once in each location they were found in
 	KEV        int
-	Fixable    int // open findings with a fixed version
+	Fixable    int // open vulnerabilities with a released fix
 }
 
 // Sort orders findings by severity, highest first, then package, id and location.
@@ -112,26 +117,34 @@ func Sort(list []findings.Finding) {
 	})
 }
 
-// Count counts open findings by severity and the findings that are not open.
+// Count counts the open vulnerabilities by severity and those that are not
+// open, by why.
 func Count(list []findings.Finding) Counts {
 	c := Counts{BySeverity: map[findings.Severity]int{}}
 	locations := map[string]bool{}
-	for _, f := range list {
-		switch {
-		case !f.Shipped:
+	for _, r := range vulnerabilities(list) {
+		switch r.state() {
+		case stateNotShipped:
 			c.NotShipped++
-		case f.Unused != "":
+		case stateNotUsed:
 			c.NotUsed++
-		case f.Reachability == findings.ReachNotPresent:
-			c.NotPresent++
+		case stateNotAffected:
+			if r.rejected {
+				c.Rejected++
+			} else {
+				c.NotPresent++
+			}
 		default:
 			c.Open++
-			c.BySeverity[f.Severity]++
-			locations[f.Location] = true
-			if f.KEV {
+			c.BySeverity[r.severity]++
+			c.Found += len(r.inventories)
+			for _, l := range r.inventories {
+				locations[l] = true
+			}
+			if r.kev {
 				c.KEV++
 			}
-			if f.FixState == findings.FixAvailable && releasedFix(f) != "" {
+			if r.fixable {
 				c.Fixable++
 			}
 		}
@@ -139,6 +152,42 @@ func Count(list []findings.Finding) Counts {
 	c.Locations = len(locations)
 	return c
 }
+
+// FoundText says where the open vulnerabilities were found, in h's unit, and
+// how often when some were found in more than one location: "in 24 images,
+// found 806 times". It is "" without a unit or open vulnerabilities.
+func FoundText(h Header, c Counts) string {
+	if h.Unit == "" || c.Open == 0 {
+		return ""
+	}
+	unit := h.Unit
+	if c.Locations == 1 {
+		unit = strings.TrimSuffix(unit, "s")
+	}
+	text := "in " + display.Count(c.Locations) + " " + unit
+	if c.Found != c.Open {
+		text += ", found " + display.Count(c.Found) + " times"
+	}
+	return text
+}
+
+// rejected reports whether f would be open but its CVE was rejected: it is
+// no vulnerability, so there is nothing to fix.
+func rejected(f findings.Finding) bool {
+	return f.Open() && f.Details.Status == findings.StatusRejected
+}
+
+// isOpen reports whether f counts as open in a report: shipped, possibly
+// reached and not a rejected CVE.
+func isOpen(f findings.Finding) bool { return f.Open() && !rejected(f) }
+
+// The states of a row, as the HTML report's tabs name them.
+const (
+	stateOpen        = "open"
+	stateNotShipped  = "not-shipped"
+	stateNotUsed     = "not-used"
+	stateNotAffected = "not-affected"
+)
 
 // row is one printed line: a package version and a vulnerability, for RPMs all
 // the ids of one advisory, or all the open vulnerabilities of a package that
@@ -157,9 +206,34 @@ type row struct {
 	locations []string
 	inFiles   bool // found in files of a source scan
 	inImages  bool // found in images
-	open      bool
+	open      bool // one of its findings is open
 	kev       bool
-	members   []int // indexes of its findings in the list rows was given
+	rejected  bool   // a finding would be open but its CVE was rejected
+	shipped   bool   // one of its findings is shipped
+	used      bool   // one of its findings is used: not on a host unused
+	unused    string // why a finding of it is on a host but not used
+	fixable   bool   // an open finding of it has a released fix
+	members   []int  // indexes of its findings in the list rows was given
+	// inventories are its findings' locations: "source", an image or the
+	// host, which the HTML report filters by.
+	inventories []string
+}
+
+// state says whether r is open and, if not, why: stateOpen,
+// stateNotShipped, stateNotUsed or stateNotAffected, which a rejected CVE
+// is too.
+func (r row) state() string {
+	switch {
+	case r.open:
+		return stateOpen
+	case r.rejected:
+		return stateNotAffected
+	case !r.shipped:
+		return stateNotShipped
+	case !r.used:
+		return stateNotUsed
+	}
+	return stateNotAffected
 }
 
 // noFix reports whether f is open and its vendor has no fix, or will not fix it.
@@ -168,6 +242,12 @@ func noFix(f findings.Finding) bool {
 }
 
 func rows(list []findings.Finding) []row { return groupRows(list, grouping{noFix: true}) }
+
+// vulnerabilities groups list as the HTML report's rows and every count do:
+// one package version and one vulnerability wherever it was found, for RPMs
+// all the ids of one advisory, and the binary packages of one distribution
+// source package together.
+func vulnerabilities(list []findings.Finding) []row { return groupRows(list, grouping{source: true}) }
 
 // grouping says which findings share a row beyond one package version and
 // vulnerability.
@@ -185,6 +265,7 @@ func groupRows(list []findings.Finding, by grouping) []row {
 	index := map[string]int{}
 	ids := map[int]map[string]bool{}
 	locs := map[int]map[string]bool{}
+	invs := map[int]map[string]bool{}
 	wontFix := map[int]int{}
 	var out []row
 	for fi, f := range list {
@@ -204,7 +285,7 @@ func groupRows(list []findings.Finding, by grouping) []row {
 		if !ok {
 			i = len(out)
 			index[key] = i
-			ids[i], locs[i] = map[string]bool{}, map[string]bool{}
+			ids[i], locs[i], invs[i] = map[string]bool{}, map[string]bool{}, map[string]bool{}
 			r := row{severity: f.Severity, pkg: f.Package, version: f.Version, id: f.ID, fix: fixText(f), ecosystem: f.Ecosystem}
 			if !by.noFix || !noFix(f) {
 				r.advisory = f.Advisory
@@ -223,13 +304,22 @@ func groupRows(list []findings.Finding, by grouping) []row {
 		for _, l := range locate(f) {
 			locs[i][l] = true
 		}
+		invs[i][f.Location] = true
 		if f.Location == "source" {
 			r.inFiles = true
 		} else {
 			r.inImages = true
 		}
 		r.severity = max(r.severity, f.Severity)
-		r.open = r.open || f.Open()
+		r.open = r.open || isOpen(f)
+		r.rejected = r.rejected || rejected(f)
+		r.shipped = r.shipped || f.Shipped
+		if f.Unused == "" {
+			r.used = true
+		} else if r.unused == "" {
+			r.unused = f.Unused
+		}
+		r.fixable = r.fixable || (isOpen(f) && f.FixState == findings.FixAvailable && releasedFix(f) != "")
 		r.kev = r.kev || f.KEV
 		r.nvd = r.nvd || f.Data == findings.DataNVD
 	}
@@ -245,6 +335,7 @@ func groupRows(list []findings.Finding, by grouping) []row {
 		}
 		r.others = len(all) - 1
 		r.locations = keys(locs[i])
+		r.inventories = keys(invs[i])
 		if strings.HasPrefix(r.fix, "no fix") || r.fix == "won't fix" {
 			switch n := wontFix[i]; {
 			case n == len(all):
@@ -331,6 +422,8 @@ func fixText(f findings.Finding) string {
 		return "not used"
 	case f.Reachability == findings.ReachNotPresent:
 		return "not affected"
+	case rejected(f):
+		return "CVE rejected"
 	case f.FixedIn != "" && f.FixState != findings.FixWontFix:
 		if v := releasedFix(f); v != "" {
 			return "fixed in " + v
@@ -813,13 +906,9 @@ func locationText(r row) string {
 }
 
 func resultLine(p painter, h Header, c Counts) string {
-	text := display.Plural(c.Open, "open findings")
-	if h.Unit != "" && c.Open > 0 {
-		unit := h.Unit
-		if c.Locations == 1 {
-			unit = strings.TrimSuffix(unit, "s")
-		}
-		text += " in " + display.Count(c.Locations) + " " + unit
+	text := display.Plural(c.Open, "open vulnerabilities")
+	if t := FoundText(h, c); t != "" {
+		text += " " + t
 	}
 	var extra []string
 	if c.Fixable > 0 {
@@ -836,6 +925,9 @@ func resultLine(p painter, h Header, c Counts) string {
 	}
 	if c.NotPresent > 0 {
 		extra = append(extra, display.Count(c.NotPresent)+" not affected (vulnerable code not used)")
+	}
+	if c.Rejected > 0 {
+		extra = append(extra, display.Plural(c.Rejected, "rejected CVEs"))
 	}
 	if t := HiddenText(h); t != "" {
 		extra = append(extra, t)
@@ -904,8 +996,8 @@ func clean(s string) string {
 // 64 KB of a job summary).
 const maxSummaryRows = 150
 
-// Markdown writes a short summary: counts by severity and the open critical and
-// high findings.
+// Markdown writes a short summary: open vulnerabilities by severity and the
+// open critical and high ones.
 func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	c := Count(list)
 	var b strings.Builder
@@ -920,6 +1012,9 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 	}
 	fmt.Fprintf(&b, "| **Total** | **%s** |\n\n", display.Count(c.Open))
+	if t := FoundText(h, c); t != "" && c.Found != c.Open {
+		fmt.Fprintf(&b, "%s %s: each counts once, however many %s it is in.\n\n", display.Plural(c.Open, "open vulnerabilities"), t, h.Unit)
+	}
 	if c.Fixable > 0 {
 		fmt.Fprintf(&b, "%s of them with a fix.\n\n", display.Count(c.Fixable))
 	}
@@ -929,10 +1024,13 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 		b.WriteString("\n")
 	}
-	if c.NotShipped > 0 || c.NotPresent > 0 || c.NotUsed > 0 {
+	if c.NotShipped > 0 || c.NotPresent > 0 || c.NotUsed > 0 || c.Rejected > 0 {
 		text := fmt.Sprintf("Not counted: %s not shipped, %s not affected (vulnerable code not used)", display.Count(c.NotShipped), display.Count(c.NotPresent))
 		if c.NotUsed > 0 {
 			text += fmt.Sprintf(", %s not used on this host", display.Count(c.NotUsed))
+		}
+		if c.Rejected > 0 {
+			text += ", " + display.Plural(c.Rejected, "rejected CVEs")
 		}
 		b.WriteString(text + ".\n\n")
 	}
@@ -973,14 +1071,15 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 		b.WriteString("\n</details>\n\n")
 	}
+	// One line per vulnerability, as the counts above, so the two agree.
 	var top []row
-	for _, r := range rows(list) {
+	for _, r := range vulnerabilities(list) {
 		if r.open && r.severity >= findings.High {
 			top = append(top, r)
 		}
 	}
 	if len(top) > 0 {
-		fmt.Fprintf(&b, "<details><summary>Critical and high findings (%d)</summary>\n\n", len(top))
+		fmt.Fprintf(&b, "<details><summary>Critical and high vulnerabilities (%d)</summary>\n\n", len(top))
 		b.WriteString("| Severity | Package | Vulnerability | Status | Found in |\n|---|---|---|---|---|\n")
 		for i, r := range top {
 			if i == maxSummaryRows {

@@ -244,21 +244,22 @@ func writeStderr(mark display.Mark, text string) {
 }
 
 // countFields are the counts of the logfmt result line, and the ecosystems
-// --ecosystem showed with the open findings it left out.
+// --ecosystem showed with the open vulnerabilities it left out.
 func countFields(c report.Counts, h report.Header) []any {
 	fields := []any{"open", c.Open}
 	for s := findings.Critical; s >= findings.Unknown; s-- {
 		fields = append(fields, strings.ToLower(s.String()), c.BySeverity[s])
 	}
-	fields = append(fields, "kev", c.KEV, "not_shipped", c.NotShipped, "not_used", c.NotUsed, "not_present", c.NotPresent)
+	fields = append(fields, "found", c.Found, "locations", c.Locations, "kev", c.KEV, "not_shipped", c.NotShipped, "not_used", c.NotUsed, "not_present", c.NotPresent, "rejected", c.Rejected)
 	if len(h.Ecosystems) > 0 {
 		fields = append(fields, "ecosystems", strings.Join(h.Ecosystems, ","), "hidden_open", h.HiddenOpen)
 	}
 	return fields
 }
 
-// resultText is the result line without a terminal: the open findings by
-// severity, and those --ecosystem left out.
+// resultText is the result line without a terminal: the open
+// vulnerabilities by severity, where they were found, and those --ecosystem
+// left out.
 func resultText(c report.Counts, h report.Header) string {
 	var parts []string
 	for s := findings.Critical; s >= findings.Unknown; s-- {
@@ -266,9 +267,12 @@ func resultText(c report.Counts, h report.Header) string {
 			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ToLower(s.String())))
 		}
 	}
-	text := fmt.Sprintf("%d open findings", c.Open)
+	text := display.Plural(c.Open, "open vulnerabilities")
 	if len(parts) > 0 {
 		text += ": " + strings.Join(parts, ", ")
+	}
+	if t := report.FoundText(h, c); t != "" {
+		text += " · " + t
 	}
 	if t := report.HiddenText(h); t != "" {
 		text += " · " + t

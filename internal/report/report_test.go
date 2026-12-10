@@ -21,13 +21,42 @@ func sample() []findings.Finding {
 	}
 }
 
+// Count counts vulnerabilities, as the HTML report's rows: the two CVEs of
+// one openssl update are one.
 func TestCount(t *testing.T) {
 	c := Count(sample())
-	if c.Open != 3 || c.NotShipped != 1 || c.NotPresent != 1 || c.KEV != 1 || c.Locations != 2 {
+	if c.Open != 2 || c.Found != 2 || c.NotShipped != 1 || c.NotPresent != 1 || c.KEV != 1 || c.Fixable != 1 || c.Locations != 2 {
 		t.Errorf("counts %+v", c)
 	}
-	if c.BySeverity[findings.High] != 1 || c.BySeverity[findings.Critical] != 0 {
-		t.Errorf("by severity %v: not-shipped and not-present findings must not count", c.BySeverity)
+	if c.BySeverity[findings.High] != 1 || c.BySeverity[findings.Medium] != 0 || c.BySeverity[findings.Critical] != 0 {
+		t.Errorf("by severity %v: the update's medium CVE is in its high row, and not-shipped and not-present findings must not count", c.BySeverity)
+	}
+}
+
+// A vulnerability in several images counts once, and the result line says
+// how often it was found, so the count matches the rows of the reports.
+func TestCountAcrossLocations(t *testing.T) {
+	var list []findings.Finding
+	for _, image := range []string{"web", "api", "worker"} {
+		list = append(list, findings.Finding{Location: image, Ecosystem: "go-module", Package: "stdlib", Version: "go1.27.1", ID: "GO-2026-5", Severity: findings.High, Shipped: true, FixedIn: "1.27.2", FixState: findings.FixAvailable})
+	}
+	list = append(list,
+		findings.Finding{Location: "web", Ecosystem: "npm", Package: "ws", Version: "8.0.0", ID: "GHSA-w", Severity: findings.Medium, Shipped: true},
+		findings.Finding{Location: "web", Ecosystem: "npm", Package: "qs", Version: "6.0.0", ID: "CVE-2026-8", Severity: findings.Critical, Shipped: true,
+			Details: findings.Details{Status: findings.StatusRejected}})
+	c := Count(list)
+	if c.Open != 2 || c.Found != 4 || c.Locations != 3 || c.Fixable != 1 || c.Rejected != 1 || c.BySeverity[findings.Critical] != 0 {
+		t.Errorf("counts %+v: want stdlib and ws open, stdlib found in 3 images, the rejected CVE apart", c)
+	}
+	var b bytes.Buffer
+	if err := Terminal(&b, false, 0, Header{Title: "app v1", Unit: "images"}, list); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "! 2 open vulnerabilities in 3 images, found 4 times · 1 with a fix · 1 rejected CVE") {
+		t.Errorf("result line:\n%s", b.String())
+	}
+	if !strings.Contains(b.String(), "CVE rejected") {
+		t.Errorf("the rejected CVE's row does not say so:\n%s", b.String())
 	}
 }
 
@@ -43,19 +72,19 @@ func TestTerminal(t *testing.T) {
 			name:   "RPM ids of one update share a row",
 			header: Header{Title: "app v1", Details: []string{"commit abc", "saved"}, Unit: "locations"},
 			list:   sample(),
-			want:   []string{"app v1 · commit abc · saved", "CVE-2026-1 +1", "FEDORA-2026-aa", "3 open findings in 2 locations", "1 known exploited", "1 not shipped", "1 not affected", "fix unknown"},
+			want:   []string{"app v1 · commit abc · saved", "CVE-2026-1 +1", "FEDORA-2026-aa", "2 open vulnerabilities in 2 locations", "1 known exploited", "1 not shipped", "1 not affected", "fix unknown"},
 		},
 		{
 			name:   "no unit leaves the count of locations out",
 			header: Header{Title: "~/src/app"},
 			list:   sample()[4:],
-			want:   []string{"! 1 open finding · 1 known exploited"},
+			want:   []string{"! 1 open vulnerability · 1 known exploited"},
 			absent: []string{" in "},
 		},
 		{
 			name:   "nothing open",
 			header: Header{Title: "img", Unit: "locations"},
-			want:   []string{"✓ 0 open findings"},
+			want:   []string{"✓ 0 open vulnerabilities"},
 		},
 	}
 	for _, tt := range tests {
@@ -132,7 +161,7 @@ func TestMarkdown(t *testing.T) {
 		want []string
 	}{
 		{"notes and escaping", Header{Title: "app | v1", Notes: []string{"image web: 401 unauthorized"}}, sample(),
-			[]string{`### vsec: app \| v1`, "- ⚠️ image web: 401 unauthorized", "| **Total** | **3** |", "Critical and high findings (1)"}},
+			[]string{`### vsec: app \| v1`, "- ⚠️ image web: 401 unauthorized", "| **Total** | **2** |", "Critical and high vulnerabilities (1)"}},
 		{"rows are capped", Header{Title: "big"}, many, []string{fmt.Sprintf("%d more in the full output", 5)}},
 	}
 	for _, tt := range tests {
@@ -219,7 +248,7 @@ func TestTerminalSourceScan(t *testing.T) {
 		"fixed in 7.1.0", "npm · docs/package-lock.json and 2 other files",
 		"CVE-2026-56851         not affected              go · go.mod",
 		"CVE-2005-2541 +1 more", "no fix yet · 1 won't fix", "rpm · almalinux:10",
-		"4 open findings · 2 with a fix · 1 not affected (vulnerable code not used)",
+		"4 open vulnerabilities · 2 with a fix · 1 not affected (vulnerable code not used)",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
@@ -375,7 +404,7 @@ func TestFilterEcosystems(t *testing.T) {
 	}
 }
 
-// The table and the summary say how many open findings --ecosystem left out,
+// The table and the summary say how many open vulnerabilities --ecosystem left out,
 // so a filtered report never looks complete.
 func TestHiddenByEcosystem(t *testing.T) {
 	h := Header{Title: "app v1", Unit: "locations", Ecosystems: []string{"rpm"}, HiddenOpen: 1}
@@ -384,14 +413,14 @@ func TestHiddenByEcosystem(t *testing.T) {
 	if err := Terminal(&term, false, 0, h, kept); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(term.String(), "2 open findings in 1 location · 1 with a fix · 1 open finding in other ecosystems not shown") {
+	if !strings.Contains(term.String(), "1 open vulnerability in 1 location · 1 with a fix · 1 open vulnerability in other ecosystems not shown") {
 		t.Errorf("result line lacks the hidden count:\n%s", term.String())
 	}
 	var md bytes.Buffer
 	if err := Markdown(&md, h, kept); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(md.String(), "Only rpm: 1 open finding in other ecosystems not shown.") {
+	if !strings.Contains(md.String(), "Only rpm: 1 open vulnerability in other ecosystems not shown.") {
 		t.Errorf("summary lacks the filter:\n%s", md.String())
 	}
 	h.HiddenOpen = 0
@@ -418,7 +447,7 @@ func TestNotUsed(t *testing.T) {
 	if err := Terminal(&term, false, 0, Header{Title: "cm"}, list); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"kernel-core 7.3.4-300.fc45  FEDORA-1       not used", "1 open finding · 1 not used"} {
+	for _, want := range []string{"kernel-core 7.3.4-300.fc45  FEDORA-1       not used", "1 open vulnerability · 1 not used"} {
 		if !strings.Contains(term.String(), want) {
 			t.Errorf("table lacks %q:\n%s", want, term.String())
 		}

@@ -51,16 +51,22 @@ func TestPageData(t *testing.T) {
 			t.Errorf("no link for %s: %v", id, d.URLs)
 		}
 	}
-	if d.Counts.Open != 4 || d.Counts.KEV != 1 || d.Counts.BySeverity["high"] != 2 || d.Generated != "2026-11-02 03:00 UTC" {
+	// The cards count rows, as the table does: openssl in web and api is one
+	// open row, found twice.
+	if c := d.Counts; c.Open != 2 || c.Found != 3 || c.Locations != 3 || c.KEV != 1 || c.BySeverity["high"] != 1 || d.Generated != "2026-11-02 03:00 UTC" {
 		t.Errorf("counts %+v, generated %q", d.Counts, d.Generated)
 	}
 	var names []string
 	for _, l := range d.Locations {
 		names = append(names, l.Label)
 	}
-	// worker has the only known exploited finding, so it comes first.
-	if strings.Join(names, ",") != "worker,web,api,repository files" {
+	// worker has the only known exploited row, so it comes first; web and
+	// api have the same one row.
+	if strings.Join(names, ",") != "worker,api,web,repository files" {
 		t.Errorf("locations in order %v", names)
+	}
+	if web := d.Locations[2]; web.Open != 1 || web.BySeverity["high"] != 1 || web.BySeverity["medium"] != 0 {
+		t.Errorf("web: %d open, by severity %v; want openssl's one row, as the table filtered to web shows", web.Open, web.BySeverity)
 	}
 	if k := d.Locations[3].Kind; k != "repo" {
 		t.Errorf("repository files: kind %q, want repo", k)
@@ -252,8 +258,8 @@ func TestPageRows(t *testing.T) {
 	for _, n := range d.Counts.BySeverity {
 		bySeverity += n
 	}
-	if c := d.Counts; c.Rejected != 1 || c.Open != 5 || bySeverity != 5 {
-		t.Errorf("counts: rejected %d, open %d, %d by severity; want the rejected CVE left out of the 5 open findings", c.Rejected, c.Open, bySeverity)
+	if c := d.Counts; c.Rejected != 1 || c.Open != 4 || bySeverity != 4 {
+		t.Errorf("counts: rejected %d, open %d, %d by severity; want 4 open rows: curl with libcurl4 once, the rejected CVE left out", c.Rejected, c.Open, bySeverity)
 	}
 	// The terminal table still keeps the vulnerabilities without a fix in one row.
 	if n := len(rows(list)); n != 5 {
