@@ -19,13 +19,14 @@ import (
 // The Scanned section lists one row per file that packages were found in:
 // a package database once, not the file lists and copyright files beside it, each Go binary with its standard library, each npm
 // package.json under its node_modules, and each Python package by its
-// metadata directory, not by each file in it.
+// metadata directory, not by each file in it. A Go binary an RPM owns is
+// still checked by govulncheck.
 func TestPackageFiles(t *testing.T) {
 	pkgs := []inventory.Package{
 		{Ecosystem: inventory.RPM, Name: "bash", Shipped: true, Paths: []string{"/var/lib/rpm/rpmdb.sqlite"}},
 		{Ecosystem: inventory.RPM, Name: "curl", Shipped: true, Paths: []string{"/var/lib/rpm/rpmdb.sqlite"}},
-		{Ecosystem: inventory.Go, Name: "golang.org/x/net", Shipped: true, Paths: []string{"usr/bin/podman"}},
-		{Ecosystem: inventory.GoStdlib, Name: "stdlib", Shipped: true, Paths: []string{"usr/bin/podman"}},
+		{Ecosystem: inventory.Go, Name: "golang.org/x/net", Shipped: true, OwnedByRPM: true, Paths: []string{"usr/bin/podman"}},
+		{Ecosystem: inventory.GoStdlib, Name: "stdlib", Shipped: true, OwnedByRPM: true, Paths: []string{"usr/bin/podman"}},
 		{Ecosystem: inventory.NPM, Name: "@img/colour", Shipped: true, Paths: []string{"/usr/lib/app/node_modules/@img/colour/package.json"}},
 		{Ecosystem: inventory.Python, Name: "Mako", Shipped: true, OwnedByRPM: true, Paths: []string{
 			"/usr/lib/python3.15/site-packages/Mako-1.2.3-py3.15.egg-info/PKG-INFO",
@@ -42,7 +43,8 @@ func TestPackageFiles(t *testing.T) {
 	want := []report.File{
 		{Location: "cm", Ecosystem: "deb", Path: "/var/lib/dpkg/status", Dir: "/var/lib/dpkg", Packages: 1},
 		{Location: "cm", Ecosystem: "deb", Path: "/var/lib/dpkg/status.d/tzdata", Dir: "/var/lib/dpkg/status.d", Packages: 1},
-		{Location: "cm", Ecosystem: "go", Path: "/usr/bin/podman", Dir: "/usr/bin", Packages: 2},
+		{Location: "cm", Ecosystem: "go", Path: "/usr/bin/podman", Dir: "/usr/bin", Packages: 2,
+			Note: "belongs to an RPM: only govulncheck checks it"},
 		{Location: "cm", Ecosystem: "linux-kernel", Path: "no file recorded", Packages: 1},
 		{Location: "cm", Ecosystem: "npm", Path: "/usr/lib/app/node_modules/@img/colour/package.json", Dir: "/usr/lib/app/node_modules", Packages: 1},
 		{Location: "cm", Ecosystem: "python", Path: "/opt/venv/lib/python3.15/site-packages/requests-2.31.0.dist-info", Dir: "/opt/venv/lib/python3.15/site-packages", Packages: 1},

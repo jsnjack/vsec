@@ -211,8 +211,9 @@ on the machine, such as `/home` and network mounts
 The files are the distribution's package database (RPM, dpkg or apk), each
 Go binary, each lockfile, each npm `package.json` and each Python package's
 metadata directory, with the packages found in each; a Go binary's standard library counts among its Go
-packages. A package whose files belong to an RPM says so: vsec checks the
-RPM, not the package.
+packages. A package whose files belong to an RPM says so: vsec drops
+Grype's matches of it and checks the RPM instead, and govulncheck still
+checks a Go binary.
 
 On a host, an image or a release the files are hundreds, so the terminal and
 the CI summary give one line per ecosystem, and the HTML report lists every

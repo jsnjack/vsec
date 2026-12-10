@@ -55,12 +55,18 @@ func packageFiles(location, kind string, pkgs []inventory.Package) []report.File
 		if f.Path == "" {
 			f.Path = "no file recorded"
 		}
+		// Merging drops Grype's matches of a package an RPM owns; govulncheck
+		// still checks a Go binary.
+		checked := "only the RPM is checked"
+		if k.eco == inventory.Go {
+			checked = "only govulncheck checks it"
+		}
 		var notes []string
 		switch {
 		case t.rpm == t.all:
-			notes = append(notes, "belongs to an RPM: only the RPM is checked")
+			notes = append(notes, "belongs to an RPM: "+checked)
 		case t.rpm > 0:
-			notes = append(notes, fmt.Sprintf("%d belong to RPMs: only the RPMs are checked", t.rpm))
+			notes = append(notes, fmt.Sprintf("%d belong to RPMs: %s", t.rpm, checked))
 		}
 		if t.notShipped > 0 {
 			notes = append(notes, fmt.Sprintf("%d for development or tests only, not shipped", t.notShipped))
