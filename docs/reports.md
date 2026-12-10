@@ -214,7 +214,10 @@ inventories.
 A place is the host, an image with its digest, a repository at a commit, a
 directory or a file. Skipped are the paths a host scan leaves out that exist
 on the machine, such as `/home` and network mounts
-([scan.md](scan.md#the-host)), and what git ignores in a directory.
+([scan.md](scan.md#the-host)), and what git ignores in a directory. Each
+place says where its SBOM came from: from the archive with the date it was
+saved, or taken by this scan, saved or not; the HTML page shows its archive
+directory and key on hover ([scan.md](scan.md#what-is-saved)).
 
 The files are the distribution's package database (RPM, dpkg or apk), each
 Go binary, each lockfile, each npm `package.json` and each Python package's

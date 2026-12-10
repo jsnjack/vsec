@@ -24,6 +24,8 @@ spaces are quoted.
 ok task=repo:github.com/acme/app@v1.4.2 repo=github.com/acme/app kind=tag ref=v1.4.2 commit=aaa2dfb… url=git@github.com:acme/app.git duration=1.2s
 ok task=images:registry.example.com/app/*:v1.4.2 pattern=registry.example.com/app/*:v1.4.2 images=20 found_in="registry.example.com by tag v1.4.2" duration=0.9s
 ok task=plan reads="github.com/acme/app at aaa2dfb · 20 images" images=20 files=0 duration=0.0s
+ok task=image:registry.example.com/app/web-production:v1.4.2 digest=sha256:8f4c… sbom=archive inventory=image:sha256:8f4c… archive=~/.local/share/vsec/archive/images/sha256-8f4c… saved_at=2026-12-09T15:17:14Z duration=0.1s
+ok task=matching findings=866 sboms=20 snapshot=2026-12-08T12:40:00Z new=2 gone=1 duration=9.3s
 ok task=release product=app release=v1.4.2 commit=aaa2dfb… images=20 artifacts=0 duration=48s
 failed task=image:gateway error="401 unauthorized" fix="run podman login registry.example.com" duration=0.3s
 warning msg="Fedora 43: no data, Grype's Fedora data used instead; run vsec update, then vsec rescan"
@@ -51,6 +53,13 @@ With `--ecosystem`, the `result=` line counts the vulnerabilities of only
 those ecosystems and adds `ecosystems` (the names shown, `go` with
 `go-stdlib`) and `hidden_open`, the open vulnerabilities in other ecosystems. `new` and `gone` still
 count every ecosystem, because they describe the saved history.
+
+Each task that reads a place says where its SBOM came from
+([scan.md](scan.md#what-is-saved)): `sbom=archive` (saved by an earlier
+scan, with `saved_at`), `sbom=new` (taken and saved by this scan),
+`sbom=unsaved` or `sbom=file`, and for a saved one the key (`inventory`) and
+the directory (`archive`). The `matching` task says how many SBOMs it matched
+(`sboms`) and against which data (`snapshot`): findings are never stored.
 
 ## stdout TSV
 

@@ -280,7 +280,7 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 	if err := env.Store.SaveRelease(ctx, row); err != nil {
 		return nil, err
 	}
-	out.Details = append(out.Details, "saved")
+	out.Details = append(out.Details, "release saved")
 	report.Sort(out.Findings)
 	sort.Strings(out.Warnings)
 	out.Warnings = uniq(out.Warnings)
@@ -353,7 +353,7 @@ func sourcePart(ctx context.Context, env *Env, d *Data, dir, product string, out
 		return nil, "", settings, err
 	}
 	if m != nil {
-		task.Done("already stored", "commit", commit, "stored", true)
+		task.Done(archivedText(m)+" · commit "+commit[:7], append([]any{"commit", commit}, sbomFields(m, report.SBOMArchive)...)...)
 		return m, commit, settings, nil
 	}
 	src, err := takeSource(ctx, env, d, dir, t, settings, task)
@@ -367,7 +367,7 @@ func sourcePart(ctx context.Context, env *Env, d *Data, dir, product string, out
 		return nil, "", settings, err
 	}
 	text, fields := sourceText(src)
-	task.Done(text, fields...)
+	task.Done("SBOM taken now and saved · "+text, append(fields, sbomFields(m, report.SBOMNew)...)...)
 	return m, commit, settings, nil
 }
 
@@ -395,7 +395,7 @@ func artifactPart(ctx context.Context, env *Env, t target.Target) (*inventory.Ma
 		return fail(err)
 	}
 	if m != nil {
-		task.Done("already stored · "+shortDigest(digest), "digest", digest, "stored", true)
+		task.Done(archivedText(m)+" · "+shortDigest(digest), append([]any{"digest", digest}, sbomFields(m, report.SBOMArchive)...)...)
 		return m, nil
 	}
 	man := inventory.Manifest{Digest: digest, Refs: []string{targetInput(t)}, Location: label, Tools: toolVersions(env.Version)}
@@ -450,7 +450,8 @@ func artifactPart(ctx context.Context, env *Env, t target.Target) (*inventory.Ma
 	if err := env.Store.SaveInventory(ctx, indexRow(m, env.Archive)); err != nil {
 		return fail(err)
 	}
-	task.Done(display.Plural(len(s.Packages()), "packages")+" · "+shortDigest(digest), "digest", digest, "packages", len(s.Packages()), "stored", false)
+	task.Done("SBOM taken now and saved · "+display.Plural(len(s.Packages()), "packages")+" · "+shortDigest(digest),
+		append([]any{"digest", digest, "packages", len(s.Packages())}, sbomFields(m, report.SBOMNew)...)...)
 	return m, nil
 }
 

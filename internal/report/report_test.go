@@ -548,3 +548,22 @@ func TestScannedRelease(t *testing.T) {
 		t.Errorf("a release lists files in the terminal:\n%s", out)
 	}
 }
+
+// The SBOM summary says where each place's SBOM came from.
+func TestSBOMSummary(t *testing.T) {
+	archived := Root{SBOM: SBOMArchive, Saved: "2026-12-09"}
+	for _, c := range []struct {
+		roots []Root
+		want  string
+	}{
+		{nil, ""},
+		{[]Root{archived}, "SBOM from the archive, saved 2026-12-09"},
+		{[]Root{{SBOM: SBOMUnsaved}}, "SBOM taken now, not saved"},
+		{[]Root{archived, archived}, "2 SBOMs from the archive"},
+		{[]Root{archived, {SBOM: SBOMNew}, {SBOM: SBOMNew}}, "SBOMs: 1 from the archive, 2 taken now and saved"},
+	} {
+		if got := SBOMSummary(c.roots); got != c.want {
+			t.Errorf("SBOMSummary(%+v) = %q, want %q", c.roots, got, c.want)
+		}
+	}
+}

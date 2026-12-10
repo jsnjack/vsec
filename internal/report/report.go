@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -69,6 +70,109 @@ type Root struct {
 	Kind     string   `json:"kind"`              // host, image, source or artifact
 	Read     string   `json:"read"`              // what was read: /, an image reference and digest, a directory, a commit, a file
 	Skipped  []string `json:"skipped,omitempty"` // paths it did not read, such as /home or what git ignores
+	// SBOM says where the place's SBOM came from: SBOMArchive, SBOMNew or
+	// SBOMUnsaved. Findings are never stored: every scan matches the SBOM
+	// against the newest data.
+	SBOM    string `json:"sbom,omitempty"`
+	Saved   string `json:"saved,omitempty"`   // the date an archived SBOM was saved, 2006-01-02
+	Key     string `json:"key,omitempty"`     // the inventory it is saved as: image:sha256:…, source:shop@<commit> or artifact:sha256:…
+	Archive string `json:"archive,omitempty"` // the directory that holds the saved SBOM, with ~ for the home directory
+}
+
+// Where a place's SBOM came from.
+const (
+	SBOMArchive = "archive" // saved by an earlier scan and read from the archive
+	SBOMNew     = "new"     // taken by this scan and saved
+	SBOMUnsaved = "unsaved" // taken by this scan and not saved
+	SBOMFile    = "file"    // the SBOM given as the target, not saved
+)
+
+// SBOMText says where r's SBOM came from, for a person.
+func (r Root) SBOMText() string {
+	switch r.SBOM {
+	case SBOMArchive:
+		if r.Saved != "" {
+			return "SBOM from the archive, saved " + r.Saved
+		}
+		return "SBOM from the archive"
+	case SBOMNew:
+		return "SBOM taken now and saved"
+	case SBOMUnsaved:
+		return "SBOM taken now, not saved"
+	case SBOMFile:
+		return "SBOM read from the file, not saved"
+	}
+	return ""
+}
+
+// SBOMSummary says where the SBOMs of roots came from: the one SBOM's text,
+// or how many came from each place, such as "24 SBOMs from the archive".
+func SBOMSummary(roots []Root) string {
+	n := map[string]int{}
+	total := 0
+	for _, r := range roots {
+		if r.SBOM != "" {
+			n[r.SBOM]++
+			total++
+		}
+	}
+	if total == 0 {
+		return ""
+	}
+	if total == 1 {
+		for _, r := range roots {
+			if r.SBOM != "" {
+				return r.SBOMText()
+			}
+		}
+	}
+	where := []struct{ kind, text string }{
+		{SBOMArchive, "from the archive"}, {SBOMNew, "taken now and saved"}, {SBOMUnsaved, "taken now, not saved"}, {SBOMFile, "read from files, not saved"},
+	}
+	var parts []string
+	for _, w := range where {
+		switch n[w.kind] {
+		case 0:
+		case total:
+			return display.Count(total) + " SBOMs " + w.text
+		default:
+			parts = append(parts, display.Count(n[w.kind])+" "+w.text)
+		}
+	}
+	return "SBOMs: " + strings.Join(parts, ", ")
+}
+
+// ArchiveText names where the saved SBOMs of roots are: the one directory,
+// or each kind's directory with a placeholder for the key, such as
+// ~/.local/share/vsec/archive/images/sha256-<digest>/.
+func ArchiveText(roots []Root) string {
+	var dirs []string
+	for _, r := range roots {
+		if r.Archive != "" && !slices.Contains(dirs, r.Archive) {
+			dirs = append(dirs, r.Archive)
+		}
+	}
+	if len(dirs) <= 1 {
+		if len(dirs) == 1 {
+			return dirs[0] + "/"
+		}
+		return ""
+	}
+	var out []string
+	for _, r := range roots {
+		if r.Archive == "" {
+			continue
+		}
+		key := "<commit>"
+		if r.Kind != "source" {
+			key = "sha256-<digest>"
+		}
+		p := path.Dir(r.Archive) + "/" + key + "/"
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // File is one file a scan found packages in, or a file or base image a
@@ -702,10 +806,16 @@ func writeScanned(b *strings.Builder, p painter, h Header) {
 	}
 	for _, r := range SortRoots(roots) {
 		line := "    " + pad(r.Kind, kindW) + "  " + r.Read
+		if t := r.SBOMText(); t != "" {
+			line += p.paint(ansiDim, " · "+t)
+		}
 		if len(r.Skipped) > 0 {
 			line += p.paint(ansiDim, " · skipped "+SkippedText(r.Skipped, 3))
 		}
 		b.WriteString(line + "\n")
+	}
+	if t := ArchiveText(roots); t != "" {
+		b.WriteString(p.paint(ansiDim, "    "+pad("", kindW)+"  saved SBOMs: "+t) + "\n")
 	}
 	if h.ListFiles {
 		writeFileLines(b, p, files)

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/display"
@@ -125,8 +126,15 @@ func TestReleaseScanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []report.Root{{Location: "shop.cdx.json", Kind: inventory.KindArtifact, Read: path}}; !reflect.DeepEqual(roots, want) {
+	// The report says the SBOM came from the archive, when it was saved, and
+	// under which key and in which directory.
+	want := []report.Root{{Location: "shop.cdx.json", Kind: inventory.KindArtifact, Read: path,
+		SBOM: report.SBOMArchive, Saved: m.Created.UTC().Format(time.DateOnly), Key: m.ID, Archive: m.Dir}}
+	if !reflect.DeepEqual(roots, want) {
 		t.Errorf("roots %+v, want %+v", roots, want)
+	}
+	if got := roots[0].SBOMText(); got != "SBOM from the archive, saved "+want[0].Saved {
+		t.Errorf("SBOMText = %q", got)
 	}
 	n := 0
 	for _, f := range files {

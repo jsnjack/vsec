@@ -463,6 +463,18 @@
       ".";
   }
 
+  // sbomText says where a place's SBOM came from, as the terminal does:
+  // findings are never stored, so only the SBOM can come from the archive.
+  function sbomText(r) {
+    switch (r.sbom) {
+      case "archive": return "from the archive" + (r.saved ? ", saved " + r.saved : "");
+      case "new": return "taken and saved";
+      case "unsaved": return "taken, not saved";
+      case "file": return "read from the file";
+    }
+    return "";
+  }
+
   // renderScanned fills the Scanned panel: each place the scan read with what
   // it skipped, then one section per ecosystem listing every file packages
   // were found in, so a reader can tell whether anything was missed.
@@ -496,12 +508,13 @@
         body.append(el("tr", null,
           el("td", { class: "muted", text: r.kind }),
           el("td", { class: "file", text: r.read }),
+          el("td", { class: "muted", text: sbomText(r), title: [r.archive, r.key].filter(Boolean).join("\n") }),
           el("td", { class: "file muted" }, skipped),
           el("td", { class: "num", text: fmt(nfiles(mine.filter(isFile))) }),
           el("td", { class: "num", text: fmt(own(mine)) })));
       }
       box.append(el("table", { class: "grid compact roots" },
-        el("thead", null, el("tr", null, el("th", { text: "Kind" }), el("th", { text: "Read" }), el("th", { text: "Skipped" }),
+        el("thead", null, el("tr", null, el("th", { text: "Kind" }), el("th", { text: "Read" }), el("th", { text: "SBOM" }), el("th", { text: "Skipped" }),
           el("th", { class: "num", text: "Files" }), el("th", { class: "num", text: "Packages" }))), body));
     }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/jsnjack/vsec/internal/govuln"
 	"github.com/jsnjack/vsec/internal/inventory"
 	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/report"
 	"github.com/jsnjack/vsec/internal/store"
 )
 
@@ -115,7 +116,7 @@ func imageFiles(ctx context.Context, s *engine.SBOM, bins []engine.GoBinary, man
 // imageText summarises an image inventory for its display line.
 func imageText(m *inventory.Manifest, stored bool) (string, []any) {
 	if stored {
-		return "already stored · " + shortDigest(m.Digest), []any{"digest", m.Digest, "stored", true}
+		return archivedText(m) + " · " + shortDigest(m.Digest), append([]any{"digest", m.Digest}, sbomFields(m, report.SBOMArchive)...)
 	}
 	var size int64
 	for _, f := range m.Files {
@@ -126,8 +127,8 @@ func imageText(m *inventory.Manifest, stored bool) (string, []any) {
 	if m.Distro.ID == "" {
 		distro = "no OS"
 	}
-	return fmt.Sprintf("%s · %s · %s", strings.TrimSpace(distro), display.Plural(bins, "Go binaries"), shortDigest(m.Digest)),
-		[]any{"digest", m.Digest, "distro", strings.TrimSpace(m.Distro.ID + ":" + m.Distro.Version), "go_binaries", bins, "stored", false}
+	return fmt.Sprintf("SBOM taken now and saved · %s · %s · %s", strings.TrimSpace(distro), display.Plural(bins, "Go binaries"), shortDigest(m.Digest)),
+		append([]any{"digest", m.Digest, "distro", strings.TrimSpace(m.Distro.ID + ":" + m.Distro.Version), "go_binaries", bins}, sbomFields(m, report.SBOMNew)...)
 }
 
 func shortDigest(d string) string {
@@ -154,7 +155,7 @@ func scanImage(ctx context.Context, env *Env, d *Data, ref string) (*Outcome, er
 		return nil, err
 	}
 	out.Title = ref
-	out.Details = []string{shortDigest(m.Digest), "saved"}
+	out.Details = []string{shortDigest(m.Digest)}
 	return out, nil
 }
 

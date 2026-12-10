@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/engine"
@@ -184,7 +185,10 @@ func holdingDir(p string) string {
 
 // rootOf describes a saved inventory as a place the scan read.
 func rootOf(m *inventory.Manifest) report.Root {
-	r := report.Root{Location: m.Location, Kind: m.Kind, Read: m.Location}
+	r := report.Root{Location: m.Location, Kind: m.Kind, Read: m.Location, SBOM: report.SBOMArchive, Key: m.ID, Archive: tildePath(m.Dir)}
+	if !m.Created.IsZero() {
+		r.Saved = m.Created.UTC().Format(time.DateOnly)
+	}
 	ref := ""
 	if len(m.Refs) > 0 {
 		ref = m.Refs[0]
@@ -206,8 +210,12 @@ func rootOf(m *inventory.Manifest) report.Root {
 func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !slices.ContainsFunc(o.Roots, func(x report.Root) bool { return x.Location == r.Location }) {
+	if i := slices.IndexFunc(o.Roots, func(x report.Root) bool { return x.Location == r.Location }); i < 0 {
 		o.Roots = append(o.Roots, r)
+	} else if o.Roots[i].SBOM == "" {
+		// A directory scan names its place itself, before matching says
+		// where its SBOM came from.
+		o.Roots[i].SBOM, o.Roots[i].Saved, o.Roots[i].Key, o.Roots[i].Archive = r.SBOM, r.Saved, r.Key, r.Archive
 	}
 	if !slices.ContainsFunc(o.Files, func(f report.File) bool { return f.Location == r.Location }) {
 		o.Files = append(o.Files, packageFiles(r.Location, kind, pkgs)...)

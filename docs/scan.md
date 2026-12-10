@@ -158,7 +158,8 @@ vsec https://github.com/acme/shop@v1.4.2  # HTTPS, for a public repository
 
 The scan is saved as the commit, not as a release: only `--as` makes a
 release. A branch is saved as the commit it pointed to when it was scanned,
-and the header says `branch main · commit aaa2dfb · saved as the commit`.
+and the header says `branch main · commit aaa2dfb · SBOM taken now and saved`:
+the commit is its key.
 
 **Several vsec processes** share a clone, as gdiff's processes share theirs: a
 fetch locks it (`<clone>.lock`) for its few seconds, and reading takes the
@@ -337,9 +338,30 @@ was not committed or pushed:
 | The host (`vsec /`) | Nothing; a host changes with every upgrade |
 | Anything else, without `--as`: changed files, a subdirectory, a local image, an archive, an SBOM, a single file | Nothing; the findings are printed only |
 
-The report header says which applies, for example
-`shop · branch main · commit aaa2dfb · saved` or
-`shop · branch main · commit aaa2dfb · 3 changed files · not saved`.
+Only SBOMs are saved, never findings: every scan matches its SBOMs against
+the newest data again, so its findings are always worked out from the newest
+data. Each SBOM is saved under a key that fixes its contents: the image
+digest, the commit, or a file's SHA-256 (`image:sha256:…`,
+`source:shop@<commit>`, `artifact:sha256:…`), in
+`~/.local/share/vsec/archive/` ([inventory.md](inventory.md#archive-layout)).
+
+Every place a scan reads says where its SBOM came from, in the task line, in
+the Scanned section of the table and the HTML page, and in logfmt:
+
+| Text | logfmt | Meaning |
+|---|---|---|
+| `SBOM from the archive, saved 2026-12-09` | `sbom=archive` | Saved by an earlier scan under the same key, and read from the archive: the image or files are not read again |
+| `SBOM taken now and saved` | `sbom=new` | Read by this scan and saved under its key |
+| `SBOM taken now, not saved` | `sbom=unsaved` | Read by this scan; nothing keys its contents |
+| `SBOM read from the file, not saved` | `sbom=file` | An SBOM given as the target |
+
+The header sums them up and says when and against which data the findings
+were matched, for example
+`shop · branch main · commit aaa2dfb · SBOM from the archive, saved 2026-12-09 · matched 2026-12-10 14:35 UTC against the data of 2026-12-10 13:31 UTC`
+or `… · 3 changed files · SBOM taken now, not saved · …`. Below the places,
+the Scanned section names the archive directory, and the HTML page shows the
+directory and key of each place's SBOM on hover. An image keeps the name the
+current scan gives it, not that of the scan that saved its SBOM.
 
 When a scan meets a Fedora release that has no data yet, it prints
 `! Fedora 43: no data` with `Fix: run vsec update, then vsec rescan`;
@@ -353,10 +375,11 @@ image and one for the source; the release line finishes last:
 
 ```
   ✓ Plan shop@v1.4.2     github.com/acme/shop at aaa2dfb · 20 images              0.0s
-  ✓ worker               fedora 44 · 6 Go binaries · 3f9a0c1b2d4e               14s
+  ✓ worker               SBOM taken now and saved · fedora 44 · 6 Go binaries · 3f9a0c1b2d4e  14s
+  ✓ web                  SBOM from the archive, saved 2026-12-09 · 8f4c2eab6bd4         0.1s
   ⠹ gateway              ━━━━━━━━━──────  58%  112/193 MB · 18.0/s · ETA 4s
   ⠼ static               cataloguing
-  ✓ Source               38 lockfiles · 1,903 packages · 3 Go modules           9s
+  ✓ Source               SBOM taken now and saved · 38 lockfiles · 1,903 packages · 3 Go modules  9s
   ⠸ Release shop@v1.4.2  ━━━━━━━━━━━━━───  16/20 images
 ```
 

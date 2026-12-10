@@ -108,7 +108,9 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 			}
 			details = append(details, "scanned "+r.Scanned.UTC().Format(time.DateOnly))
 			if !oldest.IsZero() {
-				details = append(details, "matched "+oldest.UTC().Format(time.DateOnly+" 15:04 UTC"))
+				// These findings are the ones stored at the last match, not
+				// matched again now as a scan's are.
+				details = append(details, "stored findings, last matched "+oldest.UTC().Format(time.DateOnly+" 15:04 UTC"))
 			}
 			if never > 0 {
 				details = append(details, display.Plural(never, "inventories")+" never matched")

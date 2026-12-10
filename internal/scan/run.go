@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/datasync"
@@ -45,6 +46,7 @@ type Outcome struct {
 	ListFiles   bool              // list every file in the terminal: a scan of directories and repositories
 	Policy      findings.Policy   // the product's priority settings, for the HTML report
 	Kinds       map[string]string // location → inventory kind (image, source or artifact)
+	Matched     time.Time         // when the findings were matched
 	Hints       []string          // what to run next, for a person at a terminal
 	mu          sync.Mutex
 }
@@ -52,8 +54,11 @@ type Outcome struct {
 // Header returns the report header, with the snapshot the scan used.
 func (o *Outcome) Header(snap *store.Snapshot) report.Header {
 	details := append([]string{}, o.Details...)
+	if t := report.SBOMSummary(o.Roots); t != "" {
+		details = append(details, t)
+	}
 	if snap != nil {
-		details = append(details, "snapshot "+snap.Time.UTC().Format("2006-01-02 15:04 UTC"))
+		details = append(details, MatchedText(snap, cmp.Or(o.Matched, time.Now())))
 	}
 	return report.Header{Title: o.Title, Details: details, Unit: o.Unit, Roots: o.Roots, Files: o.Files, ListFiles: o.ListFiles}
 }
@@ -77,6 +82,31 @@ func (o *Outcome) warn(w ...string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.Warnings = append(o.Warnings, w...)
+}
+
+// MatchedText says when the findings were worked out, and from which data:
+// findings are never stored, so each scan matches again.
+func MatchedText(snap *store.Snapshot, at time.Time) string {
+	return "matched " + at.UTC().Format("2006-01-02 15:04 UTC") + " against the data of " + snap.Time.UTC().Format("2006-01-02 15:04 UTC")
+}
+
+// archivedText says that a task read its SBOM from the archive, and when
+// it was saved there.
+func archivedText(m *inventory.Manifest) string {
+	if m.Created.IsZero() {
+		return "SBOM from the archive"
+	}
+	return "SBOM from the archive, saved " + m.Created.UTC().Format(time.DateOnly)
+}
+
+// sbomFields are the logfmt fields that say where a saved inventory's SBOM
+// came from (archive, or new when this scan took it) and where it is.
+func sbomFields(m *inventory.Manifest, from string) []any {
+	f := []any{"sbom", from, "inventory", m.ID, "archive", tildePath(m.Dir)}
+	if !m.Created.IsZero() {
+		f = append(f, "saved_at", m.Created.UTC().Format(time.RFC3339))
+	}
+	return f
 }
 
 // Run scans one target.
@@ -165,7 +195,7 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 		var ch store.Change
 		if i < len(units) {
 			u := units[i]
-			out.read(report.Root{Location: u.Location, Kind: u.Kind, Read: u.Location}, u.Kind, u.Packages)
+			out.read(report.Root{Location: u.Location, Kind: u.Kind, Read: u.Location, SBOM: cmp.Or(u.From, report.SBOMUnsaved)}, u.Kind, u.Packages)
 			var err error
 			if res, err = d.match(ctx, u); err != nil {
 				return err
@@ -176,7 +206,11 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 			if err != nil {
 				return err
 			}
-			out.read(rootOf(m), m.Kind, u.Packages)
+			root := rootOf(m)
+			if !env.Started.IsZero() && !m.Created.Before(env.Started) {
+				root.SBOM, root.Saved = report.SBOMNew, ""
+			}
+			out.read(root, m.Kind, u.Packages)
 			if res, err = d.match(ctx, u); err != nil {
 				return fmt.Errorf("match %s: %w", m.ID, err)
 			}
@@ -196,14 +230,21 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 		task.Fail(err, fixOf(err))
 		return err
 	}
-	text, fields := matchText(out)
+	text, fields := matchText(out, d.Snapshot)
 	task.Done(text, fields...)
+	out.mu.Lock()
+	out.Matched = time.Now()
+	out.mu.Unlock()
 	return nil
 }
 
-func matchText(out *Outcome) (string, []any) {
+func matchText(out *Outcome, snap *store.Snapshot) (string, []any) {
 	text := display.Plural(len(out.Findings), "findings")
 	fields := []any{"findings", len(out.Findings)}
+	if snap != nil {
+		text = display.Plural(out.Inventories, "SBOMs") + " against the data of " + snap.Time.UTC().Format("2006-01-02 15:04 UTC") + ": " + text
+		fields = append(fields, "sboms", out.Inventories, "snapshot", snap.Time.UTC().Format(time.RFC3339))
+	}
 	if out.Saved {
 		text += fmt.Sprintf(" · %d new · %d gone", out.Changes.New, out.Changes.Gone)
 		fields = append(fields, "new", out.Changes.New, "gone", out.Changes.Gone)
@@ -283,17 +324,17 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 		}
 		switch {
 		case commit == "":
-			out.Details = append(out.Details, "no commits · not saved")
+			out.Details = append(out.Details, "no commits")
 		case changes > 0:
-			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), display.Plural(changes, "changed files")+" · not saved")
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), display.Plural(changes, "changed files"))
 		case dir != top:
-			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "subdirectory · not saved")
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "subdirectory")
 		default:
 			out.Saved = true
-			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "saved")
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]))
 		}
 	} else {
-		out.Details = append(out.Details, "not a git repository · not saved")
+		out.Details = append(out.Details, "not a git repository")
 	}
 	found := discover.Find(dir, t.files)
 	bases := baseImages(found)
@@ -339,7 +380,7 @@ func sourceUnit(ctx context.Context, env *Env, d *Data, dir string, t tree, prod
 				task.Fail(err, "")
 				return nil, nil, nil, err
 			}
-			task.Done("already stored", "commit", commit, "stored", true)
+			task.Done(archivedText(m)+" · commit "+commit[:7], append([]any{"commit", commit}, sbomFields(m, report.SBOMArchive)...)...)
 			return nil, []*inventory.Manifest{m}, u.Packages, nil
 		}
 	}
@@ -349,11 +390,12 @@ func sourceUnit(ctx context.Context, env *Env, d *Data, dir string, t tree, prod
 		return nil, nil, nil, err
 	}
 	text, fields := sourceText(src)
-	task.Done(text, fields...)
 	out.warn(src.warnings...)
 	if !out.Saved {
+		task.Done("SBOM taken now, not saved · "+text, append(fields, "sbom", report.SBOMUnsaved)...)
 		return []unit{src.unit}, nil, src.unit.Packages, nil
 	}
+	task.Done("SBOM taken now and saved · "+text, append(fields, "sbom", report.SBOMNew)...)
 	m, err := saveSource(ctx, env, product, commit, src)
 	if err != nil {
 		return nil, nil, nil, err
@@ -415,8 +457,9 @@ func scanInput(ctx context.Context, env *Env, d *Data, input, label string) (*Ou
 	for _, b := range bins {
 		u.GoFiles = append(u.GoFiles, goFile{File: b.File, Path: b.Path})
 	}
-	task.Done(display.Plural(len(u.Packages), "packages")+" · "+display.Plural(len(bins), "Go binaries"), "packages", len(u.Packages), "go_binaries", len(bins))
-	out := &Outcome{Title: label, Details: []string{"not saved"}, Policy: env.Config.Policy(),
+	task.Done("SBOM taken now, not saved · "+display.Plural(len(u.Packages), "packages")+" · "+display.Plural(len(bins), "Go binaries"),
+		"sbom", report.SBOMUnsaved, "packages", len(u.Packages), "go_binaries", len(bins))
+	out := &Outcome{Title: label, Policy: env.Config.Policy(),
 		Roots: []report.Root{{Location: u.Location, Kind: u.Kind, Read: input}}}
 	return out, matchUnsaved(ctx, env, d, u, out)
 }
@@ -441,8 +484,9 @@ func scanSBOM(ctx context.Context, env *Env, d *Data, path string) (*Outcome, er
 	if err != nil {
 		return nil, err
 	}
-	task.Done(display.Plural(len(u.Packages), "packages"), "packages", len(u.Packages))
-	out := &Outcome{Title: tildePath(path), Details: []string{"not saved"}, Policy: env.Config.Policy(),
+	u.From = report.SBOMFile
+	task.Done("SBOM read from the file, not saved · "+display.Plural(len(u.Packages), "packages"), "sbom", report.SBOMFile, "packages", len(u.Packages))
+	out := &Outcome{Title: tildePath(path), Policy: env.Config.Policy(),
 		Roots: []report.Root{{Location: u.Location, Kind: u.Kind, Read: tildePath(path)}}}
 	return out, matchUnsaved(ctx, env, d, u, out)
 }

@@ -16,7 +16,7 @@ Each release is inventoried once and rescanned daily, without pulling its images
 
 ```
 $ vsec report product-a@v1.4.2
-  product-a v1.4.2 · commit aaa2dfb · 20 images · snapshot 2026-12-08 12:40 UTC
+  product-a v1.4.2 · commit aaa2dfb · 20 images · scanned 2026-12-08 · stored findings, last matched 2026-12-08 12:40 UTC
 
     Package                   Vulnerability            Status                  Found in
 

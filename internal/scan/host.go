@@ -127,7 +127,6 @@ func scanHost(ctx context.Context, env *Env, d *Data, root string) (*Outcome, er
 	if facts.Kernel != "" {
 		out.Details = append(out.Details, "kernel "+facts.Kernel)
 	}
-	out.Details = append(out.Details, "not saved")
 	out.warn(hostNotes(root, facts, h, u.Packages)...)
 	if err := matchUnsaved(ctx, env, d, u, out); err != nil {
 		return nil, err

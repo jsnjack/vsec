@@ -13,6 +13,7 @@ import (
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/gitrepo"
 	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/report"
 	"github.com/jsnjack/vsec/internal/target"
 )
 
@@ -120,7 +121,7 @@ func (r *fetchedRepo) inventory(ctx context.Context, env *Env, d *Data, product 
 		return nil, err
 	}
 	if m != nil {
-		task.Done("already stored", "commit", r.commit, "stored", true)
+		task.Done(archivedText(m)+" · commit "+r.commit[:7], append([]any{"commit", r.commit}, sbomFields(m, report.SBOMArchive)...)...)
 		return m, nil
 	}
 	task.Status("git archive")
@@ -154,7 +155,7 @@ func (r *fetchedRepo) inventory(ctx context.Context, env *Env, d *Data, product 
 		return nil, err
 	}
 	text, fields := sourceText(src)
-	task.Done(text, fields...)
+	task.Done("SBOM taken now and saved · "+text, append(fields, sbomFields(m, report.SBOMNew)...)...)
 	return m, nil
 }
 
@@ -177,9 +178,9 @@ func scanRepo(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome
 		return nil, err
 	}
 	if r.kind == gitrepo.RefCommit {
-		out.Details = append(out.Details, "commit "+r.commit[:7], "saved")
+		out.Details = append(out.Details, "commit "+r.commit[:7])
 	} else {
-		out.Details = append(out.Details, r.kind+" "+t.Ref, "commit "+r.commit[:7], "saved as the commit")
+		out.Details = append(out.Details, r.kind+" "+t.Ref, "commit "+r.commit[:7])
 	}
 	return out, matchSaved(ctx, env, d, []*inventory.Manifest{m}, out)
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/datasync"
@@ -230,6 +231,7 @@ func environment(ctx context.Context, d *display.Display) (env *scan.Env, closeA
 		Version:  Version,
 		Display:  d,
 		Cwd:      cwd,
+		Started:  time.Now(),
 	}
 	return env, func() { closeStore(st) }, nil
 }

@@ -43,6 +43,7 @@ type Env struct {
 	Version  string
 	Display  *display.Display
 	Cwd      string
+	Started  time.Time // when the command started: an inventory saved since was taken by it
 }
 
 // Data is the vulnerability data of the newest snapshot, opened once per command.
@@ -151,6 +152,7 @@ type unit struct {
 	Vendored   []inventory.Package
 	NotShipped []string
 	TestOnly   []inventory.ModuleRef
+	From       string // where its SBOM came from when not saved: report.SBOMUnsaved, or report.SBOMFile for an SBOM given as the target
 }
 
 // matched is the result of matching one unit.
