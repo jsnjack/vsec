@@ -50,6 +50,11 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 		return nil, false, err
 	}
 	if m, err := env.Archive.Image(img.Digest); err != nil || m != nil {
+		if m != nil {
+			// The manifest keeps the name of the scan that saved it, such as
+			// shop-frontend of the pattern */…; this scan's own name wins.
+			m.Location = name
+		}
 		return m, m != nil, err
 	}
 	if total, err = registry.Size(img.Image); err != nil {
