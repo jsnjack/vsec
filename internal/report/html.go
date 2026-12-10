@@ -71,6 +71,7 @@ type pageData struct {
 	Counts    pageCounts        `json:"counts"`
 	Rows      []pageRow         `json:"rows"`
 	Locations []pageLocation    `json:"locations"`
+	Roots     []Root            `json:"roots,omitempty"`
 	Files     []File            `json:"files,omitempty"`
 	URLs      map[string]string `json:"urls"`
 	Policy    pagePolicy        `json:"policy"`
@@ -338,6 +339,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 	for i := range d.Locations {
 		d.Locations[i].Exposure = p.Policy.ExposureOf(d.Locations[i].Name)
 	}
+	d.Roots = SortRoots(h.Roots)
 	d.Files = h.Files
 	return d
 }

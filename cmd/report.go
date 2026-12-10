@@ -115,6 +115,11 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 			}
 			shown, hidden := report.FilterEcosystems(list, eco)
 			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations", Ecosystems: eco, HiddenOpen: hidden}
+			// What the release read comes from its saved inventories; without
+			// them the report still lists the findings.
+			if h.Roots, h.Files, err = scan.ReleaseScanned(ctx, inventory.NewArchive(settings.Archive), ids); err != nil {
+				slog.Warn("read the saved inventories for the Scanned section", "error", err)
+			}
 			switch {
 			case format == formatHTML && display.Interactive(stdout):
 				page, err := releasePage(ctx, st, hist, product, r.Commit)

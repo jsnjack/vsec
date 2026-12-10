@@ -454,26 +454,90 @@
 
     renderGuide();
 
-    if (D.files && D.files.length) {
-      $("files-panel").hidden = false;
-      const files = D.files.filter((f) => f.ecosystem !== "container" && f.ecosystem !== "image").length;
-      const pkgs = D.files.reduce((n, f) => n + Math.max(f.packages, 0), 0);
-      $("files-hint").textContent = plural(files, "file", "files") + " · " + plural(pkgs, "package", "packages");
-      const body = el("tbody");
-      let last = "";
-      for (const f of D.files) {
-        body.append(el("tr", { class: f.warn ? "warn" : "" },
-          el("td", { class: "muted", text: f.ecosystem === last ? "" : f.ecosystem }),
-          el("td", { class: "file", text: f.path }),
-          el("td", { class: "num", text: f.packages >= 0 ? fmt(f.packages) : "" }),
-          el("td", { class: "muted", text: f.note || "" })));
-        last = f.ecosystem;
-      }
-      $("files").replaceChildren(el("thead", null, el("tr", null, el("th", { text: "Ecosystem" }), el("th", { text: "File" }), el("th", { class: "num", text: "Packages" }), el("th", { text: "" }))), body);
-    }
+    renderScanned();
 
     $("footer").textContent = "Generated " + D.generated + (D.version ? " by vsec " + D.version : "") +
       ". The cards count each finding once per location; a table row is one package version and vulnerability, wherever it was found.";
+  }
+
+  // renderScanned fills the Scanned panel: each place the scan read with what
+  // it skipped, then one section per ecosystem listing every file packages
+  // were found in, so a reader can tell whether anything was missed.
+  function renderScanned() {
+    const roots = D.roots || [], files = D.files || [];
+    if (!roots.length && !files.length) return;
+    $("files-panel").hidden = false;
+    const isFile = (f) => f.ecosystem !== "container" && f.ecosystem !== "image";
+    const pkgs = (list) => list.reduce((n, f) => n + Math.max(f.packages, 0), 0);
+    // A base image a Containerfile pulls is read as a place of its own, whose
+    // files count its packages: its line among the files does not add them.
+    const own = (list) => pkgs(list.filter(isFile));
+    const hint = [plural(files.filter(isFile).length, "file", "files"), plural(own(files), "package", "packages")];
+    if (roots.length > 1) hint.unshift(plural(roots.length, "location", "locations"));
+    $("files-hint").textContent = hint.join(" · ");
+    const box = $("scanned");
+    box.replaceChildren();
+
+    if (roots.length) {
+      const body = el("tbody");
+      for (const r of roots) {
+        const mine = files.filter((f) => (f.location || "") === r.location);
+        let skipped = "";
+        if (r.skipped && r.skipped.length) {
+          skipped = el("details", { class: "skipped" },
+            el("summary", { text: r.skipped.slice(0, 3).join(", ") + (r.skipped.length > 3 ? " and " + fmt(r.skipped.length - 3) + " more" : "") }),
+            el("ul", null, ...r.skipped.map((p) => el("li", { text: p }))));
+        }
+        body.append(el("tr", null,
+          el("td", { class: "muted", text: r.kind }),
+          el("td", { class: "file", text: r.read }),
+          el("td", { class: "file muted" }, skipped),
+          el("td", { class: "num", text: fmt(mine.filter(isFile).length) }),
+          el("td", { class: "num", text: fmt(own(mine)) })));
+      }
+      box.append(el("table", { class: "grid compact roots" },
+        el("thead", null, el("tr", null, el("th", { text: "Kind" }), el("th", { text: "Read" }), el("th", { text: "Skipped" }),
+          el("th", { class: "num", text: "Files" }), el("th", { class: "num", text: "Packages" }))), body));
+    }
+
+    // Ecosystems in the order of the terminal's Scanned section.
+    const order = ["rpm", "python", "npm", "go", "rust", "ruby", "php", "java", "dotnet", "dart", "swift", "elixir"];
+    const rank = (e) => e === "image" ? order.length + 1 : e === "container" ? order.length + 2 : order.includes(e) ? order.indexOf(e) : order.length;
+    const rootRank = new Map(roots.map((r, i) => [r.location, i]));
+    const byEco = new Map();
+    for (const f of files) {
+      if (!byEco.has(f.ecosystem)) byEco.set(f.ecosystem, []);
+      byEco.get(f.ecosystem).push(f);
+    }
+    const ecos = [...byEco.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    const open = files.length <= 30;
+    const many = roots.length > 1;
+    const noun = { image: ["base image", "base images"], container: ["file", "files"] };
+    for (const eco of ecos) {
+      const list = byEco.get(eco).slice().sort((a, b) =>
+        (rootRank.get(a.location || "") ?? 0) - (rootRank.get(b.location || "") ?? 0) || a.path.localeCompare(b.path));
+      const [one, more] = noun[eco] || ["file", "files"];
+      const body = el("tbody");
+      let lastLoc = null;
+      for (const f of list) {
+        const dir = f.dir && f.path.startsWith(f.dir + "/") ? f.dir + "/" : "";
+        const loc = f.location || "";
+        body.append(el("tr", { class: f.warn ? "warn" : "" },
+          many ? el("td", { class: "muted", text: loc === lastLoc ? "" : loc }) : null,
+          el("td", { class: "file" }, dir ? el("span", { class: "dir", text: dir }) : null, f.path.slice(dir.length)),
+          el("td", { class: "num", text: f.packages >= 0 ? fmt(f.packages) : "" }),
+          el("td", { class: "muted", text: f.note || "" })));
+        lastLoc = loc;
+      }
+      const head = el("tr", null, many ? el("th", { text: "Location" }) : null, el("th", { text: "File" }),
+        el("th", { class: "num", text: "Packages" }), el("th", { text: "" }));
+      const counted = list.some((f) => f.packages >= 0);
+      const sum = el("summary", null, el("b", { text: eco }),
+        el("span", { class: "muted", text: plural(list.length, one, more) + (counted ? " · " + plural(pkgs(list), "package", "packages") : "") }));
+      const d = el("details", { class: "eco-files" }, sum, el("table", { class: "grid compact" }, el("thead", null, head), body));
+      d.open = open;
+      box.append(d);
+    }
   }
 
   // notAffectedHint says why findings are not affected, with numbers only when

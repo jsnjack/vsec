@@ -17,6 +17,7 @@ import (
 	"github.com/jsnjack/vsec/internal/fedora"
 	"github.com/jsnjack/vsec/internal/findings"
 	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/report"
 )
 
 // hostExcludes are the parts of a host that are not its installed software:
@@ -82,6 +83,12 @@ func scanHost(ctx context.Context, env *Env, d *Data, root string) (*Outcome, er
 			}
 		}
 	}
+	var skipped []string
+	for _, p := range shownPaths("/", exclude) {
+		if _, err := os.Lstat(filepath.Join(root, p)); err == nil {
+			skipped = append(skipped, p)
+		}
+	}
 	h, err := engine.CatalogHost(ctx, root, exclude, env.Version, task.Status)
 	if err != nil {
 		task.Fail(err, "")
@@ -112,7 +119,8 @@ func scanHost(ctx context.Context, env *Env, d *Data, root string) (*Outcome, er
 	task.Done(strings.Join(parts, " · "), "distro", distro, "kernel", facts.Kernel, "rpms", rpms, "go_binaries", len(h.GoBinaries),
 		"unpackaged", len(h.Unpackaged), "duplicates", h.Duplicates)
 
-	out := &Outcome{Title: facts.Name, Policy: env.Config.Policy()}
+	out := &Outcome{Title: facts.Name, Policy: env.Config.Policy(),
+		Roots: []report.Root{{Location: u.Location, Kind: inventory.KindHost, Read: root, Skipped: skipped}}}
 	if distro != "" {
 		out.Details = append(out.Details, distro)
 	}

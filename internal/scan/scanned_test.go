@@ -1,0 +1,132 @@
+package scan
+
+import (
+	"context"
+	"io"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/store"
+	"github.com/jsnjack/vsec/internal/target"
+)
+
+// The Scanned section lists one row per file that packages were found in:
+// a package database once, not the file lists and copyright files beside it, each Go binary with its standard library, each npm
+// package.json under its node_modules, and each Python package by its
+// metadata directory, not by each file in it.
+func TestPackageFiles(t *testing.T) {
+	pkgs := []inventory.Package{
+		{Ecosystem: inventory.RPM, Name: "bash", Shipped: true, Paths: []string{"/var/lib/rpm/rpmdb.sqlite"}},
+		{Ecosystem: inventory.RPM, Name: "curl", Shipped: true, Paths: []string{"/var/lib/rpm/rpmdb.sqlite"}},
+		{Ecosystem: inventory.Go, Name: "golang.org/x/net", Shipped: true, Paths: []string{"usr/bin/podman"}},
+		{Ecosystem: inventory.GoStdlib, Name: "stdlib", Shipped: true, Paths: []string{"usr/bin/podman"}},
+		{Ecosystem: inventory.NPM, Name: "@img/colour", Shipped: true, Paths: []string{"/usr/lib/app/node_modules/@img/colour/package.json"}},
+		{Ecosystem: inventory.Python, Name: "Mako", Shipped: true, OwnedByRPM: true, Paths: []string{
+			"/usr/lib/python3.15/site-packages/Mako-1.2.3-py3.15.egg-info/PKG-INFO",
+			"/usr/lib/python3.15/site-packages/Mako-1.2.3-py3.15.egg-info/top_level.txt",
+		}},
+		{Ecosystem: inventory.Python, Name: "requests", Shipped: true, Paths: []string{"/opt/venv/lib/python3.15/site-packages/requests-2.31.0.dist-info/METADATA"}},
+		{Ecosystem: "linux-kernel", Name: "linux", Shipped: true},
+		{Ecosystem: "deb", Name: "zlib1g", Shipped: true, Paths: []string{
+			"/usr/share/doc/zlib1g/copyright", "/var/lib/dpkg/info/zlib1g:amd64.md5sums", "/var/lib/dpkg/status",
+		}},
+		{Ecosystem: "deb", Name: "tzdata", Shipped: true, Paths: []string{"/var/lib/dpkg/status.d/tzdata"}},
+	}
+	got := packageFiles("cm", inventory.KindHost, pkgs)
+	want := []report.File{
+		{Location: "cm", Ecosystem: "deb", Path: "/var/lib/dpkg/status", Dir: "/var/lib/dpkg", Packages: 1},
+		{Location: "cm", Ecosystem: "deb", Path: "/var/lib/dpkg/status.d/tzdata", Dir: "/var/lib/dpkg/status.d", Packages: 1},
+		{Location: "cm", Ecosystem: "go", Path: "/usr/bin/podman", Dir: "/usr/bin", Packages: 2},
+		{Location: "cm", Ecosystem: "linux-kernel", Path: "no file recorded", Packages: 1},
+		{Location: "cm", Ecosystem: "npm", Path: "/usr/lib/app/node_modules/@img/colour/package.json", Dir: "/usr/lib/app/node_modules", Packages: 1},
+		{Location: "cm", Ecosystem: "python", Path: "/opt/venv/lib/python3.15/site-packages/requests-2.31.0.dist-info", Dir: "/opt/venv/lib/python3.15/site-packages", Packages: 1},
+		{Location: "cm", Ecosystem: "python", Path: "/usr/lib/python3.15/site-packages/Mako-1.2.3-py3.15.egg-info", Dir: "/usr/lib/python3.15/site-packages", Packages: 1,
+			Note: "belongs to an RPM: only the RPM is checked"},
+		{Location: "cm", Ecosystem: "rpm", Path: "/var/lib/rpm/rpmdb.sqlite", Dir: "/var/lib/rpm", Packages: 2},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("packageFiles:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// A source inventory's files are named relative to the repository, and the
+// packages a file holds only for development are counted apart.
+func TestPackageFilesSource(t *testing.T) {
+	pkgs := []inventory.Package{
+		{Ecosystem: inventory.NPM, Name: "left-pad", Shipped: true, Paths: []string{"/package-lock.json"}},
+		{Ecosystem: inventory.NPM, Name: "glob", Paths: []string{"/package-lock.json"}},
+		{Ecosystem: inventory.Go, Name: "golang.org/x/text", Shipped: true, Paths: []string{"/backend/go.mod"}},
+	}
+	got := packageFiles("source", inventory.KindSource, pkgs)
+	want := []report.File{
+		{Location: "source", Ecosystem: "go", Path: "backend/go.mod", Dir: "backend", Packages: 1},
+		{Location: "source", Ecosystem: "npm", Path: "package-lock.json", Packages: 2, Note: "1 for development or tests only, not shipped"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("packageFiles:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// Skipped paths are shown as paths, not Syft patterns: absolute under /,
+// unescaped, without the .git directories no scan reads.
+func TestShownPaths(t *testing.T) {
+	got := shownPaths("/", []string{"./home", "./var/cache", `./mnt/my\[share\]`})
+	if want := []string{"/home", "/var/cache", "/mnt/my[share]"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("host: got %q, want %q", got, want)
+	}
+	got = shownPaths("/src/app", []string{"./.git", "./bin", "./tools/.git", "**/node_modules", "./.claude/worktrees/x"})
+	if want := []string{"bin", "node_modules anywhere", ".claude/worktrees/x"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("directory: got %q, want %q", got, want)
+	}
+}
+
+// A saved release's report reads what each saved inventory scanned back from
+// the archive: the place it read and the files its packages are in.
+func TestReleaseScanned(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "shop.cdx.json")
+	writeFile(t, path, `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[`+
+		`{"type":"library","bom-ref":"a","name":"lodash","version":"4.17.20","purl":"pkg:npm/lodash@4.17.20"},`+
+		`{"type":"library","bom-ref":"b","name":"chalk","version":"5.3.0","purl":"pkg:npm/chalk@5.3.0"}]}`)
+	st, err := store.Open(ctx, filepath.Join(dir, "vsec.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	env := &Env{Config: &config.Config{}, Archive: inventory.NewArchive(filepath.Join(dir, "archive")), Store: st, Display: display.New(io.Discard)}
+	m, err := artifactPart(ctx, env, target.Target{Kind: target.SBOM, Input: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, files, err := ReleaseScanned(ctx, env.Archive, []string{m.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []report.Root{{Location: "shop.cdx.json", Kind: inventory.KindArtifact, Read: path}}; !reflect.DeepEqual(roots, want) {
+		t.Errorf("roots %+v, want %+v", roots, want)
+	}
+	n := 0
+	for _, f := range files {
+		if f.Location != "shop.cdx.json" || f.Ecosystem != inventory.NPM {
+			t.Errorf("file %+v, want an npm file of shop.cdx.json", f)
+		}
+		n += f.Packages
+	}
+	if n != 2 {
+		t.Errorf("files %+v hold %d packages, want 2", files, n)
+	}
+	if _, _, err := ReleaseScanned(ctx, env.Archive, []string{"image:sha256:" + strings.Repeat("0", 64)}); err == nil {
+		t.Error("an inventory missing from the archive is no error")
+	}
+}

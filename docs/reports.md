@@ -189,7 +189,7 @@ source package share a row (curl and libcurl4), because one update fixes them.
     something: location, exposure, package, files (package databases are
     named as such, not listed), matchers and less precise data, whether the
     vulnerable code is used and, for a saved scan, when it was first seen.
-- The Scanned section of a directory scan.
+- The Scanned section: what the scan read and what it found there.
 
 The page is self-contained: styles, script and data are inline, nothing loads
 from the network, and it follows the system's light or dark theme. Package
@@ -198,13 +198,45 @@ as text only.
 
 ### The Scanned section
 
-A directory scan starts with what it read ([scan.md](scan.md#directory-scans)),
-grouped by ecosystem: languages first, then other ecosystems such as GitHub
-Actions, then base images, then one line for the Containerfiles and compose
-files.
+Every report says what the scan read, so a reader can tell whether something
+was missed: each place it read, what it skipped there, and every file it
+found packages in. `vsec report` rebuilds it from the release's saved
+inventories.
+
+A place is the host, an image with its digest, a repository at a commit, a
+directory or a file. Skipped are the paths a host scan leaves out that exist
+on the machine, such as `/home` and network mounts
+([scan.md](scan.md#the-host)), and what git ignores in a directory.
+
+The files are the distribution's package database (RPM, dpkg or apk), each
+Go binary, each lockfile, each npm `package.json` and each Python package's
+metadata directory, with the packages found in each; a Go binary's standard library counts among its Go
+packages. A package whose files belong to an RPM says so: vsec checks the
+RPM, not the package.
+
+On a host, an image or a release the files are hundreds, so the terminal and
+the CI summary give one line per ecosystem, and the HTML report lists every
+file in a collapsed section per ecosystem, its directory (such as the
+`node_modules` or `site-packages` that holds it) in grey. The browser's
+find-in-page opens the section with the match.
+
+```
+  Scanned 905 files · 7,333 packages
+    host  / · skipped /home, /root, /var/lib/containers and 16 more
+    rpm           1 file · 3,126 packages
+    python        256 files · 256 packages
+    npm           553 files · 553 packages
+    go            88 files · 3,388 packages
+```
+
+A scan of directories and repositories lists every file instead, grouped by
+ecosystem ([scan.md](scan.md#directory-scans)): languages first, then other
+ecosystems such as GitHub Actions, then base images, then one line for the
+Containerfiles and compose files.
 
 ```
   Scanned 49 files, 4 base images · 4,499 packages
+    source  ~/src/shop · skipped bin, dist, node_modules
     python       src/api/requirements_runtime.txt   93 packages    pins requirements_runtime.in
                ! tools/requirements.txt             1 package      1 not pinned, versions chosen at install time: boto3
     npm          src/package-lock.json              263 packages   45 more for development only, not shipped · pins console_ui/package.json, package.json

@@ -23,7 +23,12 @@ type Header struct {
 	Details []string // commit, image count, snapshot, saved or not
 	Unit    string   // what locations are, such as "locations"; "" leaves the count out
 	Notes   []string // failures and warnings, listed in the CI summary
-	Files   []File   // what a source scan read, for the Scanned section
+	Roots   []Root   // the places the scan read, for the Scanned section
+	Files   []File   // the files it found packages in, for the Scanned section
+	// ListFiles lists every file of the scanned directories and repositories
+	// in the terminal and the CI summary, as a directory scan does, instead
+	// of one line per ecosystem.
+	ListFiles bool
 	// Ecosystems are the ecosystems --ecosystem shows; nil shows all. The
 	// HTML page holds every row and opens with these selected.
 	Ecosystems []string
@@ -57,13 +62,25 @@ func HiddenText(h Header) string {
 	return display.Plural(h.HiddenOpen, "open findings") + " in other ecosystems not shown"
 }
 
-// File is one file or base image a source scan found.
+// Root is one place a scan read: the running system, an image, a repository
+// at a commit, a directory or a file.
+type Root struct {
+	Location string   `json:"location"`          // as findings name it: an image name, "source", the host name
+	Kind     string   `json:"kind"`              // host, image, source or artifact
+	Read     string   `json:"read"`              // what was read: /, an image reference and digest, a directory, a commit, a file
+	Skipped  []string `json:"skipped,omitempty"` // paths it did not read, such as /home or what git ignores
+}
+
+// File is one file a scan found packages in, or a file or base image a
+// directory scan found.
 type File struct {
-	Path      string `json:"path"`           // relative to the scanned directory, or an image reference
-	Ecosystem string `json:"ecosystem"`      // python, npm, go, …, image for a base image, container
-	Packages  int    `json:"packages"`       // packages read from it; -1 when it is not read itself
-	Note      string `json:"note,omitempty"` // what else to know, such as the manifests a lockfile pins
-	Warn      bool   `json:"warn,omitempty"` // its dependencies are not checked, or it could not be read
+	Location  string `json:"location,omitempty"` // the Root it is in
+	Dir       string `json:"dir,omitempty"`      // the directory that holds it, such as a node_modules directory; "" for none
+	Path      string `json:"path"`               // in the image or host, relative to a scanned directory, or an image reference
+	Ecosystem string `json:"ecosystem"`          // python, npm, go, …, image for a base image, container
+	Packages  int    `json:"packages"`           // packages read from it; -1 when it is not read itself
+	Note      string `json:"note,omitempty"`     // what else to know, such as the manifests a lockfile pins
+	Warn      bool   `json:"warn,omitempty"`     // its dependencies are not checked, or it could not be read
 }
 
 // Counts summarises a list of findings.
@@ -428,7 +445,7 @@ func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Find
 		b.WriteString(p.paint(ansiDim, " · "+strings.Join(h.Details, " · ")))
 	}
 	b.WriteString("\n")
-	writeScanned(&b, p, h.Files)
+	writeScanned(&b, p, h)
 	rs := rows(list)
 	pkgW, idW, fixW := 0, 0, 0
 	for _, r := range rs {
@@ -560,7 +577,7 @@ func visibleAfter(s string) bool {
 // ecosystemOrder lists the Scanned section's groups in order. Ecosystems it does
 // not name, such as actions, follow them by name; base images and container
 // files come last.
-var ecosystemOrder = []string{"python", "npm", "go", "rust", "ruby", "php", "java", "dotnet", "dart", "swift", "elixir"}
+var ecosystemOrder = []string{"rpm", "python", "npm", "go", "rust", "ruby", "php", "java", "dotnet", "dart", "swift", "elixir"}
 
 // ecosystemRank orders the Scanned section's groups.
 func ecosystemRank(e string) int {
@@ -576,11 +593,132 @@ func ecosystemRank(e string) int {
 	return len(ecosystemOrder)
 }
 
-// writeScanned prints what a source scan read, grouped by ecosystem.
-func writeScanned(b *strings.Builder, p painter, files []File) {
-	if len(files) == 0 {
+// writeScanned prints what the scan read: each place with what it skipped,
+// then the files it found packages in. A scan of directories and repositories
+// lists every file; one of a host, images or files gives a line per
+// ecosystem, and the HTML report lists their files.
+func writeScanned(b *strings.Builder, p painter, h Header) {
+	roots, files := h.Roots, h.Files
+	if len(roots) == 0 && len(files) == 0 {
 		return
 	}
+	if h.ListFiles {
+		files = SourceFiles(roots, files)
+	}
+	b.WriteString("\n  " + p.paint(ansiBold, "Scanned") + " " + p.paint(ansiDim, scannedText(roots, files, h.ListFiles)) + "\n")
+	kindW := 0
+	for _, r := range SortRoots(roots) {
+		kindW = max(kindW, utf8.RuneCountInString(r.Kind))
+	}
+	for _, r := range SortRoots(roots) {
+		line := "    " + pad(r.Kind, kindW) + "  " + r.Read
+		if len(r.Skipped) > 0 {
+			line += p.paint(ansiDim, " · skipped "+SkippedText(r.Skipped, 3))
+		}
+		b.WriteString(line + "\n")
+	}
+	if h.ListFiles {
+		writeFileLines(b, p, files)
+		return
+	}
+	totals := EcosystemTotals(files)
+	ecoW := 0
+	for _, t := range totals {
+		ecoW = max(ecoW, utf8.RuneCountInString(t.Ecosystem))
+	}
+	for _, t := range totals {
+		b.WriteString("    " + pad(t.Ecosystem, ecoW) + "  " + display.Plural(t.Files, "files") + " · " + display.Plural(t.Packages, "packages") + "\n")
+	}
+}
+
+// scannedText is the Scanned section's summary: how many places, files and
+// packages.
+func scannedText(roots []Root, files []File, listed bool) string {
+	nFiles, nPkgs := scannedTotals(files, listed)
+	text := nFiles + " · " + nPkgs
+	if len(roots) > 1 {
+		text = display.Plural(len(roots), "locations") + " · " + text
+	}
+	return text
+}
+
+// SourceFiles keeps the files of scanned directories and repositories, the
+// ones a directory scan lists: not those of the base images it read.
+func SourceFiles(roots []Root, files []File) []File {
+	kind := map[string]string{}
+	for _, r := range roots {
+		kind[r.Location] = r.Kind
+	}
+	var out []File
+	for _, f := range files {
+		if k, ok := kind[f.Location]; !ok || k == "source" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// SortRoots orders places by kind, the host and sources first, then by
+// location.
+func SortRoots(roots []Root) []Root {
+	rank := map[string]int{"host": 0, "source": 1, "image": 2, "artifact": 3}
+	out := slices.Clone(roots)
+	sort.SliceStable(out, func(i, j int) bool {
+		if ri, rj := rank[out[i].Kind], rank[out[j].Kind]; ri != rj {
+			return ri < rj
+		}
+		return out[i].Location < out[j].Location
+	})
+	return out
+}
+
+// SkippedText names the first n skipped paths and counts the rest.
+func SkippedText(skipped []string, n int) string {
+	if len(skipped) <= n {
+		return strings.Join(skipped, ", ")
+	}
+	return strings.Join(skipped[:n], ", ") + fmt.Sprintf(" and %d more", len(skipped)-n)
+}
+
+// EcosystemTotal counts the files and packages of one ecosystem.
+type EcosystemTotal struct {
+	Ecosystem string
+	Files     int
+	Packages  int
+}
+
+// EcosystemTotals counts files and packages per ecosystem, in the Scanned
+// section's order.
+func EcosystemTotals(files []File) []EcosystemTotal {
+	by := map[string]*EcosystemTotal{}
+	for _, f := range files {
+		if f.Ecosystem == "image" || f.Ecosystem == "container" {
+			continue // a directory scan's references: the images' files count themselves
+		}
+		t := by[f.Ecosystem]
+		if t == nil {
+			t = &EcosystemTotal{Ecosystem: f.Ecosystem}
+			by[f.Ecosystem] = t
+		}
+		t.Files++
+		t.Packages += max(f.Packages, 0)
+	}
+	out := make([]EcosystemTotal, 0, len(by))
+	for _, t := range by {
+		out = append(out, *t)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if ra, rb := ecosystemRank(a.Ecosystem), ecosystemRank(b.Ecosystem); ra != rb {
+			return ra < rb
+		}
+		return a.Ecosystem < b.Ecosystem
+	})
+	return out
+}
+
+// writeFileLines lists every file, grouped by ecosystem.
+func writeFileLines(b *strings.Builder, p painter, files []File) {
 	sorted := append([]File(nil), files...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		a, b := sorted[i], sorted[j]
@@ -599,8 +737,6 @@ func writeScanned(b *strings.Builder, p painter, files []File) {
 		countW = max(countW, utf8.RuneCountInString(packagesText(f)))
 	}
 	pathW = min(pathW, 56)
-	nFiles, nPkgs := scannedTotals(files)
-	b.WriteString("\n  " + p.paint(ansiBold, "Scanned") + " " + p.paint(ansiDim, nFiles+" · "+nPkgs) + "\n")
 	last := ""
 	for _, f := range sorted {
 		eco := f.Ecosystem
@@ -807,16 +943,33 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 		b.WriteString(mdEscape(text) + ".\n\n")
 	}
-	if len(h.Files) > 0 {
-		files, pkgs := scannedTotals(h.Files)
-		fmt.Fprintf(&b, "<details><summary>Scanned: %s</summary>\n\n", mdEscape(files+" · "+pkgs))
-		b.WriteString("| Ecosystem | File | Packages | Note |\n|---|---|---:|---|\n")
-		for _, f := range h.Files {
-			note := f.Note
-			if f.Warn {
-				note = "⚠️ " + note
+	if len(h.Roots) > 0 || len(h.Files) > 0 {
+		files := h.Files
+		if h.ListFiles {
+			files = SourceFiles(h.Roots, files)
+		}
+		fmt.Fprintf(&b, "<details><summary>Scanned: %s</summary>\n\n", mdEscape(scannedText(h.Roots, files, h.ListFiles)))
+		if len(h.Roots) > 0 {
+			b.WriteString("| Kind | Read | Skipped |\n|---|---|---|\n")
+			for _, r := range SortRoots(h.Roots) {
+				fmt.Fprintf(&b, "| %s | %s | %s |\n", r.Kind, mdEscape(r.Read), mdEscape(SkippedText(r.Skipped, 10)))
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", f.Ecosystem, mdEscape(f.Path), packagesNumber(f), mdEscape(note))
+			b.WriteString("\n")
+		}
+		if h.ListFiles {
+			b.WriteString("| Ecosystem | File | Packages | Note |\n|---|---|---:|---|\n")
+			for _, f := range files {
+				note := f.Note
+				if f.Warn {
+					note = "⚠️ " + note
+				}
+				fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", f.Ecosystem, mdEscape(f.Path), packagesNumber(f), mdEscape(note))
+			}
+		} else if len(h.Files) > 0 {
+			b.WriteString("| Ecosystem | Files | Packages |\n|---|---:|---:|\n")
+			for _, t := range EcosystemTotals(h.Files) {
+				fmt.Fprintf(&b, "| %s | %s | %s |\n", t.Ecosystem, display.Count(t.Files), display.Count(t.Packages))
+			}
 		}
 		b.WriteString("\n</details>\n\n")
 	}
@@ -849,16 +1002,17 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	return nil
 }
 
-// scannedTotals counts the files and base images a source scan found and the
-// packages read from them.
-func scannedTotals(files []File) (string, string) {
+// scannedTotals counts the files and packages the scan found. A listed
+// directory scan counts the base images its Containerfiles pull, with their
+// packages; otherwise each base image read counts its own files.
+func scannedTotals(files []File, listed bool) (string, string) {
 	n, images, pkgs := 0, 0, 0
 	for _, f := range files {
-		switch f.Ecosystem {
-		case "image":
+		switch {
+		case f.Ecosystem == "image" && listed:
 			images++
-		case "container":
-			continue
+		case f.Ecosystem == "image" || f.Ecosystem == "container":
+			continue // the base images read count their own files
 		default:
 			n++
 		}

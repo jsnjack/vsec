@@ -34,6 +34,7 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 	all := &Outcome{Unit: "locations", Policy: env.Config.Policy()}
 	var titles []string
 	saved := 0
+	all.ListFiles = true
 	samePolicy := true
 	for i, t := range targets {
 		out, err := Run(ctx, env, d, t)
@@ -67,6 +68,8 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 		all.Changes.Gone += out.Changes.Gone
 		all.Changes.Kept += out.Changes.Kept
 		all.Inventories += out.Inventories
+		all.Roots = append(all.Roots, out.Roots...)
+		all.ListFiles = all.ListFiles && out.ListFiles
 		all.Files = append(all.Files, out.Files...)
 	}
 	if !samePolicy {

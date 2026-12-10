@@ -40,7 +40,9 @@ type Outcome struct {
 	Saved       bool
 	Changes     store.Change
 	Inventories int
-	Files       []report.File     // what a source scan read
+	Roots       []report.Root     // the places the scan read
+	Files       []report.File     // the files it found packages in
+	ListFiles   bool              // list every file in the terminal: a scan of directories and repositories
 	Policy      findings.Policy   // the product's priority settings, for the HTML report
 	Kinds       map[string]string // location → inventory kind (image, source or artifact)
 	Hints       []string          // what to run next, for a person at a terminal
@@ -53,7 +55,7 @@ func (o *Outcome) Header(snap *store.Snapshot) report.Header {
 	if snap != nil {
 		details = append(details, "snapshot "+snap.Time.UTC().Format("2006-01-02 15:04 UTC"))
 	}
-	return report.Header{Title: o.Title, Details: details, Unit: o.Unit, Files: o.Files}
+	return report.Header{Title: o.Title, Details: details, Unit: o.Unit, Roots: o.Roots, Files: o.Files, ListFiles: o.ListFiles}
 }
 
 func (o *Outcome) add(m matched, ch store.Change) {
@@ -162,8 +164,10 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 		var res matched
 		var ch store.Change
 		if i < len(units) {
+			u := units[i]
+			out.read(report.Root{Location: u.Location, Kind: u.Kind, Read: u.Location}, u.Kind, u.Packages)
 			var err error
-			if res, err = d.match(ctx, units[i]); err != nil {
+			if res, err = d.match(ctx, u); err != nil {
 				return err
 			}
 		} else {
@@ -172,6 +176,7 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 			if err != nil {
 				return err
 			}
+			out.read(rootOf(m), m.Kind, u.Packages)
 			if res, err = d.match(ctx, u); err != nil {
 				return fmt.Errorf("match %s: %w", m.ID, err)
 			}
@@ -244,7 +249,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 		return nil, err
 	}
 	top := t.top
-	out := &Outcome{Title: tildePath(dir), Policy: env.Config.Policy()}
+	out := &Outcome{Title: tildePath(dir), Policy: env.Config.Policy(), ListFiles: true}
 	product := config.Product{}
 	var commit string
 	if top != "" {
@@ -312,6 +317,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 			b.Packages = len(u.Packages)
 		}
 	}
+	out.Roots = []report.Root{{Location: "source", Kind: inventory.KindSource, Read: tildePath(dir), Skipped: shownPaths(dir, t.exclude)}}
 	out.Files = describeFiles(found, pkgs, bases)
 	return out, matchAll(ctx, env, d, units, append(manifests, images...), out)
 }
@@ -410,7 +416,8 @@ func scanInput(ctx context.Context, env *Env, d *Data, input, label string) (*Ou
 		u.GoFiles = append(u.GoFiles, goFile{File: b.File, Path: b.Path})
 	}
 	task.Done(display.Plural(len(u.Packages), "packages")+" · "+display.Plural(len(bins), "Go binaries"), "packages", len(u.Packages), "go_binaries", len(bins))
-	out := &Outcome{Title: label, Details: []string{"not saved"}, Policy: env.Config.Policy()}
+	out := &Outcome{Title: label, Details: []string{"not saved"}, Policy: env.Config.Policy(),
+		Roots: []report.Root{{Location: u.Location, Kind: u.Kind, Read: input}}}
 	return out, matchUnsaved(ctx, env, d, u, out)
 }
 
@@ -435,7 +442,8 @@ func scanSBOM(ctx context.Context, env *Env, d *Data, path string) (*Outcome, er
 		return nil, err
 	}
 	task.Done(display.Plural(len(u.Packages), "packages"), "packages", len(u.Packages))
-	out := &Outcome{Title: tildePath(path), Details: []string{"not saved"}, Policy: env.Config.Policy()}
+	out := &Outcome{Title: tildePath(path), Details: []string{"not saved"}, Policy: env.Config.Policy(),
+		Roots: []report.Root{{Location: u.Location, Kind: u.Kind, Read: tildePath(path)}}}
 	return out, matchUnsaved(ctx, env, d, u, out)
 }
 

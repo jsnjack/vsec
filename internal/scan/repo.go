@@ -171,7 +171,7 @@ func scanRepo(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome
 	if err != nil {
 		return nil, err
 	}
-	out := &Outcome{Title: product.Name + " " + t.Ref, Unit: "locations", Saved: true, Policy: product.Policy}
+	out := &Outcome{Title: product.Name + " " + t.Ref, Unit: "locations", Saved: true, Policy: product.Policy, ListFiles: true}
 	m, err := r.inventory(ctx, env, d, product, out)
 	if err != nil {
 		return nil, err

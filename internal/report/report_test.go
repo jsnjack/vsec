@@ -191,7 +191,13 @@ func TestTerminalSourceScan(t *testing.T) {
 		{Location: "quay.io/almalinux/almalinux:10", Ecosystem: "rpm", Package: "tar", Version: "2:1.35-9.el10_1", ID: "CVE-2005-2541", Severity: findings.Medium, Shipped: true, FixState: findings.FixWontFix},
 		{Location: "quay.io/almalinux/almalinux:10", Ecosystem: "rpm", Package: "tar", Version: "2:1.35-9.el10_1", ID: "CVE-2025-45582", Severity: findings.Medium, Shipped: true, FixState: findings.FixNone},
 	}
-	h := Header{Title: "~/src/app", Files: []File{
+	// The base image it read is a place of its own, with its RPM database:
+	// the list of files and the counts stay those of the directory.
+	h := Header{Title: "~/src/app", ListFiles: true, Roots: []Root{
+		{Location: "source", Kind: "source", Read: "~/src/app", Skipped: []string{"bin"}},
+		{Location: "quay.io/almalinux/almalinux:10", Kind: "image", Read: "quay.io/almalinux/almalinux:10 · 3f9a0c1b2d4e"},
+	}, Files: []File{
+		{Location: "quay.io/almalinux/almalinux:10", Path: "/var/lib/rpm/rpmdb.sqlite", Ecosystem: "rpm", Packages: 140},
 		{Path: "2 Containerfiles", Ecosystem: "container", Packages: -1, Note: "1 base image read"},
 		{Path: "package-lock.json", Ecosystem: "npm", Packages: 1612, Note: "pins package.json"},
 		{Path: "quay.io/almalinux/almalinux:10", Ecosystem: "image", Packages: 140, Note: "base image of Containerfile"},
@@ -204,7 +210,9 @@ func TestTerminalSourceScan(t *testing.T) {
 	}
 	out := b.String()
 	for _, w := range []string{
-		"Scanned 3 files, 1 base image · 1,755 packages",
+		"Scanned 2 locations · 3 files, 1 base image · 1,755 packages",
+		"source  ~/src/app · skipped bin",
+		"image   quay.io/almalinux/almalinux:10 · 3f9a0c1b2d4e",
 		"1,612 packages  pins package.json",
 		"! ci/requirements.txt",
 		"Package", "Vulnerability", "Status", "Found in",
@@ -217,14 +225,18 @@ func TestTerminalSourceScan(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
 	}
+	if strings.Contains(out, "rpmdb.sqlite") {
+		t.Errorf("a directory scan lists the files of its base image:\n%s", out)
+	}
 	if strings.Contains(out, "Fix first") {
 		t.Errorf("the Fix first section is back:\n%s", out)
 	}
 	// Languages first, then ecosystems vsec does not name, then base images
 	// and container files.
 	last := -1
+	files := out[strings.Index(out, "    python "):] // after the places
 	for _, eco := range []string{"python ", "npm ", "actions ", "image ", "container "} {
-		i := strings.Index(out, "    "+eco)
+		i := strings.Index(files, "    "+eco)
 		if i <= last {
 			t.Errorf("%q is out of order in the Scanned section:\n%s", eco, out)
 		}
@@ -417,5 +429,93 @@ func TestNotUsed(t *testing.T) {
 	}
 	if !strings.Contains(md.String(), "1 not used on this host") {
 		t.Errorf("summary lacks the not used count:\n%s", md.String())
+	}
+}
+
+// A host or image scan says what it read and skipped, and gives one line per
+// ecosystem in the terminal and the CI summary: its files are hundreds, and
+// the HTML report lists them.
+func TestScannedHost(t *testing.T) {
+	h := Header{Title: "cm",
+		Roots: []Root{{Location: "cm", Kind: "host", Read: "/", Skipped: []string{"/home", "/root", "/var/cache", "/var/log"}}},
+		Files: []File{
+			{Location: "cm", Ecosystem: "go", Path: "/usr/bin/podman", Dir: "/usr/bin", Packages: 126},
+			{Location: "cm", Ecosystem: "go", Path: "/usr/bin/buildah", Dir: "/usr/bin", Packages: 125},
+			{Location: "cm", Ecosystem: "npm", Path: "/usr/lib/app/node_modules/a/package.json", Dir: "/usr/lib/app/node_modules", Packages: 1},
+			{Location: "cm", Ecosystem: "rpm", Path: "/usr/lib/sysimage/rpm/rpmdb.sqlite", Dir: "/usr/lib/sysimage/rpm", Packages: 3126},
+		}}
+	var b bytes.Buffer
+	if err := Terminal(&b, false, 0, h, nil); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, w := range []string{
+		"Scanned 4 files · 3,378 packages",
+		"host  / · skipped /home, /root, /var/cache and 1 more",
+		"rpm  1 file · 3,126 packages",
+		"go   2 files · 251 packages",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("terminal lacks %q:\n%s", w, out)
+		}
+	}
+	if strings.Contains(out, "podman") || strings.Index(out, "rpm ") > strings.Index(out, "npm ") {
+		t.Errorf("terminal lists files, or not rpm first:\n%s", out)
+	}
+	b.Reset()
+	if err := Markdown(&b, h, nil); err != nil {
+		t.Fatal(err)
+	}
+	md := b.String()
+	for _, w := range []string{
+		"<details><summary>Scanned: 4 files · 3,378 packages</summary>",
+		"| host | / | /home, /root, /var/cache, /var/log |",
+		"| rpm | 1 | 3,126 |",
+		"| go | 2 | 251 |",
+	} {
+		if !strings.Contains(md, w) {
+			t.Errorf("summary lacks %q:\n%s", w, md)
+		}
+	}
+	if strings.Contains(md, "podman") {
+		t.Errorf("summary lists files:\n%s", md)
+	}
+	d := pageDataOf(h, nil, Page{})
+	if len(d.Roots) != 1 || d.Roots[0].Read != "/" || len(d.Files) != 4 || d.Files[0].Dir != "/usr/bin" {
+		t.Errorf("page roots %+v, files %+v", d.Roots, d.Files)
+	}
+}
+
+// A release lists the host and sources before images, and counts its
+// places in the summary line.
+func TestScannedRelease(t *testing.T) {
+	h := Header{Title: "shop v1",
+		Roots: []Root{
+			{Location: "worker", Kind: "image", Read: "registry/shop/worker:v1 · 3f9a0c1b2d4e"},
+			{Location: "source", Kind: "source", Read: "shop at commit aaa2dfb"},
+		},
+		Files: []File{
+			{Location: "worker", Ecosystem: "rpm", Path: "/var/lib/rpm/rpmdb.sqlite", Packages: 140},
+			{Location: "source", Ecosystem: "npm", Path: "package-lock.json", Packages: 1612},
+			// The Containerfile's base image is the worker image read above:
+			// its packages count once, from its own files.
+			{Location: "source", Ecosystem: "image", Path: "registry/shop/worker:v1", Packages: 140},
+		}}
+	var b bytes.Buffer
+	if err := Terminal(&b, false, 0, h, nil); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	if strings.Contains(out, "image  1 file") {
+		t.Errorf("a base image reference is counted as an ecosystem:\n%s", out)
+	}
+	if !strings.Contains(out, "Scanned 2 locations · 2 files · 1,752 packages") {
+		t.Errorf("terminal lacks the summary:\n%s", out)
+	}
+	if s, i := strings.Index(out, "shop at commit"), strings.Index(out, "registry/shop/worker"); s < 0 || i < s {
+		t.Errorf("the source is not listed before the image:\n%s", out)
+	}
+	if strings.Contains(out, "package-lock.json") {
+		t.Errorf("a release lists files in the terminal:\n%s", out)
 	}
 }

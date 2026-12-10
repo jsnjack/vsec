@@ -157,14 +157,14 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 				case img.Skip == discover.SkipLocal:
 					local[img.Ref] = true
 				case strings.HasPrefix(img.Skip, discover.SkipUnresolved):
-					out = append(out, report.File{Path: f.Path, Ecosystem: f.Ecosystem, Packages: -1, Warn: true,
+					out = append(out, report.File{Location: "source", Path: f.Path, Ecosystem: f.Ecosystem, Packages: -1, Warn: true,
 						Note: "base image " + img.Ref + " has no default: not checked"})
 				}
 			}
 		case f.CoveredBy != "":
 			// Shown on its lockfile's line.
 		case f.Lockfile || counts[f.Path] > 0:
-			rf := report.File{Path: f.Path, Ecosystem: f.Ecosystem, Packages: counts[f.Path]}
+			rf := report.File{Location: "source", Path: f.Path, Ecosystem: f.Ecosystem, Packages: counts[f.Path]}
 			var notes []string
 			if n := testOnly[f.Path]; n > 0 {
 				notes = append(notes, fmt.Sprintf("%d more for %s only, not shipped", n, testUse(f.Ecosystem)))
@@ -192,7 +192,7 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 			rf.Note = strings.Join(notes, " · ")
 			out = append(out, rf)
 		default:
-			rf := report.File{Path: f.Path, Ecosystem: f.Ecosystem, Packages: -1}
+			rf := report.File{Location: "source", Path: f.Path, Ecosystem: f.Ecosystem, Packages: -1}
 			switch {
 			case f.Declared > 0:
 				rf.Packages, rf.Warn = f.Declared, true
@@ -216,10 +216,10 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 	}
 	sort.Strings(extra)
 	for _, f := range extra {
-		out = append(out, report.File{Path: f, Ecosystem: ecosystems[f], Packages: counts[f]})
+		out = append(out, report.File{Location: "source", Path: f, Ecosystem: ecosystems[f], Packages: counts[f]})
 	}
 	for _, b := range bases {
-		rf := report.File{Path: b.Ref, Ecosystem: "image", Packages: b.Packages, Note: "base image of " + listPaths("", b.Files)}
+		rf := report.File{Location: "source", Path: b.Ref, Ecosystem: "image", Packages: b.Packages, Note: "base image of " + listPaths("", b.Files)}
 		if b.Err != nil {
 			rf.Packages, rf.Warn = -1, true
 			rf.Note = "could not be read: " + b.Err.Error()
@@ -242,7 +242,7 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 		if len(local) > 0 {
 			note += " · " + display.Plural(len(local), "images") + " built locally"
 		}
-		out = append(out, report.File{Path: strings.Join(what, ", "), Ecosystem: discover.Container, Packages: -1, Note: note})
+		out = append(out, report.File{Location: "source", Path: strings.Join(what, ", "), Ecosystem: discover.Container, Packages: -1, Note: note})
 	}
 	return out
 }

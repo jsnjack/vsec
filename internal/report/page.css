@@ -290,6 +290,19 @@ th.num { text-align: right; }
 tr.warn td { color: var(--medium); }
 tr.warn td.file::before { content: "! "; font-weight: 700; }
 td.file { font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+td.file .dir { color: var(--muted); }
+#scanned { padding: 0 0 8px; }
+#scanned > table.roots { margin: 0 0 10px; }
+details.eco-files { border-top: 1px solid var(--border-soft); }
+details.eco-files > summary { cursor: pointer; padding: 9px 18px; display: flex; align-items: baseline; gap: 10px; }
+details.eco-files > summary { list-style: none; }
+details.eco-files > summary::-webkit-details-marker { display: none; }
+details.eco-files > summary::before { content: "▸"; color: var(--faint); font-size: 11px; transition: transform .12s; display: inline-block; }
+details.eco-files[open] > summary::before { transform: rotate(90deg); }
+details.eco-files > summary b { font-weight: 600; }
+details.eco-files > table { margin: 0 0 8px; }
+details.skipped > summary { cursor: pointer; }
+details.skipped ul { margin: 4px 0 0; padding-left: 18px; }
 
 .empty { text-align: center; color: var(--muted); padding: 40px 0 48px; margin: 0; }
 .empty b { display: block; color: var(--fg); font-size: 16px; margin-bottom: 4px; }
