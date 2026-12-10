@@ -37,16 +37,16 @@ type ModuleRef struct {
 // Package is one package of an inventory, independent of Syft's types so that
 // matchers other than Grype can read it.
 type Package struct {
-	Ecosystem  string
-	Name       string
-	Version    string   // for RPMs version-release, without the epoch
-	Epoch      *int     // RPM epoch, nil when the package has none
-	Arch       string   // RPM architecture
-	SourceRPM  string   // RPM source package file name, such as curl-8.18.0-6.fc44.src.rpm
-	PURL       string   // package URL
-	Paths      []string // files the package was found in
-	OwnedByRPM bool     // a language package whose files belong to an RPM
-	Shipped    bool     // false for test, dev and build-only packages
+	Ecosystem string
+	Name      string
+	Version   string   // for RPMs version-release, without the epoch
+	Epoch     *int     // RPM epoch, nil when the package has none
+	Arch      string   // RPM architecture
+	SourceRPM string   // RPM source package file name, such as curl-8.18.0-6.fc44.src.rpm
+	PURL      string   // package URL
+	Paths     []string // files the package was found in
+	RPM       string   // the RPM that owns a language package's files, such as nodejs22-npm; "" for none
+	Shipped   bool     // false for test, dev and build-only packages
 }
 
 // Distro is the operating system of an image.

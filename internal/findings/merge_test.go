@@ -23,7 +23,7 @@ func TestMerge(t *testing.T) {
 	res := Merge(Input{
 		Inventory:  "image:sha256:x",
 		Location:   "worker",
-		Packages:   []inventory.Package{{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", OwnedByRPM: true}},
+		Packages:   []inventory.Package{{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", RPM: "python3-pip"}},
 		Grype:      []Finding{curlGrype, pipOwned, netGrype, testOnly, both, noSeverityGrype},
 		Fedora:     []Finding{curlFedora, notesOnly, noSeverity},
 		Govuln:     []Finding{netGovuln},

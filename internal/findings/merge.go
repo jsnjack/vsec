@@ -46,7 +46,7 @@ func Merge(in Input) Result {
 	var res Result
 	owned := map[string]bool{}
 	for _, p := range in.Packages {
-		if p.OwnedByRPM {
+		if p.RPM != "" {
 			owned[pkgKey(p.Ecosystem, p.Name, p.Version)] = true
 		}
 	}

@@ -472,10 +472,12 @@
     $("files-panel").hidden = false;
     const isFile = (f) => f.ecosystem !== "container" && f.ecosystem !== "image";
     const pkgs = (list) => list.reduce((n, f) => n + Math.max(f.packages, 0), 0);
+    // A line can stand for several files, such as the files of one RPM.
+    const nfiles = (list) => list.reduce((n, f) => n + (f.files || 1), 0);
     // A base image a Containerfile pulls is read as a place of its own, whose
     // files count its packages: its line among the files does not add them.
     const own = (list) => pkgs(list.filter(isFile));
-    const hint = [plural(files.filter(isFile).length, "file", "files"), plural(own(files), "package", "packages")];
+    const hint = [plural(nfiles(files.filter(isFile)), "file", "files"), plural(own(files), "package", "packages")];
     if (roots.length > 1) hint.unshift(plural(roots.length, "location", "locations"));
     $("files-hint").textContent = hint.join(" · ");
     const box = $("scanned");
@@ -495,7 +497,7 @@
           el("td", { class: "muted", text: r.kind }),
           el("td", { class: "file", text: r.read }),
           el("td", { class: "file muted" }, skipped),
-          el("td", { class: "num", text: fmt(mine.filter(isFile).length) }),
+          el("td", { class: "num", text: fmt(nfiles(mine.filter(isFile))) }),
           el("td", { class: "num", text: fmt(own(mine)) })));
       }
       box.append(el("table", { class: "grid compact roots" },
@@ -536,7 +538,7 @@
         el("th", { class: "num", text: "Packages" }), el("th", { text: "" }));
       const counted = list.some((f) => f.packages >= 0);
       const sum = el("summary", null, el("b", { text: eco }),
-        el("span", { class: "muted", text: plural(list.length, one, more) + (counted ? " · " + plural(pkgs(list), "package", "packages") : "") }));
+        el("span", { class: "muted", text: plural(nfiles(list), one, more) + (counted ? " · " + plural(pkgs(list), "package", "packages") : "") }));
       const d = el("details", { class: "eco-files" }, sum, el("table", { class: "grid compact" }, el("thead", null, head), body));
       d.open = open;
       box.append(d);

@@ -3,12 +3,14 @@ package scan
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/engine"
 	"github.com/jsnjack/vsec/internal/inventory"
 	"github.com/jsnjack/vsec/internal/report"
@@ -18,11 +20,17 @@ import (
 // for the report's Scanned section: an RPM database, each Go binary, each
 // lockfile, each npm package.json and each Python package's metadata
 // directory, with how many packages each holds. A Go binary's standard
-// library counts among its Go packages. kind is the inventory's kind: the
-// paths of a source inventory are relative to the repository.
+// library counts among its Go packages. The files of one RPM's language
+// packages share a line that names the RPM: Fedora's nodejs22-npm bundles
+// hundreds of npm packages, each with its own package.json. kind is the
+// inventory's kind: the paths of a source inventory are relative to the
+// repository.
 func packageFiles(location, kind string, pkgs []inventory.Package) []report.File {
 	type key struct{ eco, path string }
-	type tally struct{ all, rpm, notShipped int }
+	type tally struct {
+		all, rpm, notShipped int
+		rpms                 map[string]bool // the RPMs that own its packages
+	}
 	byFile := map[key]*tally{}
 	for _, p := range pkgs {
 		eco := p.Ecosystem
@@ -37,19 +45,46 @@ func packageFiles(location, kind string, pkgs []inventory.Package) []report.File
 			k := key{eco, f}
 			t := byFile[k]
 			if t == nil {
-				t = &tally{}
+				t = &tally{rpms: map[string]bool{}}
 				byFile[k] = t
 			}
 			t.all++
 			switch {
-			case p.OwnedByRPM:
+			case p.RPM != "":
 				t.rpm++
+				t.rpms[p.RPM] = true
 			case !p.Shipped:
 				t.notShipped++
 			}
 		}
 	}
-	out := make([]report.File, 0, len(byFile))
+	var out []report.File
+	// One line for the files of one RPM, outside Go: govulncheck still checks
+	// each Go binary, so each keeps its line.
+	type group struct{ eco, rpm string }
+	groups := map[group][]key{}
+	for k, t := range byFile {
+		if k.path != "" && k.eco != inventory.Go && t.rpm == t.all && len(t.rpms) == 1 {
+			g := group{k.eco, slices.Collect(maps.Keys(t.rpms))[0]}
+			groups[g] = append(groups[g], k)
+		}
+	}
+	for g, keys := range groups {
+		if len(keys) < 2 {
+			continue
+		}
+		f := report.File{Location: location, Ecosystem: g.eco, Files: len(keys)}
+		var paths []string
+		for _, k := range keys {
+			f.Packages += byFile[k].all
+			paths = append(paths, k.path)
+			delete(byFile, k)
+		}
+		dir := commonDir(paths)
+		f.Path, f.Dir = strings.TrimSuffix(dir, "/")+"/", path.Dir(dir)
+		f.Note = fmt.Sprintf("%s files of the RPM %s: only the RPM is checked", display.Count(len(keys)), g.rpm)
+		out = append(out, f)
+	}
 	for k, t := range byFile {
 		f := report.File{Location: location, Ecosystem: k.eco, Path: k.path, Dir: holdingDir(k.path), Packages: t.all}
 		if f.Path == "" {
@@ -64,9 +99,9 @@ func packageFiles(location, kind string, pkgs []inventory.Package) []report.File
 		var notes []string
 		switch {
 		case t.rpm == t.all:
-			notes = append(notes, "belongs to an RPM: "+checked)
+			notes = append(notes, "belongs to "+rpmNames(t.rpms)+": "+checked)
 		case t.rpm > 0:
-			notes = append(notes, fmt.Sprintf("%d belong to RPMs: %s", t.rpm, checked))
+			notes = append(notes, fmt.Sprintf("%d belong to %s: %s", t.rpm, rpmNames(t.rpms), checked))
 		}
 		if t.notShipped > 0 {
 			notes = append(notes, fmt.Sprintf("%d for development or tests only, not shipped", t.notShipped))
@@ -81,6 +116,26 @@ func packageFiles(location, kind string, pkgs []inventory.Package) []report.File
 		return out[i].Path < out[j].Path
 	})
 	return out
+}
+
+// rpmNames names the RPMs of a set: "the RPM podman", or "the RPMs a, b".
+func rpmNames(set map[string]bool) string {
+	names := slices.Sorted(maps.Keys(set))
+	if len(names) == 1 {
+		return "the RPM " + names[0]
+	}
+	return "the RPMs " + strings.Join(names, ", ")
+}
+
+// commonDir is the deepest directory that holds every path.
+func commonDir(paths []string) string {
+	dir := path.Dir(paths[0])
+	for _, p := range paths[1:] {
+		for dir != "/" && dir != "." && !strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") {
+			dir = path.Dir(dir)
+		}
+	}
+	return dir
 }
 
 // packagePaths returns the files p was found in, each once: absolute in an

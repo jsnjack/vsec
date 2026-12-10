@@ -79,6 +79,7 @@ type File struct {
 	Path      string `json:"path"`               // in the image or host, relative to a scanned directory, or an image reference
 	Ecosystem string `json:"ecosystem"`          // python, npm, go, …, image for a base image, container
 	Packages  int    `json:"packages"`           // packages read from it; -1 when it is not read itself
+	Files     int    `json:"files,omitempty"`    // the files a line stands for when it groups several, such as one RPM's; 0 for one
 	Note      string `json:"note,omitempty"`     // what else to know, such as the manifests a lockfile pins
 	Warn      bool   `json:"warn,omitempty"`     // its dependencies are not checked, or it could not be read
 }
@@ -789,7 +790,7 @@ func EcosystemTotals(files []File) []EcosystemTotal {
 			t = &EcosystemTotal{Ecosystem: f.Ecosystem}
 			by[f.Ecosystem] = t
 		}
-		t.Files++
+		t.Files += max(f.Files, 1)
 		t.Packages += max(f.Packages, 0)
 	}
 	out := make([]EcosystemTotal, 0, len(by))
@@ -1106,7 +1107,7 @@ func scannedTotals(files []File, listed bool) (string, string) {
 		case f.Ecosystem == "image" || f.Ecosystem == "container":
 			continue // the base images read count their own files
 		default:
-			n++
+			n += max(f.Files, 1)
 		}
 		pkgs += max(f.Packages, 0)
 	}

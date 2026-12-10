@@ -343,9 +343,20 @@ func (s *SBOM) GoBinaries() []string {
 	return out
 }
 
+// rpmOwner is the RPM that owns a language package's files; an RPM owns
+// none.
+func rpmOwner(owner string, t syftpkg.Type) string {
+	if t == syftpkg.RpmPkg {
+		return ""
+	}
+	return owner
+}
+
 // Packages converts the SBOM into vsec's package list.
 func (s *SBOM) Packages() []inventory.Package {
-	owned := map[artifact.ID]bool{}
+	// owned names the RPM that owns each package's files; of several, the
+	// first by name, so that a report does not change between runs.
+	owned := map[artifact.ID]string{}
 	for _, rel := range s.s.Relationships {
 		if rel.Type != artifact.OwnershipByFileOverlapRelationship {
 			continue
@@ -355,18 +366,20 @@ func (s *SBOM) Packages() []inventory.Package {
 			continue
 		}
 		if child, ok := rel.To.(syftpkg.Package); ok {
-			owned[child.ID()] = true
+			if name := owned[child.ID()]; name == "" || parent.Name < name {
+				owned[child.ID()] = parent.Name
+			}
 		}
 	}
 	var out []inventory.Package
 	for _, p := range s.s.Artifacts.Packages.Sorted() {
 		ip := inventory.Package{
-			Ecosystem:  ecosystem(p),
-			Name:       p.Name,
-			Version:    p.Version,
-			PURL:       p.PURL,
-			OwnedByRPM: owned[p.ID()] && p.Type != syftpkg.RpmPkg,
-			Shipped:    true,
+			Ecosystem: ecosystem(p),
+			Name:      p.Name,
+			Version:   p.Version,
+			PURL:      p.PURL,
+			RPM:       rpmOwner(owned[p.ID()], p.Type),
+			Shipped:   true,
 		}
 		for _, loc := range p.Locations.ToSlice() {
 			ip.Paths = append(ip.Paths, loc.RealPath)
