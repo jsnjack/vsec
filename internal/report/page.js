@@ -4,6 +4,17 @@
   // Everything from DATA is put on the page as text: package names and paths
   // come from scanned images and files.
   const D = DATA;
+  // A comparison of two scans (vsec diff): its rows are B's open
+  // vulnerabilities and those A had and B fixed, each with its change.
+  const DIFF = D.diff || null;
+  const CHANGES = [["all", "All"], ["fixed", "Fixed in B"], ["new", "New in B"], ["open", "Still open"]];
+  const CHANGE_LABEL = { fixed: "fixed", new: "new", open: "still open" };
+  const CHANGE_HINT = {
+    fixed: "Open in A, not open in B: B upgraded, dropped or stopped shipping the package",
+    new: "Open in B, not open in A",
+    open: "Open in both, whatever the package's version",
+  };
+  const CHANGE_RANK = { open: 0, fixed: 1, new: 2 };
   const SEV = ["critical", "high", "medium", "low", "negligible", "unknown"];
   const SEV_RANK = { critical: 5, high: 4, medium: 3, low: 2, negligible: 1, unknown: 0 };
   const SEV_LABEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low", negligible: "Negligible", unknown: "Unknown" };
@@ -249,7 +260,8 @@
     affected: r.affected || "unknown",
     text: [r.package, ...(r.packages || []), r.version, r.ecosystem, r.status, r.advisory || "",
       r.details.description || "", impactText(r.details.cia), r.details.access || "", AFF_LABEL[r.affected || "unknown"], AFF_NOTE[r.affected || "unknown"],
-      ...(r.details.cwes || []), ...r.ids, ...r.found.flatMap((f) => f.where), ...r.locations].join("\n").toLowerCase(),
+      ...(r.details.cwes || []), ...r.ids, ...r.found.flatMap((f) => f.where), ...r.locations,
+      r.change ? CHANGE_LABEL[r.change] : "", r.versions || "", r.note || ""].join("\n").toLowerCase(),
   }));
   const ecosystems = [...new Set(rows.map((r) => r.ecosystem))].sort();
   const locations = D.locations;
@@ -258,7 +270,7 @@
   const kinds = KINDS.filter((k) => rows.some((r) => r.kinds.includes(k)));
 
   const defaults = () => ({ q: "", state: "open", prob: new Set(PROB), sev: new Set(SEV), aff: new Set(AFF), kind: new Set(KINDS), eco: new Set(ecosystems), kev: false, overdue: false,
-    fix: "", loc: "", sort: "epss", dir: -1 });
+    fix: "", loc: "", change: "all", sort: DIFF ? "change" : "epss", dir: -1 });
   let state = defaults();
   const expanded = new Set();
 
@@ -277,6 +289,7 @@
     if (state.overdue) p.set("due", "1");
     if (state.fix) p.set("fix", state.fix);
     if (state.loc) p.set("loc", state.loc);
+    if (state.change !== d.change) p.set("change", state.change);
     if (state.sort !== d.sort || state.dir !== d.dir) p.set("sort", (state.dir < 0 ? "-" : "") + state.sort);
     const s = p.toString();
     history.replaceState(null, "", s ? "#" + s : location.pathname + location.search);
@@ -298,6 +311,7 @@
       if (FIXES.some(([k]) => k === v)) s.fix = v;
     }
     if (p.has("loc") && locationLabel[p.get("loc")] !== undefined) s.loc = p.get("loc");
+    if (DIFF && CHANGES.some(([k]) => k === p.get("change"))) s.change = p.get("change");
     if (p.has("sort")) {
       const v = p.get("sort");
       s.dir = v.startsWith("-") ? -1 : 1;
@@ -318,6 +332,7 @@
   // passes reports whether r shows under the filters, leaving one out: the
   // chips of that filter count the rows each of its choices would show.
   function passes(r, skip) {
+    if (skip !== "change" && DIFF && state.change !== "all" && r.change !== state.change) return false;
     if (skip !== "state" && state.state !== "all" && r.state !== state.state) return false;
     if (skip !== "prob" && !state.prob.has(r.prob)) return false;
     if (skip !== "sev" && !state.sev.has(r.severity)) return false;
@@ -359,6 +374,7 @@
       case "epss": c = probRank(a) - probRank(b) || a.rank - b.rank; break;
       case "impact": c = a.irank - b.irank || a.rank - b.rank; break;
       case "affected": c = AFF.indexOf(b.affected) - AFF.indexOf(a.affected) || probRank(a) - probRank(b); break;
+      case "change": c = CHANGE_RANK[a.change] - CHANGE_RANK[b.change] || probRank(a) - probRank(b); break;
       case "severity": c = a.rank - b.rank || (a.state === "open") - (b.state === "open") || a.kev - b.kev; break;
       default: c = probRank(a) - probRank(b) || a.rank - b.rank;
     }
@@ -392,12 +408,47 @@
 
   // Header, summary and the panels that do not change with the filters.
   function renderStatic() {
-    $("title").textContent = D.title;
-    $("details").replaceChildren(...D.details.map((d) => el("span", { text: d })));
+    $("title").textContent = DIFF ? "Diff" : D.title;
+    $("details").replaceChildren(...(D.details || []).map((d) => el("span", { text: d })));
     if (D.notes && D.notes.length) {
       $("notes").hidden = false;
       $("notes").replaceChildren(...D.notes.map((n) => el("li", { text: n })));
     }
+    if (DIFF) {
+      renderDiffStatic();
+    } else {
+      renderScanStatic();
+    }
+    renderGuide();
+
+    renderScanned();
+
+    $("footer").textContent = "Generated " + D.generated + (D.version ? " by vsec " + D.version : "") +
+      ".";
+  }
+
+  // renderDiffStatic names the two sides and counts what B fixed, added and
+  // still has, in cards that filter the table.
+  function renderDiffStatic() {
+    const side = (name, s) => el("div", { class: "side" }, el("b", { class: "side-name", text: name }), el("span", { class: "side-title", text: s.title }),
+      ...(s.details || []).map((d) => el("span", { class: "side-detail", text: d })));
+    $("details").replaceChildren(side("A", DIFF.a), side("B", DIFF.b), el("div", { class: "side both", text: "Both " + DIFF.matched }));
+    const card = (kind, value, cls) => {
+      const mine = rows.filter((r) => r.change === kind);
+      const counts = {};
+      for (const r of mine) counts[r.severity] = (counts[r.severity] || 0) + 1;
+      const b = el("button", { class: "card diff-card " + (value ? cls : "zero"), title: CHANGE_HINT[kind], onclick: changed(() => { state.change = state.change === kind ? "all" : kind; }) },
+        el("span", { class: "label", text: CHANGES.find(([k]) => k === kind)[1] }), el("span", { class: "value", text: fmt(value) }),
+        el("span", { class: "hint", text: CHANGE_HINT[kind] }), value ? bar(counts, SEV, value, sevColor) : null);
+      cards.push([b, () => state.change === kind]);
+      return b;
+    };
+    $("summary").classList.add("diff-cards");
+    $("summary").replaceChildren(card("fixed", DIFF.fixed, "good"), card("new", DIFF.new, "new"), card("open", DIFF.open, ""));
+  }
+
+  // renderScanStatic shows the summary cards and the Where table of a scan.
+  function renderScanStatic() {
     const c = D.counts;
     const legend = el("div", { class: "legend" });
     for (const s of SEV) {
@@ -454,13 +505,6 @@
       }
       $("locations").replaceChildren(head, body);
     }
-
-    renderGuide();
-
-    renderScanned();
-
-    $("footer").textContent = "Generated " + D.generated + (D.version ? " by vsec " + D.version : "") +
-      ".";
   }
 
   // sbomText says where a place's SBOM came from, as the terminal does:
@@ -606,12 +650,16 @@
       " · " + (hasDeadlines ? "deadlines set" : "no deadlines");
     const settings = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => settings.append(el("dt", { text: term }), el("dd", null, ...value));
+    if (DIFF) {
+      add("Diff", "A and B were both matched now against the same vulnerability data, so every change comes from what they contain. A vulnerability is matched by its package and id, whatever the version: an upgrade that still has it leaves it open, and the Package column shows the versions in A → B. " +
+        "Fixed in B: open in A and not in B, counted by A's package versions. New in B and Still open: B's open vulnerabilities, counted by B's package versions, so together they are what a scan of B reports as open.");
+    }
     add("Severity", "The rating of the record that matched: the distribution's own for its packages, GitHub's for a GHSA, NVD's otherwise. Hover it to see who rated it. The CVSS base score sits beside it; a score in another band names its source, such as NVD 6.5.");
     add("Impact", "From the CVSS vector, so it describes the vulnerability wherever it occurs, not this product. What an attack could do: full compromise, disclosure, tampering, denial of service, or partial forms of them. Who can attack: remote, unauthenticated (anyone who can send it data over a network, without a login or anyone's help); remote, needs login; remote, needs user action; adjacent network; local; physical. Hover the words for more.");
     add("Affected", "How strongly the product is affected. Confirmed: govulncheck traced a call from its Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. Unknown: nothing checked the code, and only the installed version is in the vulnerable range; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
     add("Found in", "Where the scan found it, by kind. repo: the repository's lockfiles and go.mod files at the scanned commit, which is what the code requires, including packages that never reach an image. image: a container image from the registry, including the distribution's packages. file: a single file or SBOM. A release scan reads the repository and every image of the release; the Repo and Images chips show one side.");
     add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
-    add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
+    if (!DIFF) add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
       ? "known exploited counts as likely, EPSS of at least " + percent(POSSIBLE) + " as possible"
       : "known exploited or EPSS of at least " + percent(LIKELY) + " counts as likely, " + percent(POSSIBLE) + " to " + percent(LIKELY) + " as possible") +
       ", less as unlikely. A click on a cell shows its rows. Set the EPSS that counts as likely with [priority] epss in .vsec.toml.");
@@ -659,7 +707,12 @@
   function renderControls() {
     $("q").value = state.q;
     // Not used appears only on a host that has such rows.
-    $("states").replaceChildren(...STATES.filter(([k]) => k !== "not-used" || rows.some((r) => r.state === k)).map(([k, label]) => {
+    if (DIFF) {
+      $("states").replaceChildren(...CHANGES.map(([k, label]) => {
+        const n = rows.filter((r) => (k === "all" || r.change === k) && passes(r, "change")).length;
+        return el("button", { role: "radio", "aria-checked": String(state.change === k), title: CHANGE_HINT[k] || "", onclick: changed(() => { state.change = k; }) }, label, el("span", { class: "n", text: fmt(n) }));
+      }));
+    } else $("states").replaceChildren(...STATES.filter(([k]) => k !== "not-used" || rows.some((r) => r.state === k)).map(([k, label]) => {
       const n = rows.filter((r) => (k === "all" || r.state === k) && passes(r, "state")).length;
       return el("button", { role: "radio", "aria-checked": String(state.state === k), onclick: changed(() => { state.state = k; }) }, label, el("span", { class: "n", text: fmt(n) }));
     }));
@@ -692,7 +745,7 @@
     const sel = $("location");
     sel.hidden = locations.length < 2;
     sel.replaceChildren(el("option", { value: "", text: "All locations" }),
-      ...locations.map((l) => el("option", { value: l.name, text: locationLabel[l.name] + (l.open ? "  (" + fmt(l.open) + " open)" : "") })));
+      ...locations.map((l) => el("option", { value: l.name, text: locationLabel[l.name] + (l.open ? "  (" + fmt(l.open) + (DIFF ? ")" : " open)") : "") })));
     sel.value = state.loc;
     sel.classList.toggle("active", !!state.loc);
     for (const th of document.querySelectorAll("#findings th")) {
@@ -710,6 +763,10 @@
   // there is none, which for an urgent finding means mitigating it.
   function fixCell(r) {
     const td = el("td", { class: "fix" });
+    if (r.change === "fixed") {
+      td.append(el("span", { class: "status-quiet", text: r.note || "fixed by the upgrade" }));
+      return td;
+    }
     if (r.state !== "open") {
       td.append(el("span", { class: "status-quiet", text: r.status }));
       return td;
@@ -838,6 +895,7 @@
   // fixAdvice says how to fix the row's vulnerability, or what to do without a fix.
   function fixAdvice(r) {
     const out = [];
+    if (r.change === "fixed") return [el("p", { text: "Nothing to do: B no longer has it (" + r.versions + (r.note ? ", " + r.note : "") + ")." })];
     if (r.state === "not-shipped") return [el("p", { text: "Nothing to do: the package is used only for tests, development or the build, and is not shipped." })];
     if (r.state !== "open") return [el("p", { text: "Nothing to do: " + r.status + "." })];
     if (r.fix_to) {
@@ -958,10 +1016,12 @@
       const vuln = el("td", { class: "vuln" }, head, r.title ? el("div", { class: "vtitle", title: r.details.description, text: r.title }) : null);
       const tr = el("tr", { class: "row" + (open ? " open-row" : "") + (r.state === "open" ? "" : " dim"), "aria-expanded": String(open),
         onclick: () => { open ? expanded.delete(r.index) : expanded.add(r.index); renderRows(); } },
+      DIFF ? el("td", { class: "change" }, el("span", { class: "change-" + r.change, title: CHANGE_HINT[r.change], text: CHANGE_LABEL[r.change] })) : null,
       severityCell(r), vuln, impactCell(r), probCell(r),
       el("td", null, el("span", { class: "pkg", role: "button", title: "Show only " + r.package,
         onclick: (e) => { e.stopPropagation(); state.q = "package:" + r.package; saveHash(); render(); } }, breakable(r.package)),
-      el("span", { class: "ver" }, versionBreaks(r.version)), el("span", { class: "eco", text: r.ecosystem }),
+      el("span", { class: "ver", title: DIFF ? "The package's versions in A → B" : null }, versionBreaks(DIFF ? r.versions : r.version)), el("span", { class: "eco", text: r.ecosystem }),
+        r.note ? el("span", { class: "also", text: r.note }) : null,
         r.packages ? el("span", { class: "also", title: "Built from the same source package, and fixed by the same update", text: "also " + r.packages.join(", ") }) : null),
       affectedCell(r), fixCell(r), foundCell(r));
       body.append(tr);
@@ -972,13 +1032,13 @@
     const d = defaults();
     $("reset").hidden = !(state.q || state.state !== d.state || state.prob.size !== PROB.length || state.sev.size !== SEV.length || state.aff.size !== AFF.length ||
       state.kind.size !== KINDS.length || state.eco.size !== ecosystems.length ||
-      state.kev || state.overdue || state.fix || state.loc);
+      state.kev || state.overdue || state.fix || state.loc || state.change !== d.change);
     const empty = $("empty");
     empty.hidden = shown.length > 0;
     if (!shown.length) {
-      const none = state.state === "open" && D.counts.open === 0;
+      const none = DIFF ? rows.length === 0 : state.state === "open" && D.counts.open === 0;
       empty.replaceChildren(el("b", { text: none ? "No open findings" : "No findings match these filters" }),
-        none ? "Nothing shipped has a known vulnerability." : "Clear the filters to see every finding.");
+        none ? (DIFF ? "Neither A nor B has an open vulnerability." : "Nothing shipped has a known vulnerability.") : "Clear the filters to see every finding.");
     }
   }
 
@@ -997,6 +1057,13 @@
     panel.style.minHeight = Math.max(0, innerHeight - panel.getBoundingClientRect().top) + "px";
   }
 
+  // A comparison has a Change column first.
+  if (DIFF) {
+    const th = el("th", { class: "col-change", title: "What B did to it: fixed, new, or still open", text: "Change" });
+    th.dataset.sort = "change";
+    $("findings").tHead.rows[0].prepend(th);
+  }
+
   $("q").addEventListener("input", () => { state.q = $("q").value.trim(); saveHash(); render(); });
   $("q").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("q").value = ""; state.q = ""; saveHash(); render(); $("q").blur(); } });
   $("kev").addEventListener("click", changed(() => { state.kev = !state.kev; }));
@@ -1008,7 +1075,7 @@
     th.addEventListener("click", changed(() => {
       const k = th.dataset.sort;
       if (state.sort === k) state.dir = -state.dir;
-      else { state.sort = k; state.dir = ["severity", "impact", "affected", "found", "epss"].includes(k) ? -1 : 1; }
+      else { state.sort = k; state.dir = ["severity", "impact", "affected", "found", "epss", "change"].includes(k) ? -1 : 1; }
     }));
   }
   document.addEventListener("keydown", (e) => {

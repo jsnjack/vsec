@@ -84,9 +84,15 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; display: inline; }
 .details span + span::before { content: "·"; margin: 0 8px; color: var(--faint); }
 .notes { margin: 12px 0 0; padding: 10px 14px; list-style: none; border: 1px solid color-mix(in srgb, var(--medium-ink) 40%, transparent); background: color-mix(in srgb, var(--medium-ink) 8%, var(--panel)); border-radius: 8px; }
 .notes li::before { content: "! "; color: var(--medium-ink); font-weight: 700; }
+/* A comparison names its two sides, one line each. */
+.details .side { display: block; margin-top: 3px; }
+.details .side-name { display: inline-block; width: 1.6em; color: var(--fg); }
+.details .side-title { color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
+.details .side.both { margin-top: 6px; }
 
 /* Summary cards */
 .cards { display: grid; grid-template-columns: minmax(280px, 1.6fr) minmax(430px, 2.6fr) repeat(var(--n, 3), minmax(120px, 1fr)); gap: 14px; margin: 18px 0; }
+.cards.diff-cards { grid-template-columns: repeat(3, minmax(170px, 1fr)); }
 @media (max-width: 1400px) { .cards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } .card.main, .card.riskmap { grid-column: 1 / -1; } }
 .card {
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
@@ -114,6 +120,7 @@ button.card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 
 .heat .cell[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
 .card.zero .value { color: var(--faint); }
 .card.good .value { color: var(--ok); }
+.card.new .value { color: var(--high-ink); }
 /* A 2px gap of the panel colour keeps neighbouring severities apart. */
 .bar { display: flex; gap: 2px; height: 10px; border-radius: 99px; overflow: hidden; background: var(--panel); margin-top: 4px; }
 .bar span { display: block; height: 100%; min-width: 3px; }
@@ -187,6 +194,11 @@ table.grid { width: 100%; border-collapse: collapse; }
 .findings tr.row.open-row { background: var(--hover); }
 .findings tr.row.dim td:not(:first-child) { color: var(--muted); }
 .col-sev { width: 135px; }
+.col-change { width: 90px; }
+td.change { font-weight: 600; white-space: nowrap; }
+.change-fixed { color: var(--ok); }
+.change-new { color: var(--high-ink); }
+.change-open { color: var(--muted); font-weight: 500; }
 .col-impact { width: 175px; }
 .col-prob { width: 130px; }
 .findings td.sev .sev-pill, .findings td.sev .score { white-space: nowrap; display: inline-block; }

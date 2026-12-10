@@ -8,6 +8,7 @@ takes ([scan.md](scan.md#targets)):
 vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
 vsec diff github.com/acme/shop@v1.4.1 github.com/acme/shop@v1.4.2
 vsec diff github.com/acme/shop@main .        # the working copy against main
+vsec diff --format html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
 ```
 
 [TOC]
@@ -68,6 +69,26 @@ changes into the product's.
 - The result line is `!` when B added a vulnerability, `✓` otherwise. Still
   open ones are dim.
 
+### The HTML page
+
+`--format html` writes the comparison as the HTML report's page
+([reports.md](reports.md#the-html-report)), with the same rows as the table.
+On a terminal it is saved as `~/.cache/vsec/reports/diff-<A>-<B>.html`,
+named by each side's tag or ref (`diff-v1.4.1-v1.4.2.html`), and opened in
+the browser; otherwise it is written to stdout.
+
+- The header names A and B with their SBOMs, and the data both were matched
+  against.
+- Three cards count Fixed in B, New in B and Still open, by severity; a click
+  on one, or the tabs above the table, shows only its rows.
+- A Change column comes first, and the table opens sorted by it: new, then
+  fixed, then still open. The Package column gives the versions in A → B.
+- A fixed row is A's: Found in names A's locations, and Fix says why B no
+  longer has it (`fixed by the upgrade`, `not shipped in B`, `no such package
+  in B`). The other rows are B's, with B's fix.
+- The filters, the details of each row and the Scanned section work as in a
+  scan's page; Scanned lists the places of both sides with their SBOMs.
+
 Without a terminal, as in CI, `diff` prints TSV on stdout, one row per
 vulnerability with the column `change` (`fixed`, `new`, `open`), and the
 result as logfmt on stderr ([ci.md](ci.md#diff)). `--format tsv` prints TSV
@@ -75,6 +96,6 @@ on a terminal too. The exit status is 0 also when B added vulnerabilities.
 
 ## Later
 
-- An HTML page.
+- A Where table that sets each image of A beside the same image of B.
 - A release saved with `--as` as a side (`shop@v1.4.1`); until then, name its
   repository and images.

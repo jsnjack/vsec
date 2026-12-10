@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -44,31 +45,9 @@ func writeHTML(h report.Header, list []findings.Finding, page report.Page, name 
 	if !display.Interactive(stdout) {
 		return report.HTML(stdout, h, list, page)
 	}
-	dir, err := store.CacheDir()
+	path, err := savePage(name, func(w io.Writer) error { return report.HTML(w, h, list, page) })
 	if err != nil {
 		return err
-	}
-	dir = filepath.Join(dir, "reports")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create report directory: %w", err)
-	}
-	path := filepath.Join(dir, reportFileName(name))
-	f, err := os.CreateTemp(dir, ".report-*.html")
-	if err != nil {
-		return fmt.Errorf("write HTML report: %w", err)
-	}
-	werr := report.HTML(f, h, list, page)
-	if cerr := f.Close(); werr == nil && cerr != nil {
-		werr = fmt.Errorf("write HTML report: %w", cerr)
-	}
-	if werr == nil {
-		if err := os.Rename(f.Name(), path); err != nil {
-			werr = fmt.Errorf("write HTML report: %w", err)
-		}
-	}
-	if werr != nil {
-		_ = os.Remove(f.Name())
-		return werr
 	}
 	shown, _ := report.FilterEcosystems(list, h.Ecosystems)
 	c := report.Count(shown)
@@ -80,11 +59,49 @@ func writeHTML(h report.Header, list []findings.Finding, page report.Page, name 
 		mark = display.Warning
 	}
 	writeStderr(mark, text)
+	return showPage(path)
+}
+
+// savePage writes a page of the HTML report into the cache directory, named
+// after what it reports on, and returns its path. A later page on the same
+// target replaces it.
+func savePage(name string, write func(io.Writer) error) (string, error) {
+	dir, err := store.CacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir = filepath.Join(dir, "reports")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create report directory: %w", err)
+	}
+	path := filepath.Join(dir, reportFileName(name))
+	f, err := os.CreateTemp(dir, ".report-*.html")
+	if err != nil {
+		return "", fmt.Errorf("write HTML report: %w", err)
+	}
+	werr := write(f)
+	if cerr := f.Close(); werr == nil && cerr != nil {
+		werr = fmt.Errorf("write HTML report: %w", cerr)
+	}
+	if werr == nil {
+		if err := os.Rename(f.Name(), path); err != nil {
+			werr = fmt.Errorf("write HTML report: %w", err)
+		}
+	}
+	if werr != nil {
+		_ = os.Remove(f.Name())
+		return "", werr
+	}
+	return path, nil
+}
+
+// showPage opens a saved page in the browser and prints where it is.
+func showPage(path string) error {
 	where := "open it in a browser"
 	if err := openBrowser(path); err == nil {
 		where = "opened in the browser"
 	}
-	_, err = fmt.Fprintf(stdout, "  Report %s · %s\n", fileLink(path), where)
+	_, err := fmt.Fprintf(stdout, "  Report %s · %s\n", fileLink(path), where)
 	return err
 }
 

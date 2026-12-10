@@ -71,6 +71,8 @@ result=ok a="registry.example.com/app/*:v1.4.1" b="registry.example.com/app/*:v1
 
 `result=warning` when `new` is above 0. The counts follow
 [diff.md](diff.md#what-it-prints): `new` plus `still_open` is B's `open`.
+With `--format html` the same line ends the run and stdout holds the page
+instead of TSV.
 
 ## stdout TSV
 

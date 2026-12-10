@@ -111,8 +111,8 @@ vsec report <product>@<release>   # open findings of a saved release
 ```
 
 Flags: the standard ones on the root command, `--config`/`-c`,
-`--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` on `scan`
-and `report`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report));
+`--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` on `scan`,
+`report` and `diff`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report));
 `--ecosystem` on `scan` and `report`, to show only some ecosystems
 ([docs/reports.md](docs/reports.md#showing-some-ecosystems)); and
 `--as product@version` on `scan`, to save its targets as one release

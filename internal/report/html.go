@@ -40,7 +40,12 @@ var pageTemplate = template.Must(template.New("page").Parse(pageHTML))
 // every name from the data as text, never as markup, because package names
 // and paths come from the scanned images and files.
 func HTML(w io.Writer, h Header, list []findings.Finding, p Page) error {
-	data, err := json.Marshal(pageDataOf(h, list, p))
+	return writePage(w, h.Title, pageDataOf(h, list, p))
+}
+
+// writePage writes a page of the HTML report with its data.
+func writePage(w io.Writer, title string, d pageData) error {
+	data, err := json.Marshal(d)
 	if err != nil {
 		return fmt.Errorf("encode report data: %w", err)
 	}
@@ -50,7 +55,7 @@ func HTML(w io.Writer, h Header, list []findings.Finding, p Page) error {
 		JS    template.JS
 		Data  template.JS
 	}{
-		Title: h.Title,
+		Title: title,
 		CSS:   template.CSS(pageCSS), //nolint:gosec // embedded at build time, not data
 		JS:    template.JS(pageJS),   //nolint:gosec // embedded at build time, not data
 		Data:  template.JS(data),     //nolint:gosec // json.Marshal escapes <, > and & for a script element
@@ -77,6 +82,23 @@ type pageData struct {
 	Policy    pagePolicy        `json:"policy"`
 	// Ecosystems are the ecosystems the page opens with, from --ecosystem.
 	Ecosystems []string `json:"ecosystems,omitempty"`
+	// Diff makes the page a comparison of two scans: see DiffHTML.
+	Diff *pageDiff `json:"diff,omitempty"`
+}
+
+// pageDiff names the two sides of a comparison and counts its changes.
+type pageDiff struct {
+	A       pageSide `json:"a"`
+	B       pageSide `json:"b"`
+	Matched string   `json:"matched"`
+	Fixed   int      `json:"fixed"`
+	New     int      `json:"new"`
+	Open    int      `json:"open"`
+}
+
+type pageSide struct {
+	Title   string   `json:"title"`
+	Details []string `json:"details,omitempty"`
 }
 
 // pagePolicy shows the settings in force: the EPSS from which the page counts
@@ -130,6 +152,11 @@ type pageRow struct {
 	Kinds        []string      `json:"kinds"`     // the kinds of scan that found it: repo, image, file
 	Locations    []string      `json:"locations"` // inventories: "source" or an image
 	Findings     []pageFinding `json:"findings"`
+	// In a comparison: fixed, new or open, the package's versions in A → B,
+	// and why it is not open on the other side.
+	Change   string `json:"change,omitempty"`
+	Versions string `json:"versions,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // pageDetails describe the row's vulnerability, for its expanded view.

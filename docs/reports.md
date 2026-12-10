@@ -103,7 +103,9 @@ the findings as one page to read in a browser. On a terminal it is saved as
 opened in the desktop's browser; the result line and the page's path follow.
 Without a desktop, as over SSH, the path is printed to open by hand. When
 stdout is not a terminal the page is written to stdout, as in CI:
-`vsec report product-a v1.4.2 --format html > report.html`.
+`vsec report product-a v1.4.2 --format html > report.html`. `vsec diff
+--format html A B` writes the same page for a comparison
+([diff.md](diff.md#the-html-page)).
 
 The page is for security engineers deciding what to fix first. Each row
 answers what the vulnerability is, what an attack does, how likely an attack

@@ -85,6 +85,8 @@ type Change struct {
 	Fix       string   // the fix, on the side where it is open
 	inImages  bool
 	inFiles   bool
+	fromA     bool // the row is A's, as fixed ones are; otherwise B's
+	row       int  // the index of the row in its side's vulnerabilities
 }
 
 // Diff compares two scans that were matched against the same data.
@@ -189,7 +191,8 @@ func Compare(a, b []findings.Finding, va, vb Versions) []Change {
 		r, k := s.rows[i], s.keys[i]
 		f := s.list[r.members[0]]
 		c := Change{Kind: kind, Severity: r.severity, Ecosystem: f.Ecosystem, Package: r.pkg, ID: r.id, Others: r.others,
-			Advisory: r.advisory, KEV: r.kev, Where: r.locations, Fix: r.fix, inImages: r.inImages, inFiles: r.inFiles}
+			Advisory: r.advisory, KEV: r.kev, Where: r.locations, Fix: r.fix, inImages: r.inImages, inFiles: r.inFiles,
+			fromA: kind == ChangeFixed, row: i}
 		mine, theirs := []string{f.Version}, other.versionsOf(k, f)
 		if slices.Contains(theirs, f.Version) {
 			theirs = mine // the same version is on both sides
@@ -383,4 +386,60 @@ func DiffTSV(w io.Writer, d Diff) error {
 		return fmt.Errorf("write diff: %w", err)
 	}
 	return nil
+}
+
+// DiffHTML writes a comparison as the HTML report's page: the rows the
+// terminal lists, each with its change and the package's versions in A and
+// B, and the details, filters and Scanned section of both sides. The fixed
+// rows are A's, as they are gone from B; the new and still open rows are B's.
+// a and b are the findings the comparison was made from.
+func DiffHTML(w io.Writer, d Diff, a, b []findings.Finding, p Page) error {
+	pa, pb := pageDataOf(d.A, a, p), pageDataOf(d.B, b, p)
+	fixed, added, open := d.Count()
+	out := pb
+	out.Title = d.A.Title + " → " + d.B.Title
+	out.Details = nil
+	out.Notes = append(slices.Clone(d.A.Notes), d.B.Notes...)
+	out.Diff = &pageDiff{A: pageSide{d.A.Title, d.A.Details}, B: pageSide{d.B.Title, d.B.Details}, Matched: d.Matched, Fixed: fixed, New: added, Open: open}
+	out.Rows = []pageRow{}
+	var rowsA, rowsB []pageRow
+	for _, c := range d.Changes {
+		from := pb.Rows
+		if c.fromA {
+			from = pa.Rows
+		}
+		r := from[c.row]
+		r.Change, r.Versions, r.Note = c.Kind, c.versions(), c.Note
+		out.Rows = append(out.Rows, r)
+		if c.fromA {
+			rowsA = append(rowsA, r)
+		} else {
+			rowsB = append(rowsB, r)
+		}
+	}
+	maps.Copy(out.URLs, pa.URLs)
+	out.Locations = mergeLocations(locationCounts(a, rowsA, p.Kinds), locationCounts(b, rowsB, p.Kinds))
+	out.Roots = append(slices.Clone(pa.Roots), pb.Roots...)
+	out.Files = append(slices.Clone(pa.Files), pb.Files...)
+	return writePage(w, out.Title, out)
+}
+
+// mergeLocations joins the places of two scans, adding up the counts of a
+// place both read, such as the same image on both sides.
+func mergeLocations(a, b []pageLocation) []pageLocation {
+	out := slices.Clone(a)
+	for _, l := range b {
+		i := slices.IndexFunc(out, func(x pageLocation) bool { return x.Name == l.Name })
+		if i < 0 {
+			out = append(out, l)
+			continue
+		}
+		m := &out[i]
+		m.Open += l.Open
+		m.KEV += l.KEV
+		for s, n := range l.BySeverity {
+			m.BySeverity[s] += n
+		}
+	}
+	return out
 }
