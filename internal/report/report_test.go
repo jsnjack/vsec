@@ -33,8 +33,8 @@ func TestCount(t *testing.T) {
 	}
 }
 
-// A vulnerability in several images counts once, and the result line says
-// how often it was found, so the count matches the rows of the reports.
+// A vulnerability in several images counts once, so the count matches the
+// rows of the reports.
 func TestCountAcrossLocations(t *testing.T) {
 	var list []findings.Finding
 	for _, image := range []string{"web", "api", "worker"} {
@@ -52,7 +52,7 @@ func TestCountAcrossLocations(t *testing.T) {
 	if err := Terminal(&b, false, 0, Header{Title: "app v1", Unit: "images"}, list); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b.String(), "! 2 open vulnerabilities in 3 images, found 4 times · 1 with a fix · 1 rejected CVE") {
+	if !strings.Contains(b.String(), "! 2 open vulnerabilities in 3 images · 1 with a fix · 1 rejected CVE") {
 		t.Errorf("result line:\n%s", b.String())
 	}
 	if !strings.Contains(b.String(), "CVE rejected") {

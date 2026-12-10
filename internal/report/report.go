@@ -86,7 +86,7 @@ type File struct {
 // Counts summarises a list of findings by vulnerability: one row of the HTML
 // report, a package version and a vulnerability wherever it was found (see
 // vulnerabilities). Every report counts these, so each number matches the rows
-// a reader can see; Found tells how often they occur across locations.
+// a reader can see.
 type Counts struct {
 	Open       int // shipped, possibly reached and not a rejected CVE
 	BySeverity map[findings.Severity]int
@@ -153,10 +153,10 @@ func Count(list []findings.Finding) Counts {
 	return c
 }
 
-// FoundText says where the open vulnerabilities were found, in h's unit, and
-// how often when some were found in more than one location: "in 24 images,
-// found 806 times". It is "" without a unit or open vulnerabilities.
-func FoundText(h Header, c Counts) string {
+// WhereText says in how many locations the open vulnerabilities were found,
+// in h's unit: "in 24 images". It is "" without a unit or open
+// vulnerabilities.
+func WhereText(h Header, c Counts) string {
 	if h.Unit == "" || c.Open == 0 {
 		return ""
 	}
@@ -164,11 +164,7 @@ func FoundText(h Header, c Counts) string {
 	if c.Locations == 1 {
 		unit = strings.TrimSuffix(unit, "s")
 	}
-	text := "in " + display.Count(c.Locations) + " " + unit
-	if c.Found != c.Open {
-		text += ", found " + display.Count(c.Found) + " times"
-	}
-	return text
+	return "in " + display.Count(c.Locations) + " " + unit
 }
 
 // rejected reports whether f would be open but its CVE was rejected: it is
@@ -907,7 +903,7 @@ func locationText(r row) string {
 
 func resultLine(p painter, h Header, c Counts) string {
 	text := display.Plural(c.Open, "open vulnerabilities")
-	if t := FoundText(h, c); t != "" {
+	if t := WhereText(h, c); t != "" {
 		text += " " + t
 	}
 	var extra []string
@@ -1012,9 +1008,6 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 	}
 	fmt.Fprintf(&b, "| **Total** | **%s** |\n\n", display.Count(c.Open))
-	if t := FoundText(h, c); t != "" && c.Found != c.Open {
-		fmt.Fprintf(&b, "%s %s: each counts once, however many %s it is in.\n\n", display.Plural(c.Open, "open vulnerabilities"), t, h.Unit)
-	}
 	if c.Fixable > 0 {
 		fmt.Fprintf(&b, "%s of them with a fix.\n\n", display.Count(c.Fixable))
 	}

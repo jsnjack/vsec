@@ -97,7 +97,6 @@ type pageCounts struct {
 	NotPresent int            `json:"not_present"`
 	Rejected   int            `json:"rejected"` // rows whose CVE was rejected
 	Locations  int            `json:"locations"`
-	Found      int            `json:"found"`   // the open rows counted once in each location
 	Overdue    int            `json:"overdue"` // open rows past their deadline
 }
 
@@ -199,7 +198,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		Version:   p.Version,
 		Counts: pageCounts{
 			Open: c.Open, KEV: c.KEV, Fixable: c.Fixable, NotShipped: c.NotShipped, NotUsed: c.NotUsed,
-			NotPresent: c.NotPresent, Rejected: c.Rejected, Locations: c.Locations, Found: c.Found, BySeverity: map[string]int{},
+			NotPresent: c.NotPresent, Rejected: c.Rejected, Locations: c.Locations, BySeverity: map[string]int{},
 		},
 		Rows:       []pageRow{},
 		Locations:  []pageLocation{},

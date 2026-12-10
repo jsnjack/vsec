@@ -52,8 +52,8 @@ func TestPageData(t *testing.T) {
 		}
 	}
 	// The cards count rows, as the table does: openssl in web and api is one
-	// open row, found twice.
-	if c := d.Counts; c.Open != 2 || c.Found != 3 || c.Locations != 3 || c.KEV != 1 || c.BySeverity["high"] != 1 || d.Generated != "2026-11-02 03:00 UTC" {
+	// open row.
+	if c := d.Counts; c.Open != 2 || c.Locations != 3 || c.KEV != 1 || c.BySeverity["high"] != 1 || d.Generated != "2026-11-02 03:00 UTC" {
 		t.Errorf("counts %+v, generated %q", d.Counts, d.Generated)
 	}
 	var names []string

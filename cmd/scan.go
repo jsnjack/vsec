@@ -271,7 +271,7 @@ func resultText(c report.Counts, h report.Header) string {
 	if len(parts) > 0 {
 		text += ": " + strings.Join(parts, ", ")
 	}
-	if t := report.FoundText(h, c); t != "" {
+	if t := report.WhereText(h, c); t != "" {
 		text += " · " + t
 	}
 	if t := report.HiddenText(h); t != "" {

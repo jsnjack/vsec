@@ -404,11 +404,7 @@
       dot.style.background = sevColor(s);
       legend.append(el("button", { title: "Show only " + SEV_LABEL[s].toLowerCase() + " findings", onclick: changed(() => { state.sev = new Set([s]); state.state = "open"; }) }, dot, SEV_LABEL[s], el("b", { text: fmt(n) })));
     }
-    // The cards count rows; found tells how often they occur in the
-    // locations, which a reader would otherwise take for the count.
-    const one = D.unit ? D.unit.replace(/s$/, "") : "";
-    const where = D.unit && c.open > 0 ? "in " + plural(c.locations, one, D.unit) +
-      (c.found !== c.open ? ", found " + fmt(c.found) + " times: each counts once, however many " + D.unit + " it is in" : "") : "";
+    const where = D.unit && c.open > 0 ? "in " + plural(c.locations, D.unit.replace(/s$/, ""), D.unit) : "";
     const main = el("div", { class: "card main" + (c.open ? "" : " good") },
       el("span", { class: "label", text: "Open vulnerabilities" }),
       el("span", { class: "value", text: fmt(c.open) }),
@@ -461,7 +457,7 @@
     renderScanned();
 
     $("footer").textContent = "Generated " + D.generated + (D.version ? " by vsec " + D.version : "") +
-      ". Every count is of table rows: a row is one package version and vulnerability, wherever it was found. The Where panel counts a row once in each location it was found in.";
+      ".";
   }
 
   // renderScanned fills the Scanned panel: each place the scan read with what
