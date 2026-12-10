@@ -23,7 +23,7 @@ scanned: a CVE published between the two releases is open in both, not new
 in B.
 
 A side whose SBOMs are saved is read from the archive: two releases of 24
-images each take about 20 seconds, registry lookups included. Anything else
+images each take about 10 seconds, registry lookups included. Anything else
 is read now, as `vsec scan` reads it.
 
 Stored results were considered and dropped: a stored list of findings is out

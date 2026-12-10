@@ -330,6 +330,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
   an empty SBOM without an error, which read as a host with 0 RPMs and no
   findings. Open sources as `engine.syftSource`, whose `createSBOM` returns
   at a cancel with its error and whose `close` waits for Syft to finish.
+- Grype opens its SQLite database with `cache=shared`, so all matching
+  workers query it one at a time, and more workers do not help.
+  `engine.cachedReader` answers repeated queries from memory instead; its key
+  is the query's arguments as JSON, and `TestCacheKeysCoverEveryField` fails
+  when a Grype upgrade adds an argument the key would leave out. Grype reaches
+  the reader's `GetDB` by a type assertion, so the wrapper must pass it on.
 - Grype's `curator.Status()` hashes the whole 3.6 GB database on every call.
   Scans open it with `v6.NewReader` and `v6.ReadDescription` instead; only
   `update` runs the installer, which verifies the checksum once.

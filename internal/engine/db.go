@@ -64,7 +64,7 @@ func OpenDB(dir string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open Grype database: %w", err)
 	}
-	return &DB{provider: v6.NewVulnerabilityProvider(rdr), built: desc.Built.Time, schema: desc.SchemaVersion.String(), dir: dir}, nil
+	return &DB{provider: v6.NewVulnerabilityProvider(newCachedReader(rdr)), built: desc.Built.Time, schema: desc.SchemaVersion.String(), dir: dir}, nil
 }
 
 func errNoDescription(desc *v6.Description) error {

@@ -19,6 +19,15 @@ history; an unsaved scan only prints its findings.
   labelled (see [Labels](#labels)).
 - Measured with Grype 0.122.1: 1 to 4 seconds per image, binary or repository,
   including cataloguing.
+- Grype asks its database the same questions for every copy of a package,
+  and the images of a release share their base: 24 images held 4,701
+  packages but 883 distinct ones. vsec answers a repeated question from
+  memory for the rest of the command (`engine.cachedReader`), which cut
+  matching those 24 images from 9.4 to 3.3 seconds with the same findings.
+  Grype's own filters and ignore rules still run for every package.
+- More parallel matching does not help: Grype opens SQLite with a shared
+  page cache, which runs the queries of all workers one at a time. 24 workers
+  were slower than 4.
 - RPMs of other distributions, such as AlmaLinux and RHEL, are matched by Grype
   alone. Syft writes an RPM's epoch into its version when it knows it
   (`2:1.35-9.el10_1`); vsec adds the epoch from the RPM header only when the
