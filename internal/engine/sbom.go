@@ -53,14 +53,14 @@ func sbomConfig(version string) *syft.CreateSBOMConfig {
 func CatalogDir(ctx context.Context, dir string, exclude []string, version string) (*SBOM, []inventory.ModuleRef, error) {
 	cfg := syft.DefaultGetSourceConfig().WithSources("dir").WithExcludeConfig(source.ExcludeConfig{Paths: exclude}).
 		WithAlias(source.Alias{Name: filepath.Base(dir)})
-	src, err := syft.GetSource(ctx, dir, cfg)
+	src, err := openSource(ctx, dir, cfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open directory %s: %w", dir, err)
 	}
-	defer closeLogged(src)
+	defer src.close(ctx)
 	sc := sbomConfig(version)
 	sc.Packages.JavaScript.IncludeDevDependencies = true
-	s, err := syft.CreateSBOM(ctx, src, sc)
+	s, err := src.createSBOM(ctx, sc)
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalogue %s: %w", dir, err)
 	}
@@ -79,7 +79,7 @@ const npmLockCataloger = "javascript-lock-cataloger"
 // development dependencies. Syft records no development flag on a package, so
 // this runs its lockfile cataloguer again without them; the second run reuses
 // the source's file index and reads only the lockfiles.
-func npmDevOnly(ctx context.Context, src source.Source, s *sbom.SBOM, version string) ([]inventory.ModuleRef, error) {
+func npmDevOnly(ctx context.Context, src *syftSource, s *sbom.SBOM, version string) ([]inventory.ModuleRef, error) {
 	refs := npmRefs(s)
 	if len(refs) == 0 {
 		return nil, nil
@@ -88,7 +88,7 @@ func npmDevOnly(ctx context.Context, src source.Source, s *sbom.SBOM, version st
 	js := cfg.Packages.JavaScript
 	js.IncludeDevDependencies = false
 	cfg = cfg.WithCatalogers(pkgcataloging.NewCatalogerReference(javascript.NewLockCataloger(js), []string{pkgcataloging.DirectoryTag}))
-	prod, err := syft.CreateSBOM(ctx, src, cfg)
+	prod, err := src.createSBOM(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -149,11 +149,11 @@ func CatalogInput(ctx context.Context, input, binDir, version string, status fun
 			location = rest
 		}
 	}
-	src, err := syft.GetSource(ctx, location, cfg)
+	src, err := openSource(ctx, location, cfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open %s: %w", input, err)
 	}
-	defer closeLogged(src)
+	defer src.close(ctx)
 	return catalogSource(ctx, src, input, binDir, version, status)
 }
 
@@ -201,15 +201,15 @@ func CatalogImage(ctx context.Context, img v1.Image, ref, digest, binDir, versio
 	if err := simg.Read(ctx); err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("read image %s: %w", ref, err), simg.Cleanup())
 	}
-	src := stereoscopesource.New(simg, stereoscopesource.ImageConfig{Reference: ref})
-	defer closeLogged(src)
+	src := &syftSource{Source: stereoscopesource.New(simg, stereoscopesource.ImageConfig{Reference: ref})}
+	defer src.close(ctx)
 	return catalogSource(ctx, src, ref, binDir, version, status)
 }
 
 // catalogSource catalogues src and copies the Go binaries it lists into binDir.
-func catalogSource(ctx context.Context, src source.Source, name, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
+func catalogSource(ctx context.Context, src *syftSource, name, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
 	status("cataloguing")
-	s, err := syft.CreateSBOM(ctx, src, sbomConfig(version))
+	s, err := src.createSBOM(ctx, sbomConfig(version))
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalogue %s: %w", name, err)
 	}

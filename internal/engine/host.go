@@ -42,16 +42,16 @@ var duplicateCatalogers = []string{"elf-binary-package-cataloger", "binary-class
 func CatalogHost(ctx context.Context, root string, exclude []string, version string, status func(string)) (*Host, error) {
 	status("cataloguing")
 	cfg := syft.DefaultGetSourceConfig().WithSources("dir").WithExcludeConfig(source.ExcludeConfig{Paths: exclude})
-	src, err := syft.GetSource(ctx, root, cfg)
+	src, err := openSource(ctx, root, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", root, err)
 	}
-	defer closeLogged(src)
+	defer src.close(ctx)
 	sc := sbomConfig(version).WithoutFiles().
 		WithCatalogerSelection(cataloging.NewSelectionRequest().WithDefaults(pkgcataloging.ImageTag))
 	sc.Relationships.ExcludeBinaryPackagesWithFileOwnershipOverlap = false
 	sc.Packages.LinuxKernel.CatalogModules = false
-	s, err := syft.CreateSBOM(ctx, src, sc)
+	s, err := src.createSBOM(ctx, sc)
 	if err != nil {
 		return nil, fmt.Errorf("catalogue %s: %w", root, err)
 	}

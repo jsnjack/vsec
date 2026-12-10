@@ -370,6 +370,11 @@ release at the clone's highest release tag by version:
 `vsec github.com/acme/shop@v1.2.0 'REGISTRY/PATH/*:v1.2.0' --as shop@v1.2.0`.
 CI gets no hint: its command is already chosen.
 
+Ctrl-C stops a scan at once, also while Syft walks the files: the line of each
+unfinished task and the result line end with `■` cancelled, and the command
+exits 1. Nothing is saved. A second Ctrl-C ends the process even if a step
+has not stopped yet.
+
 ## rescan
 
 `vsec rescan` matches every saved inventory against the newest snapshot, in

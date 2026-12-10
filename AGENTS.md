@@ -302,6 +302,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
   so an interrupted or concurrent download leaves a broken layer. vsec's
   `registry.LayerCache` downloads to a temporary file, checks the digest and
   renames it, one download per digest at a time.
+- Syft walks a directory without looking at the context, its sources hold a
+  lock for the whole walk that `Close` waits for, and `Close` is not safe
+  while `CreateSBOM` runs. A cataloguing run cancelled by the context returns
+  an empty SBOM without an error, which read as a host with 0 RPMs and no
+  findings. Open sources as `engine.syftSource`, whose `createSBOM` returns
+  at a cancel with its error and whose `close` waits for Syft to finish.
 - Grype's `curator.Status()` hashes the whole 3.6 GB database on every call.
   Scans open it with `v6.NewReader` and `v6.ReadDescription` instead; only
   `update` runs the installer, which verifies the checksum once.

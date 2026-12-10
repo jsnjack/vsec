@@ -110,10 +110,16 @@ func notACommand(c *cobra.Command, args []string) error {
 	return nil
 }
 
-// Execute runs the command line, cancelled by an interrupt or SIGTERM.
+// Execute runs the command line, cancelled by an interrupt or SIGTERM. The first
+// signal cancels the run, which then reports what it finished; a second one
+// ends the process at once, in case some step does not stop.
 func Execute() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	go func() {
+		<-ctx.Done()
+		cancel()
+	}()
 	defer func() {
 		if logCloser != nil {
 			if err := logCloser.Close(); err != nil {
