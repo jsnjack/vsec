@@ -91,7 +91,10 @@
         if (v === null || v === undefined || v === false) continue;
         if (k === "class") e.className = v;
         else if (k === "text") e.textContent = v;
-        else if (k === "sev") e.style.setProperty("--c", "var(" + SEV_VAR[v] + ")");
+        else if (k === "sev") {
+          e.style.setProperty("--c", "var(" + SEV_VAR[v] + ")");
+          e.style.setProperty("--ink", "var(" + SEV_VAR[v] + "-ink, var(" + SEV_VAR[v] + "))");
+        }
         else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
         else e.setAttribute(k, v === true ? "" : v);
       }
