@@ -8,7 +8,7 @@ tables:
 | Stream | Content |
 |---|---|
 | stderr | One logfmt line per finished task, a `progress` line every 30 s per running task, `warning` lines, and one `result=` line at the end |
-| stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`) |
+| stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`; the compared vulnerabilities for `diff`) |
 | `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended per command: counts by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), and the open critical and high findings with links |
 | Exit status | 0 on success, also with open findings; 1 on any error, a failed source, an image that could not be read, or stale data |
 
@@ -61,6 +61,17 @@ scan, with `saved_at`), `sbom=new` (taken and saved by this scan),
 the directory (`archive`). The `matching` task says how many SBOMs it matched
 (`sboms`) and against which data (`snapshot`): findings are never stored.
 
+### diff
+
+`vsec diff A B` ends with
+
+```
+result=ok a="registry.example.com/app/*:v1.4.1" b="registry.example.com/app/*:v1.4.2" fixed=32 new=0 still_open=42 snapshot=2026-12-08T12:40:00Z failures=0
+```
+
+`result=warning` when `new` is above 0. The counts follow
+[diff.md](diff.md#what-it-prints): `new` plus `still_open` is B's `open`.
+
 ## stdout TSV
 
 One row per finding, sorted by severity: all ecosystems, or those
@@ -76,6 +87,17 @@ New columns are added at the end, so column numbers stay valid.
 Lists are comma-separated; values never contain tabs or newlines. `open` is
 `true` for findings that count (shipped, and for Go not ruled out by
 govulncheck). Filter with `awk -F'\t' '$12 == "true"'`.
+
+### diff TSV
+
+One row per compared vulnerability, fixed first, then new, then still open:
+
+```
+change severity id other_ids ecosystem package versions_a versions_b note kev advisory fix found_in url
+```
+
+`change` is `fixed`, `new` or `open`; `versions_a` and `versions_b` are empty
+where a side has no such package.
 
 ## wakeci job
 

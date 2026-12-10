@@ -23,7 +23,7 @@ Fedora RPMs (from Bodhi), Go reachability (govulncheck), and vendored files.
 It is used by developers and support to answer customer scan reports and to
 produce ISO 27001 evidence.
 
-Status: first implementation. All four commands work; the documents below
+Status: first implementation. All five commands work; the documents below
 describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 
 ---
@@ -34,6 +34,7 @@ describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 |---|---|
 | `vsec update`: data sources, parallel fetching, the live display | [docs/update.md](docs/update.md) |
 | `vsec scan` and `rescan`: targets, directory walks, repositories at a ref, image patterns, releases, registries, what is saved | [docs/scan.md](docs/scan.md) |
+| `vsec diff`: comparing two targets on the same data | [docs/diff.md](docs/diff.md) |
 | The user config and the product's `.vsec.toml` | [docs/config.md](docs/config.md) |
 | Vulnerability data, the Fedora advisory store, freshness, the local store | [docs/data.md](docs/data.md) |
 | Inventories: images, lockfiles, Go extracts, vendored files | [docs/inventory.md](docs/inventory.md) |
@@ -82,9 +83,11 @@ internal/report/      Terminal table, TSV, the HTML report and the Markdown CI s
    `--as product@version` saves the targets together as one release, the only
    way a release is made. See [docs/scan.md](docs/scan.md),
    [docs/inventory.md](docs/inventory.md) and [docs/matching.md](docs/matching.md).
-3. `rescan` matches every saved inventory again against the newest snapshot
+3. `diff A B` scans two targets against the same newest data and prints what
+   B fixed, added and still has. See [docs/diff.md](docs/diff.md).
+4. `rescan` matches every saved inventory again against the newest snapshot
    and updates the findings history.
-4. `report <product>@<release>` prints the open findings of a saved release
+5. `report <product>@<release>` prints the open findings of a saved release
    from the store. See [docs/reports.md](docs/reports.md).
 
 ---
@@ -102,6 +105,7 @@ them ([docs/roadmap.md](docs/roadmap.md)).
 vsec update                       # refresh all vulnerability data, in parallel
 vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern, file or / (the host)
 vsec [TARGET...]                  # the same as vsec scan
+vsec diff A B                     # what B fixed, added and still has, on the same data
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
 ```
@@ -135,7 +139,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 ## Design Decisions
 
 - Four commands and the standard flags to start with; every later command or
-  flag needs a real use first.
+  flag needs a real use first. `diff` was the first added: comparing the
+  images of two releases took two TSVs and `comm`.
 - `scan` decides each target's kind by seven fixed rules from what was typed
   alone ([docs/scan.md](docs/scan.md#targets)): no config, no git, no
   registry, so a target means the same in every directory, on every machine
@@ -208,6 +213,16 @@ vsec reads the logins `podman login` and `docker login` already saved.
   rescan needs no registry access and survives registry cleanup. Image
   inventories are stored by digest, so an image shared by releases is stored
   once.
+- Findings are never stored as results, only SBOMs: every scan and every
+  `diff` matches saved SBOMs against the newest data, and says for each place
+  whether its SBOM came from the archive (with the date and key) or was taken
+  now. A stored list of findings is out of date the next day, and a diff of
+  two stored lists counted CVEs published between the scans as new in the
+  later release. Result files per scan were designed and dropped for that
+  reason; the findings history keeps first and last seen.
+- `diff` matches a vulnerability by package and id whatever the version, and
+  counts as the report's rows do: fixed by A's rows, new and still open by
+  B's, so they add up to what `vsec B` reports as open.
 - Downloaded layers are cached by digest and shared by all images, because
   release images share their Fedora base layers.
 - Both lockfiles and images are scanned, because each sees packages the other

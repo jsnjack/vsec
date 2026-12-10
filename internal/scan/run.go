@@ -46,6 +46,7 @@ type Outcome struct {
 	ListFiles   bool              // list every file in the terminal: a scan of directories and repositories
 	Policy      findings.Policy   // the product's priority settings, for the HTML report
 	Kinds       map[string]string // location → inventory kind (image, source or artifact)
+	Versions    report.Versions   // the versions of every package read, which diff compares
 	Matched     time.Time         // when the findings were matched
 	Hints       []string          // what to run next, for a person at a terminal
 	mu          sync.Mutex

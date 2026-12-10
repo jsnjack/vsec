@@ -1,0 +1,386 @@
+package report
+
+import (
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
+)
+
+// Versions lists the versions of every package a scan read, by ecosystem
+// and name, and for distribution packages by source package too, so that a
+// comparison can say what a package became.
+type Versions map[string]map[string]bool
+
+func versionKey(eco, name string) string { return eco + "\x00" + name }
+
+// Add records the versions of pkgs.
+func (v Versions) Add(pkgs []inventory.Package) {
+	for _, p := range pkgs {
+		version := p.Version
+		if p.Epoch != nil && *p.Epoch != 0 {
+			version = strconv.Itoa(*p.Epoch) + ":" + version
+		}
+		v.add(versionKey(p.Ecosystem, p.Name), version)
+		if src := sourceName(p.SourceRPM); src != "" && src != p.Name {
+			v.add(versionKey(p.Ecosystem, src), version)
+		}
+	}
+}
+
+func (v Versions) add(key, version string) {
+	if v[key] == nil {
+		v[key] = map[string]bool{}
+	}
+	v[key][version] = true
+}
+
+// sourceName is the name of a source RPM file: curl-8.18.0-6.fc44.src.rpm
+// → curl.
+func sourceName(file string) string {
+	s, ok := strings.CutSuffix(file, ".src.rpm")
+	if !ok {
+		return ""
+	}
+	for range 2 {
+		i := strings.LastIndex(s, "-")
+		if i <= 0 {
+			return ""
+		}
+		s = s[:i]
+	}
+	return s
+}
+
+// Kinds of change between two scans.
+const (
+	ChangeFixed = "fixed" // open in A, not in B
+	ChangeNew   = "new"   // open in B, not in A
+	ChangeOpen  = "open"  // open in both
+)
+
+// Change is one vulnerability in a comparison of two scans, matched by its
+// id and package whatever the package's version: an upgrade that still has
+// it leaves it open.
+type Change struct {
+	Kind      string
+	Severity  findings.Severity
+	Ecosystem string
+	Package   string
+	ID        string // the vulnerability, a CVE where it has one
+	Others    int    // the other ids of the same advisory
+	Advisory  string
+	KEV       bool
+	A, B      []string // the package's versions in A and in B; none where it is not
+	Note      string   // why a vulnerability that is not open on one side is not
+	Where     []string // where it was found: in A when fixed, otherwise in B
+	Fix       string   // the fix, on the side where it is open
+	inImages  bool
+	inFiles   bool
+}
+
+// Diff compares two scans that were matched against the same data.
+type Diff struct {
+	A, B    Header
+	Matched string // the data both were matched against
+	Changes []Change
+}
+
+// Count returns how many vulnerabilities were fixed, are new and are still
+// open.
+func (d Diff) Count() (fixed, added, open int) {
+	for _, c := range d.Changes {
+		switch c.Kind {
+		case ChangeFixed:
+			fixed++
+		case ChangeNew:
+			added++
+		case ChangeOpen:
+			open++
+		}
+	}
+	return fixed, added, open
+}
+
+// side is one scan's vulnerabilities as the report's rows, one package
+// version each, with the keys that match them across scans.
+type side struct {
+	rows  []row
+	keys  []string            // the diff key of each row
+	open  map[string]bool     // the keys of its open rows
+	list  []findings.Finding  // the findings the rows group
+	byPkg map[string][]string // diff key and package → the versions of its findings
+	read  Versions            // every package version the scan read
+}
+
+func sideOf(list []findings.Finding, read Versions) side {
+	s := side{rows: vulnerabilities(list), open: map[string]bool{}, list: list, byPkg: map[string][]string{}, read: read}
+	for _, r := range s.rows {
+		f := list[r.members[0]]
+		k := diffKey(f, r)
+		s.keys = append(s.keys, k)
+		if r.open {
+			s.open[k] = true
+		}
+		for _, i := range r.members {
+			m := list[i]
+			pk := k + "\x00" + m.Package
+			if !slices.Contains(s.byPkg[pk], m.Version) {
+				s.byPkg[pk] = append(s.byPkg[pk], m.Version)
+				sort.Strings(s.byPkg[pk])
+			}
+		}
+	}
+	return s
+}
+
+// versionsOf returns the versions of a row's package on side s: those its
+// findings of the same vulnerability name, or else those the scan read.
+func (s side) versionsOf(key string, f findings.Finding) []string {
+	if v := s.byPkg[key+"\x00"+f.Package]; len(v) > 0 {
+		return v
+	}
+	for _, name := range []string{f.Package, groupName(f)} {
+		if set := s.read[versionKey(f.Ecosystem, name)]; len(set) > 0 {
+			return slices.Sorted(maps.Keys(set))
+		}
+	}
+	return nil
+}
+
+// groupName is the package a row stands for: the source package of
+// distribution packages, as the report groups them.
+func groupName(f findings.Finding) string {
+	if distroEcosystems[f.Ecosystem] && f.SourcePackage != "" {
+		return f.SourcePackage
+	}
+	return f.Package
+}
+
+// diffKey matches a row across scans: its package and vulnerability, or for
+// an RPM its advisory, never its version.
+func diffKey(f findings.Finding, r row) string {
+	id := r.id
+	if f.Ecosystem == "rpm" && r.advisory != "" {
+		id = r.advisory
+	}
+	return f.Ecosystem + "\x00" + groupName(f) + "\x00" + id
+}
+
+// Compare lists what B fixed, what it added and what is still open, from
+// two scans matched against the same data. A vulnerability is matched by its
+// package and id whatever the version, and counted as the report's rows
+// are, once per package version: a fixed one by its versions in A, a new or
+// still open one by those in B, so the new and still open add up to B's open
+// vulnerabilities. va and vb are the versions each scan read, to say what a
+// package became.
+func Compare(a, b []findings.Finding, va, vb Versions) []Change {
+	sa, sb := sideOf(a, va), sideOf(b, vb)
+	var out []Change
+	add := func(kind string, s, other side, i int, otherName string) {
+		r, k := s.rows[i], s.keys[i]
+		f := s.list[r.members[0]]
+		c := Change{Kind: kind, Severity: r.severity, Ecosystem: f.Ecosystem, Package: r.pkg, ID: r.id, Others: r.others,
+			Advisory: r.advisory, KEV: r.kev, Where: r.locations, Fix: r.fix, inImages: r.inImages, inFiles: r.inFiles}
+		mine, theirs := []string{f.Version}, other.versionsOf(k, f)
+		if slices.Contains(theirs, f.Version) {
+			theirs = mine // the same version is on both sides
+		}
+		if kind == ChangeFixed {
+			c.A, c.B = mine, theirs
+		} else {
+			c.A, c.B = theirs, mine
+		}
+		if kind != ChangeOpen {
+			c.Note = otherNote(other, k, theirs, otherName)
+		}
+		out = append(out, c)
+	}
+	for i, r := range sa.rows {
+		if r.open && !sb.open[sa.keys[i]] {
+			add(ChangeFixed, sa, sb, i, "B")
+		}
+	}
+	for i, r := range sb.rows {
+		switch {
+		case !r.open:
+		case sa.open[sb.keys[i]]:
+			add(ChangeOpen, sb, sa, i, "A")
+		default:
+			add(ChangeNew, sb, sa, i, "A")
+		}
+	}
+	rank := map[string]int{ChangeFixed: 0, ChangeNew: 1, ChangeOpen: 2}
+	sort.SliceStable(out, func(i, j int) bool {
+		x, y := out[i], out[j]
+		if x.Kind != y.Kind {
+			return rank[x.Kind] < rank[y.Kind]
+		}
+		if x.Severity != y.Severity {
+			return x.Severity > y.Severity
+		}
+		if x.Package != y.Package {
+			return x.Package < y.Package
+		}
+		return x.ID < y.ID
+	})
+	return out
+}
+
+// otherNote says why a vulnerability open on one side is not open on the
+// other: found there but not open (not shipped, not affected), or no such
+// package there. An upgrade needs no note: the versions show it.
+func otherNote(other side, key string, versions []string, name string) string {
+	for i, r := range other.rows {
+		if other.keys[i] == key {
+			return r.fix + " in " + name
+		}
+	}
+	if len(versions) == 0 {
+		return "no such package in " + name
+	}
+	return ""
+}
+
+// versionText names a package's versions on one side.
+func versionText(v []string) string {
+	switch len(v) {
+	case 0:
+		return "none"
+	case 1, 2:
+		out := make([]string, len(v))
+		for i, x := range v {
+			out[i] = displayVersion(x)
+		}
+		return strings.Join(out, ", ")
+	}
+	return strconv.Itoa(len(v)) + " versions"
+}
+
+func (c Change) versions() string {
+	if slices.Equal(c.A, c.B) {
+		return versionText(c.A) + " → same"
+	}
+	return versionText(c.A) + " → " + versionText(c.B)
+}
+
+func (c Change) idText() string {
+	return idText(row{id: c.ID, others: c.Others, kev: c.KEV})
+}
+
+func (c Change) where(p painter) string {
+	parts := []string{c.Ecosystem}
+	if c.Advisory != "" && c.Ecosystem == "rpm" {
+		parts = append(parts, p.link(URL(c.Advisory), c.Advisory))
+	}
+	if len(c.Where) > 0 {
+		parts = append(parts, locationText(row{locations: c.Where, inImages: c.inImages, inFiles: c.inFiles}))
+	}
+	if c.Note != "" {
+		parts = append(parts, c.Note)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// DiffText is the comparison's result line: how many vulnerabilities B
+// fixed, added and still has.
+func DiffText(d Diff) string {
+	fixed, added, open := d.Count()
+	return display.Count(fixed) + " fixed · " + display.Count(added) + " new · " + display.Count(open) + " still open"
+}
+
+// DiffTerminal prints a comparison: the two sides and the data both were
+// matched against, then the fixed, new and still open vulnerabilities by
+// severity, and the result line. Lines longer than width columns are cut.
+func DiffTerminal(w io.Writer, color bool, width int, d Diff) error {
+	p := painter(color)
+	var b strings.Builder
+	b.WriteString("\n  " + p.paint(ansiBold, "Diff") + p.paint(ansiDim, " · both "+d.Matched) + "\n")
+	for _, s := range []struct {
+		name string
+		h    Header
+	}{{"A", d.A}, {"B", d.B}} {
+		line := "  " + p.paint(ansiBold, s.name) + "  " + s.h.Title
+		if len(s.h.Details) > 0 {
+			line += p.paint(ansiDim, " · "+strings.Join(s.h.Details, " · "))
+		}
+		b.WriteString(line + "\n")
+	}
+	sevW, pkgW, verW, idW := len("Severity"), len("Package"), len("A → B"), len("Vulnerability")
+	for _, c := range d.Changes {
+		pkgW = max(pkgW, utf8.RuneCountInString(c.Package))
+		verW = max(verW, utf8.RuneCountInString(c.versions()))
+		idW = max(idW, utf8.RuneCountInString(c.idText()))
+	}
+	pkgW, verW, idW = min(pkgW, 30), min(verW, 40), min(idW, 30)
+	if len(d.Changes) > 0 {
+		b.WriteString("\n" + p.paint(ansiDim, "    "+pad("Severity", sevW)+"  "+pad("Package", pkgW)+"  "+pad("A → B", verW)+"  "+pad("Vulnerability", idW)+"  Found in") + "\n")
+	}
+	titles := map[string]string{ChangeFixed: "Fixed in B", ChangeNew: "New in B", ChangeOpen: "Still open"}
+	for _, kind := range []string{ChangeFixed, ChangeNew, ChangeOpen} {
+		var group []Change
+		for _, c := range d.Changes {
+			if c.Kind == kind {
+				group = append(group, c)
+			}
+		}
+		b.WriteString("\n  " + p.paint(ansiBold, titles[kind]) + " " + display.Count(len(group)) + "\n")
+		for _, c := range group {
+			id := p.link(URL(c.ID), c.idText()) + strings.Repeat(" ", max(0, idW-utf8.RuneCountInString(c.idText())))
+			sev := p.paint(severityColor(c.Severity), pad(c.Severity.String(), sevW))
+			line := "    " + sev + "  " + pad(c.Package, pkgW) + "  " + pad(c.versions(), verW) + "  " + id + "  " + c.where(p)
+			if kind == ChangeOpen {
+				line = p.paint(ansiDim, line)
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	_, added, _ := d.Count()
+	mark, code := "✓", ansiBold+ansiGreen
+	if added > 0 {
+		mark, code = "!", ansiYellow
+	}
+	b.WriteString("\n" + p.paint(code, "  "+mark+" "+DiffText(d)) + "\n")
+	out := b.String()
+	if width > 0 {
+		lines := strings.Split(out, "\n")
+		for i, l := range lines {
+			lines[i] = clip(l, width)
+		}
+		out = strings.Join(lines, "\n")
+	}
+	if _, err := io.WriteString(w, out); err != nil {
+		return fmt.Errorf("write diff: %w", err)
+	}
+	return nil
+}
+
+// DiffTSVHeader names the columns of a comparison's TSV output.
+var DiffTSVHeader = []string{"change", "severity", "id", "other_ids", "ecosystem", "package", "versions_a", "versions_b", "note", "kev", "advisory", "fix", "found_in", "url"}
+
+// DiffTSV prints one tab-separated row per vulnerability of a comparison,
+// with a header row. Lists are comma-separated.
+func DiffTSV(w io.Writer, d Diff) error {
+	var b strings.Builder
+	b.WriteString(strings.Join(DiffTSVHeader, "\t") + "\n")
+	for _, c := range d.Changes {
+		fields := []string{c.Kind, strings.ToLower(c.Severity.String()), c.ID, strconv.Itoa(c.Others), c.Ecosystem, c.Package,
+			strings.Join(c.A, ","), strings.Join(c.B, ","), c.Note, strconv.FormatBool(c.KEV), c.Advisory, c.Fix, strings.Join(c.Where, ","), URL(c.ID)}
+		for i := range fields {
+			fields[i] = clean(fields[i])
+		}
+		b.WriteString(strings.Join(fields, "\t") + "\n")
+	}
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		return fmt.Errorf("write diff: %w", err)
+	}
+	return nil
+}

@@ -91,7 +91,7 @@ func init() {
 		return err
 	}
 	addScan(root)
-	root.AddCommand(updateCommand(), scanCommand(), rescanCommand(), reportCommand())
+	root.AddCommand(updateCommand(), scanCommand(), diffCommand(), rescanCommand(), reportCommand())
 }
 
 // notACommand refuses a first argument that looks like a mistyped command,

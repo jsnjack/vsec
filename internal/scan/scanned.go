@@ -217,6 +217,10 @@ func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package) {
 		// where its SBOM came from.
 		o.Roots[i].SBOM, o.Roots[i].Saved, o.Roots[i].Key, o.Roots[i].Archive = r.SBOM, r.Saved, r.Key, r.Archive
 	}
+	if o.Versions == nil {
+		o.Versions = report.Versions{}
+	}
+	o.Versions.Add(pkgs)
 	if !slices.ContainsFunc(o.Files, func(f report.File) bool { return f.Location == r.Location }) {
 		o.Files = append(o.Files, packageFiles(r.Location, kind, pkgs)...)
 	}

@@ -1,0 +1,80 @@
+# vsec diff
+
+`vsec diff A B` scans two targets and prints the vulnerabilities B fixed,
+those it added and those still open. A and B are any targets `vsec scan`
+takes ([scan.md](scan.md#targets)):
+
+```
+vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
+vsec diff github.com/acme/shop@v1.4.1 github.com/acme/shop@v1.4.2
+vsec diff github.com/acme/shop@main .        # the working copy against main
+```
+
+[TOC]
+
+## Both sides on the same data
+
+Findings are never stored. A scan keeps each target's SBOM when the target
+has a key that fixes its contents (an image digest, a commit, a file's
+SHA-256), and every scan matches the SBOMs against the newest vulnerability
+data again. `diff` scans A, then B, with the same data, so each difference is
+in what the targets contain, not in what was known when each was first
+scanned: a CVE published between the two releases is open in both, not new
+in B.
+
+A side whose SBOMs are saved is read from the archive: two releases of 24
+images each take about 20 seconds, registry lookups included. Anything else
+is read now, as `vsec scan` reads it.
+
+Stored results were considered and dropped: a stored list of findings is out
+of date the day after, and comparing two stored lists mixes the data's
+changes into the product's.
+
+## What it prints
+
+```
+  Diff · both matched 2026-12-10 16:20 UTC against the data of 2026-12-10 13:31 UTC
+  A  images.example.com/shop/*-production:v1.4.1 · 24 images found in images.example.com by tag v1.4.1 · 24 SBOMs from the archive
+  B  images.example.com/shop/*-production:v1.4.2 · 24 images found in images.example.com by tag v1.4.2 · 24 SBOMs from the archive
+
+    Severity  Package              A → B                          Vulnerability            Found in
+
+  Fixed in B 32
+    High      aiohttp              3.14.3 → 3.14.4                CVE-2026-111064          python · console_api, django
+    Medium    rpm-sequoia          1.10.3-1.fc44 → 1.10.3-2.fc44  CVE-2026-115835 +5 more  rpm · FEDORA-2026-7f01dfa506 · frontend and 23 other images
+
+  New in B 0
+
+  Still open 42
+    Critical  golang.org/x/net     v0.59.0 → same                 CVE-2026-78663           go · proxy and 4 other images
+
+  ✓ 32 fixed · 0 new · 42 still open
+```
+
+- **A vulnerability is matched by its package and id**, whatever the
+  package's version, so an upgrade that still has it is still open, with
+  both versions. RPMs are matched by their advisory, and the binary packages
+  of one source package (curl and libcurl) together, as the report groups
+  them.
+- **Counts are of vulnerabilities**, the rows of the HTML report: one
+  package version and one vulnerability. A fixed one counts by its versions
+  in A; a new or still open one by those in B, so new and still open add up
+  to what `vsec B` reports as open.
+- **`A → B`** gives the package's versions on each side: `none` where the
+  side has no such package, `same` where both have the version.
+- **Found in** names the locations: in A for a fixed vulnerability,
+  otherwise in B. It adds why one that is not open on the other side is not:
+  `not shipped in B`, `not affected in B`, or `no such package in B`.
+- The result line is `!` when B added a vulnerability, `✓` otherwise. Still
+  open ones are dim.
+
+Without a terminal, as in CI, `diff` prints TSV on stdout, one row per
+vulnerability with the column `change` (`fixed`, `new`, `open`), and the
+result as logfmt on stderr ([ci.md](ci.md#diff)). `--format tsv` prints TSV
+on a terminal too. The exit status is 0 also when B added vulnerabilities.
+
+## Later
+
+- An HTML page.
+- A release saved with `--as` as a side (`shop@v1.4.1`); until then, name its
+  repository and images.

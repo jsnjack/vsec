@@ -9,7 +9,7 @@ documents describe how they fit; this list keeps them in one place.
 | `report --as-of DATE` | What was known about a release on a date |
 | `report --shipped` | Only findings in what ships |
 | `explain <vuln-id>` | Every release with a vulnerability, all its ids, a timeline |
-| `diff <product> <a> <b>` | Vulnerabilities fixed and introduced between two releases |
+| `diff` of saved releases and an HTML page | `vsec diff shop@v1.4.1 shop@v1.4.2`; [diff.md](diff.md#later) |
 | `answer <product> <release> <scan-file>` | One answer with evidence per row of a customer's scanner report |
 | `drift <product> <release>` | Differences between images and lockfiles at the same commit |
 | `trend <product>` | Open findings per release over time |
