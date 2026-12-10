@@ -122,7 +122,7 @@ socket or Docker API access is needed. Local images are never saved.
 ## Repositories at a ref
 
 `REPO@REF` scans a repository's lockfiles, requirements and Go modules at a
-tag, a branch or a commit, without a clone of yours:
+tag, a branch or a commit, without a local clone:
 
 ```
 vsec github.com/acme/shop@v1.4.2          # a tag
@@ -139,7 +139,7 @@ vsec https://github.com/acme/shop@v1.4.2  # HTTPS, for a public repository
 2. **vsec's own clone.** Each repository has one bare, shallow clone in
    `~/.cache/vsec/git/<host>/<path>.git`, such as
    `~/.cache/vsec/git/github.com/acme/shop.git`. vsec never reads, fetches into
-   or changes a clone of yours.
+   or changes other clones of it.
 3. **The ref.** A tag is looked up before a branch of the same name. Only its
    commit is fetched, without history (`git fetch --depth=1`), so the first
    scan of a large repository downloads one tree. A tag or commit the clone

@@ -1,6 +1,6 @@
 <h1 align="center">vsec</h1>
 
-<p align="center"><strong>Known vulnerabilities in every release you ship.</strong><br>
+<p align="center"><strong>Known vulnerabilities in every release.</strong><br>
 Each release is inventoried once and rescanned daily, without pulling its images again.</p>
 
 <p align="center">
@@ -97,9 +97,9 @@ on disk and a repository at a ref show what the code pulls in; images show
 what customers run. A release is the two saved together with `--as`, and its
 findings are the ones to answer a customer's report with.
 
-| You want to know | Run | Where | Saved |
+| To find out | Run | Where | Saved |
 | --- | --- | --- | --- |
-| What your working copy would ship | `vsec` | In a clone | As the commit, when the clone is clean |
+| What the working copy contains | `vsec` | In a clone | As the commit, when the clone is clean |
 | What a repository pulls in at a tag, branch or commit | `vsec github.com/acme/app@v1.2.0` | Anywhere | As the commit |
 | What one image contains | `vsec registry.example.com/app/web:v1.2.0` | Anywhere | By digest |
 | What every image of a release contains | `vsec 'registry.example.com/app/*:v1.2.0'` | Anywhere | Each by digest |
@@ -173,7 +173,7 @@ not counted as open.
 ### Releases and history
 
 `REPO@REF` fetches only the commit, without history, into vsec's own bare
-clone of the repository, and never touches a clone of yours. A tag or commit
+clone of the repository, and never touches other clones of it. A tag or commit
 is fetched once and a branch on every scan; several vsec processes share the
 clone, and a clone unused for 14 days is deleted. Images already in the
 archive are not fetched again; the others are fetched 4 at a time.

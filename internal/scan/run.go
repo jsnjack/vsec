@@ -268,7 +268,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 		out.Policy = product.Policy
 		if origin != "" {
 			tag := cmp.Or(gitrepo.LatestTag(ctx, top, product.ReleaseTags), "<tag>")
-			out.Hints = append(out.Hints, fmt.Sprintf("This scanned the files of your working copy. A release with its images: vsec %s@%s 'REGISTRY/PATH/*:%s' --as %s@%s",
+			out.Hints = append(out.Hints, fmt.Sprintf("This scanned the files of the working copy. A release with its images: vsec %s@%s 'REGISTRY/PATH/*:%s' --as %s@%s",
 				config.NormalizeRemote(origin), tag, tag, product.Name, tag))
 		}
 		changes, err := gitrepo.Changes(ctx, top)

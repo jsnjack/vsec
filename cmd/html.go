@@ -82,7 +82,7 @@ func writeHTML(h report.Header, list []findings.Finding, page report.Page, name 
 	writeStderr(mark, text)
 	where := "open it in a browser"
 	if err := openBrowser(path); err == nil {
-		where = "opened in your browser"
+		where = "opened in the browser"
 	}
 	_, err = fmt.Fprintf(stdout, "  Report %s · %s\n", fileLink(path), where)
 	return err

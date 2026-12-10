@@ -104,7 +104,7 @@ func notACommand(c *cobra.Command, args []string) error {
 		return nil
 	}
 	if names := c.SuggestionsFor(args[0]); len(names) > 0 {
-		return fmt.Errorf("unknown command %q for %q\n\nDid you mean this?\n\t%s\n\nTo scan it as a target, give it a prefix, such as registry:%s",
+		return fmt.Errorf("unknown command %q for %q\n\nThe nearest command:\n\t%s\n\nTo scan it as a target, give it a prefix, such as registry:%s",
 			args[0], c.CommandPath(), strings.Join(names, "\n\t"), args[0])
 	}
 	return nil

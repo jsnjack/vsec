@@ -37,11 +37,11 @@
   const AFF_NOTE = { called: "code called", linked: "code in the binary", unknown: "code not checked", unused: "code not used", "not-shipped": "tests or development", "not-used": "on disk, nothing uses it", rejected: "CVE rejected" };
   const AFF_CHIP = { called: "Confirmed", linked: "Likely", unknown: "Unknown", unused: "Code not used", "not-shipped": "Not shipped", "not-used": "Not used", rejected: "CVE rejected" };
   const AFF_HINT = {
-    called: "govulncheck traced a call from your Go code to the vulnerable function: the product uses it.",
+    called: "govulncheck traced a call from the product's Go code to the vulnerable function: the product uses it.",
     linked: "The Go binary contains the vulnerable function. The Go linker leaves out code that nothing can reach, so it is probably used, but govulncheck cannot tell from a binary whether it is called. A scan of the source can confirm it.",
     unknown: "Nothing checked whether the product uses the vulnerable code; only the installed version is in the advisory's vulnerable range. vsec checks code only for Go, with govulncheck, and only for advisories in the Go vulnerability database: Python and npm advisories do not name the vulnerable function. Treat it as affected until someone checks.",
     unused: "govulncheck found that the product does not use the vulnerable code: the binary does not contain the function, or the source never calls it.",
-    "not-shipped": "Used only for tests, development or the build: a development dependency, a Go module only tests use, or a file listed in not_shipped in .vsec.toml. What you ship does not contain it.",
+    "not-shipped": "Used only for tests, development or the build: a development dependency, a Go module only tests use, or a file listed in not_shipped in .vsec.toml. The product does not contain it.",
     "not-used": "On this host but not used: a kernel that is installed but does not run, or a directory nothing loads, such as one an RPM upgrade moved aside or the packages of a Python version the host no longer has.",
     rejected: "Whoever assigned the CVE withdrew it, for example as a duplicate or as no vulnerability.",
   };
@@ -52,7 +52,7 @@
   const KIND_CHIP = { repo: "Repo", image: "Images", file: "Files", host: "Host" };
   const KIND_HINT = {
     repo: "Found in the repository's lockfiles and go.mod files: what the code requires at the scanned commit. A package only here may never reach an image.",
-    image: "Found in a container image: what you ship, including the distribution's packages, which no lockfile lists.",
+    image: "Found in a container image, including the distribution's packages, which no lockfile lists.",
     file: "Found in a single file or SBOM given to the scan.",
     host: "Found on the running system: its RPMs, and the binaries and packages installed outside them.",
   };
@@ -72,7 +72,7 @@
     "hard to exploit": "The attack depends on conditions the attacker does not control, such as winning a race or knowing a secret (CVSS attack complexity high, or attack requirements present).",
     "reaches beyond the vulnerable component": "A successful attack affects other components too, such as a browser that runs injected script, or an escape from a sandbox (CVSS scope changed).",
   };
-  const GENERAL = "This describes the vulnerability wherever it occurs, not your product: the Affected column says whether your product uses the vulnerable code.";
+  const GENERAL = "This describes the vulnerability wherever it occurs, not this product: the Affected column says whether the product uses the vulnerable code.";
   // accessHint explains who can attack and what else the attack needs.
   function accessHint(x) {
     return [x.access + ": " + (ACCESS_HINT[x.access] || ""), ...(x.conditions || []).map((c) => c + ": " + (CONDITION_HINT[c] || "")), GENERAL].join("\n");
@@ -592,9 +592,9 @@
     const settings = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => settings.append(el("dt", { text: term }), el("dd", null, ...value));
     add("Severity", "The rating of the record that matched: the distribution's own for its packages, GitHub's for a GHSA, NVD's otherwise. Hover it to see who rated it. The CVSS base score sits beside it; a score in another band names its source, such as NVD 6.5.");
-    add("Impact", "From the CVSS vector, so it describes the vulnerability wherever it occurs, not your product. What an attack could do: full compromise, disclosure, tampering, denial of service, or partial forms of them. Who can attack: remote, unauthenticated (anyone who can send it data over a network, without a login or anyone's help); remote, needs login; remote, needs user action; adjacent network; local; physical. Hover the words for more.");
-    add("Affected", "How strongly your product is affected. Confirmed: govulncheck traced a call from your Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. Unknown: nothing checked the code, and only the installed version is in the vulnerable range; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
-    add("Found in", "Where the scan found it, by kind. repo: the repository's lockfiles and go.mod files at the scanned commit, which is what the code requires, including packages that never reach an image. image: a container image from the registry, which is what you ship, including the distribution's packages. file: a single file or SBOM. A release scan reads the repository and every image of the release; the Repo and Images chips show one side.");
+    add("Impact", "From the CVSS vector, so it describes the vulnerability wherever it occurs, not this product. What an attack could do: full compromise, disclosure, tampering, denial of service, or partial forms of them. Who can attack: remote, unauthenticated (anyone who can send it data over a network, without a login or anyone's help); remote, needs login; remote, needs user action; adjacent network; local; physical. Hover the words for more.");
+    add("Affected", "How strongly the product is affected. Confirmed: govulncheck traced a call from its Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. Unknown: nothing checked the code, and only the installed version is in the vulnerable range; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
+    add("Found in", "Where the scan found it, by kind. repo: the repository's lockfiles and go.mod files at the scanned commit, which is what the code requires, including packages that never reach an image. image: a container image from the registry, including the distribution's packages. file: a single file or SBOM. A release scan reads the repository and every image of the release; the Repo and Images chips show one side.");
     add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
     add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
       ? "known exploited counts as likely, EPSS of at least " + percent(POSSIBLE) + " as possible"
