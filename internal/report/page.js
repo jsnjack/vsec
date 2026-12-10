@@ -926,6 +926,12 @@
   $("findings").classList.toggle("no-found", !rows.some((r) => foundCount(r)));
 
   loadHash();
+  // --ecosystem opens the page with those ecosystems selected; a link with
+  // filters of its own, or Clear filters, shows the others.
+  if (!location.hash && D.ecosystems) {
+    state.eco = new Set(ecosystems.filter((e) => D.ecosystems.includes(e)));
+    saveHash();
+  }
   renderStatic();
   render();
 })();

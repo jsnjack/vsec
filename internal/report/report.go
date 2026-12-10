@@ -24,6 +24,37 @@ type Header struct {
 	Unit    string   // what locations are, such as "locations"; "" leaves the count out
 	Notes   []string // failures and warnings, listed in the CI summary
 	Files   []File   // what a source scan read, for the Scanned section
+	// Ecosystems are the ecosystems --ecosystem shows; nil shows all. The
+	// HTML page holds every row and opens with these selected.
+	Ecosystems []string
+	// HiddenOpen counts the open findings in other ecosystems, which the
+	// table, the TSV and the summary leave out.
+	HiddenOpen int
+}
+
+// FilterEcosystems keeps the findings in ecosystems and counts the open ones it
+// leaves out. No ecosystems keeps every finding.
+func FilterEcosystems(list []findings.Finding, ecosystems []string) ([]findings.Finding, int) {
+	if len(ecosystems) == 0 {
+		return list, 0
+	}
+	var kept, left []findings.Finding
+	for _, f := range list {
+		if slices.Contains(ecosystems, f.Ecosystem) {
+			kept = append(kept, f)
+		} else {
+			left = append(left, f)
+		}
+	}
+	return kept, Count(left).Open
+}
+
+// HiddenText says how many open findings --ecosystem left out, or "".
+func HiddenText(h Header) string {
+	if h.HiddenOpen == 0 {
+		return ""
+	}
+	return display.Plural(h.HiddenOpen, "open findings") + " in other ecosystems not shown"
 }
 
 // File is one file or base image a source scan found.
@@ -662,6 +693,9 @@ func resultLine(p painter, h Header, c Counts) string {
 	if c.NotPresent > 0 {
 		extra = append(extra, display.Count(c.NotPresent)+" not affected (vulnerable code not used)")
 	}
+	if t := HiddenText(h); t != "" {
+		extra = append(extra, t)
+	}
 	if len(extra) > 0 {
 		text += " · " + strings.Join(extra, " · ")
 	}
@@ -753,6 +787,13 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	}
 	if c.NotShipped > 0 || c.NotPresent > 0 {
 		fmt.Fprintf(&b, "Not counted: %s not shipped, %s not affected (vulnerable code not used).\n\n", display.Count(c.NotShipped), display.Count(c.NotPresent))
+	}
+	if len(h.Ecosystems) > 0 {
+		text := "Only " + strings.Join(h.Ecosystems, ", ")
+		if t := HiddenText(h); t != "" {
+			text += ": " + t
+		}
+		b.WriteString(mdEscape(text) + ".\n\n")
 	}
 	if len(h.Files) > 0 {
 		files, pkgs := scannedTotals(h.Files)

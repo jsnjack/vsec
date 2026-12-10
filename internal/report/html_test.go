@@ -309,3 +309,22 @@ func TestAffectedOf(t *testing.T) {
 		}
 	}
 }
+
+// The page holds every row and opens with the ecosystems of --ecosystem
+// selected, so a reader can clear the filter.
+func TestPageEcosystems(t *testing.T) {
+	d := pageDataOf(Header{Title: "app v1", Ecosystems: []string{"rpm"}, HiddenOpen: 1}, sample(), Page{})
+	if strings.Join(d.Ecosystems, ",") != "rpm" {
+		t.Errorf("ecosystems %v, want rpm", d.Ecosystems)
+	}
+	if len(d.Rows) != 4 {
+		t.Errorf("%d rows, want all 4 of every ecosystem", len(d.Rows))
+	}
+	data, err := json.Marshal(pageDataOf(Header{Title: "app"}, sample(), Page{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"ecosystems"`) {
+		t.Error("a page without --ecosystem names ecosystems to open with")
+	}
+}

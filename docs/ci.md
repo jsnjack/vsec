@@ -39,9 +39,15 @@ result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 hi
 | `cancelled` | Interrupted; the command exits 1 |
 | `progress` | A long task is still running |
 
+With `--ecosystem`, the `result=` line counts the findings of only those
+ecosystems and adds `ecosystems` (the names shown, `go` with `go-stdlib`) and
+`hidden_open`, the open findings in other ecosystems. `new` and `gone` still
+count every ecosystem, because they describe the saved history.
+
 ## stdout TSV
 
-One row per finding, all ecosystems, sorted by severity. Columns:
+One row per finding, sorted by severity: all ecosystems, or those
+`--ecosystem` names ([reports.md](reports.md#showing-some-ecosystems)). Columns:
 
 ```
 severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory url

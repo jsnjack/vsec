@@ -109,7 +109,9 @@ vsec report <product>@<release>   # open findings of a saved release
 Flags: the standard ones on the root command, `--config`/`-c`,
 `--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` on `scan`
 and `report`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report));
-and `--as product@version` on `scan`, to save its targets as one release
+`--ecosystem` on `scan` and `report`, to show only some ecosystems
+([docs/reports.md](docs/reports.md#showing-some-ecosystems)); and
+`--as product@version` on `scan`, to save its targets as one release
 ([docs/scan.md](docs/scan.md#releases)). `vsec` without a
 command is `vsec scan`, with the same targets and flags.
 
@@ -141,6 +143,11 @@ vsec reads the logins `podman login` and `docker login` already saved.
   (`product@version`, a bare tag, `images` templates, kind prefixes), and
   users could not tell which of several ways a scan had taken. A bare word is
   an error that lists the forms, never a guess.
+- `--ecosystem` filters what is shown, never what is read: inventories
+  are always taken whole, because `rescan` and releases need them whole, and
+  skipping catalogers would save little next to walking the files. The
+  output counts the open findings it left out, and the HTML page keeps every
+  row with the filter preselected, so a filtered report never looks complete.
 - `vsec` without a command is `vsec scan`, built from the same code
   (`cmd.addScan`), because scanning is the common use. A first argument that
   is no existing path and is one or two letters off a command name, such as

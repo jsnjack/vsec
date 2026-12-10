@@ -60,6 +60,33 @@ line.
   (tab-separated values) is for scripts and spreadsheets;
   `--format tsv` prints it on a terminal too.
 
+### Showing some ecosystems
+
+`--ecosystem` on `scan` (or `vsec` without a command) and `report` shows only
+the findings of the named ecosystems, such as the OS packages of an image
+when a customer's report covers only those:
+
+```
+vsec registry.example.com/shop/web:v1.4.2 --ecosystem rpm
+vsec report shop@v1.4.2 --ecosystem go,python
+```
+
+- It changes what is shown, never what is read: a scan reads and saves the
+  same inventories with or without it, because `rescan` and releases need
+  them whole.
+- The table, the TSV and the CI summary hold only those ecosystems. The
+  result line counts the open findings left out
+  (`1,255 open findings in other ecosystems not shown`), and so do the
+  summary and the `result=` line (`ecosystems=rpm hidden_open=1255`), so a
+  filtered report never looks complete.
+- The HTML report holds every row and opens with those ecosystems selected
+  in its Ecosystem filter; Clear filters shows the others.
+- The names are those of the ecosystem column: `rpm`, `python`, `npm`, `go`,
+  `go-stdlib` and the others in [inventory.md](inventory.md), or a Syft
+  package type such as `terraform`. `go` includes `go-stdlib`. Several are
+  separated by commas or given in several flags; an unknown name is an error
+  that lists them.
+
 ### The HTML report
 
 `--format html` on `scan` (or `vsec` without a command) or `report` writes
@@ -188,7 +215,7 @@ what the scan cannot check: requirements without a pinned version, manifests
 without a lockfile, a base image that could not be read or comes from a
 variable without a default.
 
-Other formats (JSON, CSV, OpenVEX) and filters come later
+Other formats (JSON, CSV, OpenVEX) and other filters come later
 ([roadmap.md](roadmap.md)).
 
 ## Later

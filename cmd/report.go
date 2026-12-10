@@ -23,6 +23,7 @@ import (
 
 func reportCommand() *cobra.Command {
 	var format string
+	var ecosystems []string
 	cmd := &cobra.Command{
 		Use:   "report <product>@<release>",
 		Short: "Print the open findings of a saved release",
@@ -35,12 +36,20 @@ On a terminal the findings are printed as a table; otherwise as TSV on stdout,
 with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format html writes a page to read in a browser: on a terminal it is saved
-under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
+under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.
+
+--ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and
+counts the open findings it left out. The HTML page keeps every row, filtered.`,
 		Example: `  vsec report shop@v1.4.2
-  vsec report shop@v1.4.2 --format html`,
+  vsec report shop@v1.4.2 --format html
+  vsec report shop@v1.4.2 --ecosystem go,python`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(c *cobra.Command, args []string) error {
 			if err := checkFormat(format); err != nil {
+				return err
+			}
+			eco, err := ecosystemsOf(ecosystems)
+			if err != nil {
 				return err
 			}
 			ctx := c.Context()
@@ -104,7 +113,8 @@ under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
 			if never > 0 {
 				details = append(details, display.Plural(never, "inventories")+" never matched")
 			}
-			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations"}
+			shown, hidden := report.FilterEcosystems(list, eco)
+			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations", Ecosystems: eco, HiddenOpen: hidden}
 			switch {
 			case format == formatHTML && display.Interactive(stdout):
 				page, err := releasePage(ctx, st, hist, product, r.Commit)
@@ -115,12 +125,12 @@ under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
 					return err
 				}
 			case format == "" && display.Interactive(stdout):
-				if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, list); err != nil {
+				if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, shown); err != nil {
 					return err
 				}
 			default:
-				c := report.Count(list)
-				fields := append([]any{"product", product, "release", release, "commit", r.Commit, "images", images, "artifacts", artifacts}, countFields(c)...)
+				c := report.Count(shown)
+				fields := append([]any{"product", product, "release", release, "commit", r.Commit, "images", images, "artifacts", artifacts}, countFields(c, h)...)
 				if !oldest.IsZero() {
 					fields = append(fields, "matched", oldest)
 				}
@@ -135,17 +145,18 @@ under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
 					if err := report.HTML(stdout, h, list, page); err != nil {
 						return err
 					}
-				} else if err := report.TSV(stdout, list); err != nil {
+				} else if err := report.TSV(stdout, shown); err != nil {
 					return err
 				}
 			}
-			if err := report.AppendSummary(h, list); err != nil {
+			if err := report.AppendSummary(h, shown); err != nil {
 				slog.Warn("write CI summary", "error", err)
 			}
 			return nil
 		},
 	}
 	addFormatFlag(cmd, &format)
+	addEcosystemFlag(cmd, &ecosystems)
 	return cmd
 }
 

@@ -410,6 +410,20 @@ var ecosystems = map[syftpkg.Type]string{
 	syftpkg.BinaryPkg:               inventory.Binary,
 }
 
+// IsEcosystem reports whether a finding can have the ecosystem e: one of
+// vsec's names, or a Syft package type vsec does not rename, such as terraform.
+func IsEcosystem(e string) bool {
+	if e == inventory.GoStdlib || e == inventory.Other {
+		return true
+	}
+	for _, t := range syftpkg.AllPkgs {
+		if ecosystemOf(t, "") == e {
+			return true
+		}
+	}
+	return false
+}
+
 // ecosystemOf names a package's ecosystem; a type vsec does not name keeps
 // Syft's name.
 func ecosystemOf(t syftpkg.Type, name string) string {

@@ -51,13 +51,18 @@ are printed as TSV on stdout, progress and the result as logfmt on stderr, and
 a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format html writes a page to read in a browser: on a terminal it is saved
-under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
+under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.
+
+--ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and
+counts the open findings it left out. It changes the output only: the scan
+reads and saves everything. The HTML page keeps every row, filtered.`,
 		Example: `  vsec scan                                         # the current directory
   vsec scan github.com/acme/shop@v1.4.2             # the repository at a tag
   vsec scan registry.example.com/shop/web:v1.4.2    # one image
   vsec scan 'registry.example.com/shop/*:v1.4.2'    # every image with the tag
   vsec scan github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2
-  vsec scan . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2   # in CI, in the checkout`,
+  vsec scan . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2   # in CI, in the checkout
+  vsec scan registry.example.com/shop/web:v1.4.2 --ecosystem rpm      # OS packages only`,
 	}
 	addScan(cmd)
 	return cmd
@@ -67,20 +72,26 @@ under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.`,
 // vsec scan and vsec without a command use it, so they cannot drift apart.
 func addScan(c *cobra.Command) {
 	var format, as string
+	var ecosystems []string
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if err := checkFormat(format); err != nil {
+			return err
+		}
+		eco, err := ecosystemsOf(ecosystems)
+		if err != nil {
 			return err
 		}
 		if len(args) == 0 {
 			args = []string{"."}
 		}
-		return runScan(c.Context(), args, format, as)
+		return runScan(c.Context(), args, format, as, eco)
 	}
 	addFormatFlag(c, &format)
 	c.Flags().StringVar(&as, "as", "", "Save the targets as one release, product@version")
+	addEcosystemFlag(c, &ecosystems)
 }
 
-func runScan(ctx context.Context, inputs []string, format, as string) error {
+func runScan(ctx context.Context, inputs []string, format, as string, ecosystems []string) error {
 	d := newDisplay()
 	product, version := "", ""
 	if as != "" {
@@ -121,14 +132,16 @@ func runScan(ctx context.Context, inputs []string, format, as string) error {
 		return fail(d, "Scan", err)
 	}
 	header := out.Header(data.Snapshot)
+	shown, hidden := report.FilterEcosystems(out.Findings, ecosystems)
+	header.Ecosystems, header.HiddenOpen = ecosystems, hidden
 	for _, w := range out.Warnings {
 		d.Warn(w, "")
 	}
 	for _, f := range out.Failures {
 		d.Warn(f, "")
 	}
-	c := report.Count(out.Findings)
-	fields := countFields(c)
+	c := report.Count(shown)
+	fields := countFields(c, header)
 	fields = append([]any{"target", out.Title, "kind", kind, "saved", out.Saved}, fields...)
 	if out.Saved {
 		fields = append(fields, "new", out.Changes.New, "gone", out.Changes.Gone)
@@ -145,7 +158,7 @@ func runScan(ctx context.Context, inputs []string, format, as string) error {
 		}
 	}
 	page.Kinds = out.Kinds
-	if err := printFindings(d, header, out.Findings, c, fields, len(out.Failures) > 0, format, name, page); err != nil {
+	if err := printFindings(d, header, out.Findings, shown, c, fields, len(out.Failures) > 0, format, name, page); err != nil {
 		return err
 	}
 	// What to run next, for a person: CI has its command already.
@@ -155,7 +168,7 @@ func runScan(ctx context.Context, inputs []string, format, as string) error {
 		}
 	}
 	header.Notes = append(append([]string{}, out.Failures...), out.Warnings...)
-	if err := report.AppendSummary(header, out.Findings); err != nil {
+	if err := report.AppendSummary(header, shown); err != nil {
 		slog.Warn("write CI summary", "error", err)
 	}
 	if len(out.Failures) > 0 {
@@ -185,15 +198,17 @@ func savedPage(ctx context.Context, env *scan.Env, out *scan.Outcome) (report.Pa
 // printFindings prints findings to stdout: a table on a terminal, where the
 // table's own result line ends the output, and TSV otherwise, with the result
 // as a logfmt line on stderr. --format html writes the HTML report instead,
-// named after name; --format tsv prints TSV on a terminal too.
-func printFindings(d *display.Display, h report.Header, list []findings.Finding, c report.Counts, fields []any, failed bool, format, name string, page report.Page) error {
+// named after name; --format tsv prints TSV on a terminal too. The table and
+// the TSV hold shown, the findings in the ecosystems of --ecosystem; the HTML
+// page holds all of list and opens with those ecosystems selected.
+func printFindings(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed bool, format, name string, page report.Page) error {
 	if format == formatHTML && display.Interactive(stdout) {
 		closeDisplay(d)
 		return writeHTML(h, list, page, name, failed)
 	}
 	if format == "" && display.Interactive(stdout) {
 		closeDisplay(d)
-		if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, list); err != nil {
+		if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, shown); err != nil {
 			return err
 		}
 		if failed {
@@ -201,7 +216,7 @@ func printFindings(d *display.Display, h report.Header, list []findings.Finding,
 		}
 		return nil
 	}
-	mark, text := display.OK, resultText(c)
+	mark, text := display.OK, resultText(c, h)
 	switch {
 	case failed:
 		mark, text = display.Failed, text+" · some parts could not be read"
@@ -212,7 +227,7 @@ func printFindings(d *display.Display, h report.Header, list []findings.Finding,
 	if format == formatHTML {
 		return report.HTML(stdout, h, list, page)
 	}
-	return report.TSV(stdout, list)
+	return report.TSV(stdout, shown)
 }
 
 // writeStderr prints a result line after a table on stdout.
@@ -222,16 +237,23 @@ func writeStderr(mark display.Mark, text string) {
 	}
 }
 
-// countFields are the counts of the logfmt result line.
-func countFields(c report.Counts) []any {
+// countFields are the counts of the logfmt result line, and the ecosystems
+// --ecosystem showed with the open findings it left out.
+func countFields(c report.Counts, h report.Header) []any {
 	fields := []any{"open", c.Open}
 	for s := findings.Critical; s >= findings.Unknown; s-- {
 		fields = append(fields, strings.ToLower(s.String()), c.BySeverity[s])
 	}
-	return append(fields, "kev", c.KEV, "not_shipped", c.NotShipped, "not_present", c.NotPresent)
+	fields = append(fields, "kev", c.KEV, "not_shipped", c.NotShipped, "not_present", c.NotPresent)
+	if len(h.Ecosystems) > 0 {
+		fields = append(fields, "ecosystems", strings.Join(h.Ecosystems, ","), "hidden_open", h.HiddenOpen)
+	}
+	return fields
 }
 
-func resultText(c report.Counts) string {
+// resultText is the result line without a terminal: the open findings by
+// severity, and those --ecosystem left out.
+func resultText(c report.Counts, h report.Header) string {
 	var parts []string
 	for s := findings.Critical; s >= findings.Unknown; s-- {
 		if n := c.BySeverity[s]; n > 0 {
@@ -241,6 +263,9 @@ func resultText(c report.Counts) string {
 	text := fmt.Sprintf("%d open findings", c.Open)
 	if len(parts) > 0 {
 		text += ": " + strings.Join(parts, ", ")
+	}
+	if t := report.HiddenText(h); t != "" {
+		text += " · " + t
 	}
 	return text
 }

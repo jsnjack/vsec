@@ -70,8 +70,9 @@ func writeHTML(h report.Header, list []findings.Finding, page report.Page, name 
 		_ = os.Remove(f.Name())
 		return werr
 	}
-	c := report.Count(list)
-	mark, text := display.OK, resultText(c)
+	shown, _ := report.FilterEcosystems(list, h.Ecosystems)
+	c := report.Count(shown)
+	mark, text := display.OK, resultText(c, h)
 	switch {
 	case failed:
 		mark, text = display.Failed, text+" · some parts could not be read; see the failed lines above"

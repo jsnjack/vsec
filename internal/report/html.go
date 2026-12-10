@@ -74,6 +74,8 @@ type pageData struct {
 	Files     []File            `json:"files,omitempty"`
 	URLs      map[string]string `json:"urls"`
 	Policy    pagePolicy        `json:"policy"`
+	// Ecosystems are the ecosystems the page opens with, from --ecosystem.
+	Ecosystems []string `json:"ecosystems,omitempty"`
 }
 
 // pagePolicy shows the settings in force: the EPSS from which the page counts
@@ -197,10 +199,11 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 			Open: c.Open, KEV: c.KEV, Fixable: c.Fixable, NotShipped: c.NotShipped,
 			NotPresent: c.NotPresent, Rejected: len(list) - c.Open - c.NotShipped - c.NotPresent, Locations: c.Locations, BySeverity: map[string]int{},
 		},
-		Rows:      []pageRow{},
-		Locations: []pageLocation{},
-		URLs:      map[string]string{},
-		Policy:    pagePolicy{EPSS: p.Policy.EPSS, Exposure: p.Policy.Exposure},
+		Rows:       []pageRow{},
+		Locations:  []pageLocation{},
+		URLs:       map[string]string{},
+		Policy:     pagePolicy{EPSS: p.Policy.EPSS, Exposure: p.Policy.Exposure},
+		Ecosystems: h.Ecosystems,
 	}
 	for s, n := range c.BySeverity {
 		d.Counts.BySeverity[severityKey(s)] = n

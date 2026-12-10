@@ -346,3 +346,48 @@ func TestURL(t *testing.T) {
 		}
 	}
 }
+
+// --ecosystem keeps the findings of the named ecosystems and counts only the
+// open ones it leaves out: a not-shipped or not-affected finding is no work
+// hidden from the reader.
+func TestFilterEcosystems(t *testing.T) {
+	kept, hidden := FilterEcosystems(sample(), []string{"rpm"})
+	if len(kept) != 2 || kept[0].Ecosystem != "rpm" || kept[1].Ecosystem != "rpm" {
+		t.Errorf("kept %+v, want the two rpm findings", kept)
+	}
+	if hidden != 1 {
+		t.Errorf("hidden %d, want 1: of the others only x/text is open", hidden)
+	}
+	if all, hidden := FilterEcosystems(sample(), nil); len(all) != len(sample()) || hidden != 0 {
+		t.Errorf("no ecosystems kept %d of %d, hid %d", len(all), len(sample()), hidden)
+	}
+}
+
+// The table and the summary say how many open findings --ecosystem left out,
+// so a filtered report never looks complete.
+func TestHiddenByEcosystem(t *testing.T) {
+	h := Header{Title: "app v1", Unit: "locations", Ecosystems: []string{"rpm"}, HiddenOpen: 1}
+	kept, _ := FilterEcosystems(sample(), h.Ecosystems)
+	var term bytes.Buffer
+	if err := Terminal(&term, false, 0, h, kept); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(term.String(), "2 open findings in 1 location · 1 with a fix · 1 open finding in other ecosystems not shown") {
+		t.Errorf("result line lacks the hidden count:\n%s", term.String())
+	}
+	var md bytes.Buffer
+	if err := Markdown(&md, h, kept); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md.String(), "Only rpm: 1 open finding in other ecosystems not shown.") {
+		t.Errorf("summary lacks the filter:\n%s", md.String())
+	}
+	h.HiddenOpen = 0
+	md.Reset()
+	if err := Markdown(&md, h, kept); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md.String(), "Only rpm.") {
+		t.Errorf("summary lacks the filter when nothing open is hidden:\n%s", md.String())
+	}
+}
