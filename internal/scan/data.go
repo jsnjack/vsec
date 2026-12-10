@@ -56,6 +56,10 @@ type Data struct {
 	mu      sync.Mutex
 	missing map[int]bool   // Fedora releases without data, reported once
 	stale   map[int]string // Fedora releases whose last sync is too old, and how old
+	// govulns holds a place for each govulncheck run, so that the binaries
+	// of one inventory, such as the 88 of a host, run in parallel while all
+	// inventories together run no more than Workers at a time.
+	govulns chan struct{}
 }
 
 // OpenData opens the data of the newest snapshot and refuses data older than the
@@ -83,7 +87,8 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(env.Store.DB()), GoDB: godb, store: env.Store, missing: map[int]bool{}, stale: stale}, nil
+	return &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(env.Store.DB()), GoDB: godb, store: env.Store, missing: map[int]bool{}, stale: stale,
+		govulns: make(chan struct{}, Workers)}, nil
 }
 
 // Close closes the Grype database.
@@ -183,17 +188,7 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 			out.Warnings = append(out.Warnings, w)
 		}
 	}
-	for _, g := range u.GoFiles {
-		fs, err := govuln.ScanBinary(ctx, d.GoDB, g.File)
-		if err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("govulncheck %s: %v", g.Path, err))
-			continue
-		}
-		for i := range fs {
-			fs[i].Location, fs[i].Paths = u.Location, []string{g.Path}
-		}
-		in.Govuln = append(in.Govuln, fs...)
-	}
+	in.Govuln, out.Warnings = d.scanGoFiles(ctx, u, out.Warnings)
 	in.Govuln = append(in.Govuln, u.Source...)
 	if len(u.Vendored) > 0 {
 		vf, err := d.Grype.MatchPackages(ctx, u.Vendored, u.Location)
@@ -210,6 +205,44 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		return out, err
 	}
 	return out, nil
+}
+
+// scanGoFiles runs govulncheck on each Go binary of u, in parallel within the
+// limit d.govulns sets, and adds a warning for each binary it cannot scan.
+func (d *Data) scanGoFiles(ctx context.Context, u unit, warnings []string) ([]findings.Finding, []string) {
+	results := make([][]findings.Finding, len(u.GoFiles))
+	errs := make([]error, len(u.GoFiles))
+	var wg sync.WaitGroup
+	for i, g := range u.GoFiles {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if d.govulns != nil {
+				select {
+				case d.govulns <- struct{}{}:
+					defer func() { <-d.govulns }()
+				case <-ctx.Done():
+					errs[i] = ctx.Err()
+					return
+				}
+			}
+			fs, err := govuln.ScanBinary(ctx, d.GoDB, g.File)
+			for j := range fs {
+				fs[j].Location, fs[j].Paths = u.Location, []string{g.Path}
+			}
+			results[i], errs[i] = fs, err
+		}()
+	}
+	wg.Wait()
+	var out []findings.Finding
+	for i, g := range u.GoFiles {
+		if errs[i] != nil {
+			warnings = append(warnings, fmt.Sprintf("govulncheck %s: %v", g.Path, errs[i]))
+			continue
+		}
+		out = append(out, results[i]...)
+	}
+	return out, warnings
 }
 
 // fedoraDistTag finds the Fedora release a package was built for in its
