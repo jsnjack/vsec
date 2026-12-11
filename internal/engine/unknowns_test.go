@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -219,5 +220,34 @@ func TestCatalogUnreadFiles(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An SBOM file that Syft wrote without a lockfile it could not parse says so.
+func TestSBOMUnreadFiles(t *testing.T) {
+	lockfile := file.NewCoordinates("/app/package-lock.json", "")
+	cases := []struct {
+		name     string
+		unknowns map[file.Coordinates][]string
+		wantErr  bool
+	}{
+		{"complete", nil, false},
+		{"a lockfile Syft could not parse", map[file.Coordinates][]string{lockfile: {"javascript-lock-cataloger: failed to parse package-lock.json file: unexpected EOF"}}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			s := &SBOM{s: &sbom.SBOM{Artifacts: sbom.Artifacts{Packages: syftpkg.NewCollection(), Unknowns: c.unknowns}}}
+			if err := s.Write(&buf); err != nil {
+				t.Fatal(err)
+			}
+			read, err := ReadSBOM(&buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := read.UnreadFiles(); (err != nil) != c.wantErr {
+				t.Errorf("UnreadFiles = %v, want an error: %v", err, c.wantErr)
+			}
+		})
 	}
 }

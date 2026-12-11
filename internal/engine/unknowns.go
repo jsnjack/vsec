@@ -76,6 +76,12 @@ func unreadFiles(s *sbom.SBOM) error {
 	return errors.Join(errs...)
 }
 
+// UnreadFiles returns an error naming each lockfile, manifest and package
+// database that the Syft run that wrote the SBOM could not read, as the
+// Catalog functions do. Syft JSON keeps what Syft could not read; other
+// formats do not, and give no error.
+func (s *SBOM) UnreadFiles() error { return unreadFiles(s.s) }
+
 func namesNoPackage(reason string) bool {
 	for _, r := range noPackageReasons {
 		if strings.HasPrefix(reason, r) {
