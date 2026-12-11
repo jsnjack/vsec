@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -54,7 +55,7 @@ func TestRecordFindings(t *testing.T) {
 	}{
 		{"first match", []string{"CVE-1", "CVE-2"}, Change{New: 2}, []string{"CVE-1", "CVE-2"}, []string{"CVE-1", "CVE-2"}},
 		{"one gone, one new", []string{"CVE-2", "CVE-3"}, Change{New: 1, Gone: 1, Kept: 1}, []string{"CVE-3"}, []string{"CVE-2", "CVE-3"}},
-		{"gone one is back", []string{"CVE-1", "CVE-2", "CVE-3"}, Change{New: 1, Kept: 2}, []string{"CVE-1"}, []string{"CVE-1", "CVE-2", "CVE-3"}},
+		{"gone one is back", []string{"CVE-1", "CVE-2", "CVE-3"}, Change{Reopened: 1, Kept: 2}, nil, []string{"CVE-1", "CVE-2", "CVE-3"}},
 		{"duplicates count once", []string{"CVE-1", "CVE-1"}, Change{Gone: 2, Kept: 1}, nil, []string{"CVE-1"}},
 	}
 	var snaps []*Snapshot
@@ -94,9 +95,9 @@ func TestRecordFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// CVE-1 went away in the second match and came back in the third, so its
-	// history starts again there.
-	if got, want := open[0].FirstSeen, snaps[2].ID; got != want {
+	// CVE-1 went away in the second match and came back in the third: the
+	// same vulnerability, so it keeps the first seen of the first match.
+	if got, want := open[0].FirstSeen, snaps[0].ID; got != want {
 		t.Errorf("CVE-1 first seen in snapshot %d, want %d", got, want)
 	}
 	if got, want := open[0].LastSeen, snaps[3].ID; got != want {
@@ -115,6 +116,109 @@ func TestRecordFindings(t *testing.T) {
 	}
 	if !oldest.Equal(snaps[3].Time) || never != 1 {
 		t.Errorf("oldest match %s, %d never matched; want %s, 1", oldest, never, snaps[3].Time)
+	}
+}
+
+// A finding keeps the first seen of every stored finding of the same package
+// version that shares an id with it, as when a GHSA gains a CVE id, which
+// becomes its primary id, or when it comes back after it was marked gone.
+func TestRecordFindingsKeepsFirstSeen(t *testing.T) {
+	type match struct {
+		id, version string
+		aliases     []string
+	}
+	ghsa := match{id: "GHSA-1", version: "4.17.20"}
+	withCVE := match{id: "CVE-1", version: "4.17.20", aliases: []string{"GHSA-1"}}
+	tests := []struct {
+		name         string
+		steps        [][]match
+		want         Change // of the last step
+		wantFirst    map[string]int
+		wantReopened map[string]int // id → step it came back in
+		wantRows     int
+	}{
+		{"a CVE id added to a GHSA", [][]match{{ghsa}, {withCVE}},
+			Change{Kept: 1}, map[string]int{"CVE-1": 0}, nil, 1},
+		{"the GHSA primary again", [][]match{{withCVE}, {ghsa}},
+			Change{Kept: 1}, map[string]int{"GHSA-1": 0}, nil, 1},
+		{"a GHSA split into two CVEs", [][]match{{{id: "GHSA-1", version: "4.17.20", aliases: []string{"CVE-1", "CVE-2"}}},
+			{withCVE, {id: "CVE-2", version: "4.17.20", aliases: []string{"GHSA-1"}}}},
+			Change{Kept: 2}, map[string]int{"CVE-1": 0, "CVE-2": 0}, nil, 2},
+		{"back after it was gone", [][]match{{withCVE}, {}, {withCVE}},
+			Change{Reopened: 1}, map[string]int{"CVE-1": 0}, map[string]int{"CVE-1": 2}, 1},
+		{"back under a new id after it was gone", [][]match{{ghsa}, {}, {withCVE}},
+			Change{Reopened: 1}, map[string]int{"CVE-1": 0}, map[string]int{"CVE-1": 2}, 1},
+		{"another version is another finding", [][]match{{ghsa}, {{id: "CVE-1", version: "4.17.21", aliases: []string{"GHSA-1"}}}},
+			Change{New: 1, Gone: 1}, map[string]int{"CVE-1": 1}, nil, 2},
+		{"unrelated ids stay apart", [][]match{{{id: "CVE-1", version: "4.17.20"}}, {{id: "CVE-2", version: "4.17.20"}}},
+			Change{New: 1, Gone: 1}, map[string]int{"CVE-2": 1}, nil, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := openTest(t)
+			if err := st.SaveInventory(ctx, Inventory{ID: "image:sha256:aa", Kind: "image", Digest: "sha256:aa"}); err != nil {
+				t.Fatal(err)
+			}
+			base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			stepOf := map[int64]int{}
+			var ch Change
+			for i, step := range tt.steps {
+				snap := snapshot(t, st, base.Add(time.Duration(i)*24*time.Hour), fmt.Sprint(i))
+				stepOf[snap.ID] = i
+				var list []findings.Finding
+				for _, m := range step {
+					f := finding(m.id)
+					f.Version, f.Aliases = m.version, m.aliases
+					list = append(list, f)
+				}
+				var err error
+				if ch, err = st.RecordFindings(ctx, "image:sha256:aa", snap, list); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ch.Added = nil
+			if !reflect.DeepEqual(ch, tt.want) {
+				t.Errorf("change %+v, want %+v", ch, tt.want)
+			}
+			open, err := st.OpenFindings(ctx, []string{"image:sha256:aa"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := map[string]int{}
+			for _, h := range open {
+				first[h.ID] = stepOf[h.FirstSeen]
+			}
+			if !reflect.DeepEqual(first, tt.wantFirst) {
+				t.Errorf("first seen in step %v, want %v", first, tt.wantFirst)
+			}
+			reopened := map[string]int{}
+			rows, err := st.DB().QueryContext(ctx, `SELECT vuln_id, reopened_at FROM findings WHERE reopened_at IS NOT NULL`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeRows(rows)
+			for rows.Next() {
+				var id string
+				var at int64
+				if err := rows.Scan(&id, &at); err != nil {
+					t.Fatal(err)
+				}
+				reopened[id] = stepOf[at]
+			}
+			if len(reopened) > 0 || len(tt.wantReopened) > 0 {
+				if !reflect.DeepEqual(reopened, tt.wantReopened) {
+					t.Errorf("reopened in step %v, want %v", reopened, tt.wantReopened)
+				}
+			}
+			var n int
+			if err := st.DB().QueryRowContext(ctx, `SELECT count(*) FROM findings`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != tt.wantRows {
+				t.Errorf("%d rows in the history, want %d", n, tt.wantRows)
+			}
+		})
 	}
 }
 

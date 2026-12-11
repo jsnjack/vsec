@@ -55,8 +55,8 @@ func TestDetailsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestOpenAddsColumns opens a store created before fix_date and severity_from
-// existed.
+// TestOpenAddsColumns opens a store created before fix_date, severity_from
+// and reopened_at existed.
 func TestOpenAddsColumns(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vsec.db")
@@ -79,7 +79,7 @@ func TestOpenAddsColumns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, column := range []string{"fix_date", "severity_from"} {
+		for _, column := range []string{"fix_date", "severity_from", "reopened_at"} {
 			var n int
 			if err := st.DB().QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('findings') WHERE name = ?`, column).Scan(&n); err != nil {
 				t.Fatal(err)

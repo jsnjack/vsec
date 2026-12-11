@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS findings (
 	first_seen     INTEGER NOT NULL REFERENCES snapshots(id),
 	last_seen      INTEGER NOT NULL REFERENCES snapshots(id),
 	gone_at        INTEGER REFERENCES snapshots(id),
+	reopened_at    INTEGER REFERENCES snapshots(id),
 	PRIMARY KEY (inventory_id, key)
 );
 CREATE INDEX IF NOT EXISTS findings_vuln ON findings(vuln_id);
@@ -182,6 +183,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 var addedColumns = []struct{ table, column, definition string }{
 	{"findings", "fix_date", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "severity_from", "TEXT NOT NULL DEFAULT ''"},
+	{"findings", "reopened_at", "INTEGER REFERENCES snapshots(id)"},
 }
 
 // addColumns adds the columns an older store lacks, in one transaction, so two

@@ -222,3 +222,12 @@ Each saved scan and each rescan uses the newest data snapshot. A finding that ap
 time gets that snapshot as first seen; every finding still present gets it as last seen.
 A finding that disappears keeps its last-seen snapshot, which with the release
 history gives "fixed in release" and time to fix.
+
+First seen never moves later, because deadlines count from it. A finding is
+one the history already holds when a stored finding of the same package
+version shares an id with it, open or gone: a GHSA that gains a CVE id, which
+becomes its primary id, keeps its first seen and replaces the stored row, and
+a GHSA split into two CVEs gives both its first seen. A finding that comes
+back after it was marked gone keeps its first seen too; the history records
+the snapshot it came back in, and the rescan line counts it as reopened, not
+new.

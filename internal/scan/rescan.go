@@ -95,6 +95,7 @@ func Rescan(ctx context.Context, env *Env, d *Data) (*RescanResult, error) {
 			res.Inventories++
 			g.ch.New += ch.New
 			g.ch.Gone += ch.Gone
+			g.ch.Reopened += ch.Reopened
 			res.New += ch.New
 			res.Gone += ch.Gone
 			for _, f := range ch.Added {
@@ -127,11 +128,14 @@ func finishGroup(g *rescanGroup) {
 	if g.releases > 0 {
 		text = display.Plural(g.releases, "releases") + " · " + text
 	}
-	fields := []any{"releases", g.releases, "inventories", len(g.ids), "new", g.ch.New, "gone", g.ch.Gone}
-	if g.ch.New+g.ch.Gone == 0 {
+	fields := []any{"releases", g.releases, "inventories", len(g.ids), "new", g.ch.New, "gone", g.ch.Gone, "reopened", g.ch.Reopened}
+	if g.ch.New+g.ch.Gone+g.ch.Reopened == 0 {
 		text += " · no change"
 	} else {
 		text += fmt.Sprintf(" · +%s · %d gone", display.Plural(g.ch.New, "findings"), g.ch.Gone)
+		if g.ch.Reopened > 0 {
+			text += fmt.Sprintf(" · %d reopened", g.ch.Reopened)
+		}
 	}
 	if len(g.failed) > 0 {
 		g.task.Fail(fmt.Errorf("%d of %d inventories failed: %s", len(g.failed), len(g.ids), g.failed[0]), "", fields...)

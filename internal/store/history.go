@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -174,64 +175,111 @@ func DataKey(snap *Snapshot) string {
 
 // Change counts what one matching run changed in an inventory's history.
 type Change struct {
-	New  int // findings seen for the first time
-	Gone int // findings no longer reported
-	Kept int // findings seen before and again now
+	New      int // findings seen for the first time
+	Gone     int // findings no longer reported
+	Kept     int // findings seen before and again now
+	Reopened int // findings reported again after they were marked gone
 
 	Added []findings.Finding // the new findings
 }
 
-// RecordFindings stores the findings of one inventory matched against a snapshot:
-// new findings get it as first seen, findings still present as last seen, and
-// findings no longer reported are marked gone.
+// storedFinding is a finding's row in the history, as far as recording needs it.
+type storedFinding struct {
+	key       string
+	pkg       string // ecosystem, package and version, as pkgVersion gives them
+	ids       []string
+	firstSeen int64
+	gone      bool
+}
+
+func pkgVersion(ecosystem, name, version string) string {
+	return ecosystem + "\x00" + name + "\x00" + version
+}
+
+// RecordFindings stores the findings of one inventory matched against a
+// snapshot. A finding is one already stored when a row of the same package
+// version shares an id with it, open or marked gone, so first seen never moves
+// later: a GHSA that gains a CVE id, which becomes its primary id, keeps the
+// row's first seen and replaces the row, and a finding that comes back after
+// it was marked gone keeps its first seen and records the snapshot it came
+// back in. Every finding gets the snapshot as last seen, and stored findings
+// no longer reported are marked gone.
 func (s *Store) RecordFindings(ctx context.Context, inventoryID string, snap *Snapshot, list []findings.Finding) (Change, error) {
 	var ch Change
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
-		existing := map[string]bool{}
-		rows, err := tx.QueryContext(ctx, `SELECT key FROM findings WHERE inventory_id = ? AND gone_at IS NULL`, inventoryID)
+		stored, err := storedFindings(ctx, tx, inventoryID)
 		if err != nil {
-			return fmt.Errorf("read findings of %s: %w", inventoryID, err)
-		}
-		for rows.Next() {
-			var k string
-			if err := rows.Scan(&k); err != nil {
-				closeRows(rows)
-				return fmt.Errorf("scan finding: %w", err)
-			}
-			existing[k] = true
-		}
-		err = rows.Err()
-		closeRows(rows)
-		if err != nil {
-			return fmt.Errorf("read findings: %w", err)
+			return err
 		}
 		if err := saveDetails(ctx, tx, list); err != nil {
 			return err
 		}
-		seen := map[string]bool{}
-		for _, f := range list {
-			key := f.Key()
-			if seen[key] {
-				continue
+		byKey := map[string]*storedFinding{}
+		byID := map[string][]*storedFinding{} // package version and id → rows
+		for i := range stored {
+			r := &stored[i]
+			byKey[r.key] = r
+			for _, id := range r.ids {
+				byID[r.pkg+"\x00"+id] = append(byID[r.pkg+"\x00"+id], r)
 			}
-			seen[key] = true
-			if existing[key] {
+		}
+		var unique []findings.Finding
+		listed := map[string]bool{}
+		for _, f := range list {
+			if key := f.Key(); !listed[key] {
+				listed[key] = true
+				unique = append(unique, f)
+			}
+		}
+		replaced := map[string]bool{} // rows now listed under another id
+		for _, f := range unique {
+			key := f.Key()
+			var prior []*storedFinding
+			if r := byKey[key]; r != nil {
+				prior = append(prior, r)
+			}
+			pkg := pkgVersion(f.Ecosystem, f.Package, f.Version)
+			for _, id := range append([]string{f.ID}, f.Aliases...) {
+				for _, r := range byID[pkg+"\x00"+id] {
+					if slices.Contains(prior, r) {
+						continue
+					}
+					prior = append(prior, r)
+					if !listed[r.key] {
+						replaced[r.key] = true
+					}
+				}
+			}
+			first, open := snap.ID, false
+			for _, r := range prior {
+				first = min(first, r.firstSeen)
+				open = open || !r.gone
+			}
+			reopened := len(prior) > 0 && !open
+			switch {
+			case open:
 				ch.Kept++
-			} else {
+			case reopened:
+				ch.Reopened++
+			default:
 				ch.New++
 				ch.Added = append(ch.Added, f)
 			}
-			if err := upsertFinding(ctx, tx, inventoryID, key, snap.ID, f); err != nil {
+			if err := upsertFinding(ctx, tx, inventoryID, key, first, snap.ID, reopened, f); err != nil {
 				return err
 			}
 		}
-		for key := range existing {
-			if seen[key] {
-				continue
-			}
-			ch.Gone++
-			if _, err := tx.ExecContext(ctx, `UPDATE findings SET gone_at = ? WHERE inventory_id = ? AND key = ?`, snap.ID, inventoryID, key); err != nil {
-				return fmt.Errorf("mark finding gone: %w", err)
+		for _, r := range stored {
+			switch {
+			case replaced[r.key]:
+				if _, err := tx.ExecContext(ctx, `DELETE FROM findings WHERE inventory_id = ? AND key = ?`, inventoryID, r.key); err != nil {
+					return fmt.Errorf("remove finding replaced by another id: %w", err)
+				}
+			case !listed[r.key] && !r.gone:
+				ch.Gone++
+				if _, err := tx.ExecContext(ctx, `UPDATE findings SET gone_at = ? WHERE inventory_id = ? AND key = ?`, snap.ID, inventoryID, r.key); err != nil {
+					return fmt.Errorf("mark finding gone: %w", err)
+				}
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO matched(inventory_id, snapshot_id, data_key) VALUES (?, ?, ?)`, inventoryID, snap.ID, DataKey(snap)); err != nil {
@@ -242,17 +290,48 @@ func (s *Store) RecordFindings(ctx context.Context, inventoryID string, snap *Sn
 	return ch, err
 }
 
-func upsertFinding(ctx context.Context, tx *sql.Tx, inventoryID, key string, snapshot int64, f findings.Finding) error {
+// storedFindings reads every finding of an inventory in the history, open or
+// marked gone.
+func storedFindings(ctx context.Context, tx *sql.Tx, inventoryID string) ([]storedFinding, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT key, ecosystem, package, version, vuln_id, aliases, first_seen, gone_at IS NOT NULL FROM findings WHERE inventory_id = ?`, inventoryID)
+	if err != nil {
+		return nil, fmt.Errorf("read findings of %s: %w", inventoryID, err)
+	}
+	defer closeRows(rows)
+	var out []storedFinding
+	for rows.Next() {
+		var r storedFinding
+		var eco, name, version, id, aliases string
+		if err := rows.Scan(&r.key, &eco, &name, &version, &id, &aliases, &r.firstSeen, &r.gone); err != nil {
+			return nil, fmt.Errorf("scan finding: %w", err)
+		}
+		if err := json.Unmarshal([]byte(aliases), &r.ids); err != nil {
+			return nil, fmt.Errorf("parse aliases of %s: %w", id, err)
+		}
+		r.pkg, r.ids = pkgVersion(eco, name, version), append(r.ids, id)
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read findings: %w", err)
+	}
+	return out, nil
+}
+
+// upsertFinding stores a finding first seen in snapshot first and seen in
+// snapshot last; reopened records that it came back in last after it was
+// marked gone.
+func upsertFinding(ctx context.Context, tx *sql.Tx, inventoryID, key string, first, last int64, reopened bool, f findings.Finding) error {
 	aliases, matchers, paths := jsonList(f.Aliases), jsonList(f.Matchers), jsonList(f.Paths)
-	_, err := tx.ExecContext(ctx, `INSERT INTO findings(inventory_id, key, location, ecosystem, package, version, source_package, vuln_id, aliases, severity, severity_from, fixed_in, fix_state, advisory, matchers, data, reachability, shipped, kev, epss, paths, fix_date, first_seen, last_seen, gone_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+	reopenedAt := sql.NullInt64{Int64: last, Valid: reopened}
+	_, err := tx.ExecContext(ctx, `INSERT INTO findings(inventory_id, key, location, ecosystem, package, version, source_package, vuln_id, aliases, severity, severity_from, fixed_in, fix_state, advisory, matchers, data, reachability, shipped, kev, epss, paths, fix_date, first_seen, last_seen, gone_at, reopened_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
 		ON CONFLICT(inventory_id, key) DO UPDATE SET location = excluded.location, source_package = excluded.source_package, aliases = excluded.aliases,
 			severity = excluded.severity, severity_from = excluded.severity_from, fixed_in = excluded.fixed_in, fix_state = excluded.fix_state, advisory = excluded.advisory, matchers = excluded.matchers,
 			data = excluded.data, reachability = excluded.reachability, shipped = excluded.shipped, kev = excluded.kev, epss = excluded.epss, paths = excluded.paths,
 			fix_date = excluded.fix_date, last_seen = excluded.last_seen, gone_at = NULL,
-			first_seen = CASE WHEN findings.gone_at IS NULL THEN findings.first_seen ELSE excluded.first_seen END`,
+			first_seen = min(findings.first_seen, excluded.first_seen), reopened_at = coalesce(excluded.reopened_at, findings.reopened_at)`,
 		inventoryID, key, f.Location, f.Ecosystem, f.Package, f.Version, f.SourcePackage, f.ID, aliases, int(f.Severity), f.SeverityFrom, f.FixedIn, f.FixState, f.Advisory,
-		matchers, f.Data, f.Reachability, f.Shipped, f.KEV, f.EPSS, paths, formatTime(f.FixDate), snapshot, snapshot)
+		matchers, f.Data, f.Reachability, f.Shipped, f.KEV, f.EPSS, paths, formatTime(f.FixDate), first, last, reopenedAt)
 	if err != nil {
 		return fmt.Errorf("save finding %s in %s: %w", f.ID, f.Package, err)
 	}
