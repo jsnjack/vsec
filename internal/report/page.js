@@ -651,7 +651,7 @@
     const settings = el("dl", { class: "detail-grid" });
     const add = (term, ...value) => settings.append(el("dt", { text: term }), el("dd", null, ...value));
     if (DIFF) {
-      add("Diff", "A and B were both matched now against the same vulnerability data, so every change comes from what they contain. A vulnerability is matched by its package and id, whatever the version: an upgrade that still has it leaves it open, and the Package column shows the versions in A → B. " +
+      add("Diff", "A and B were both matched now against the same vulnerability data, so every change comes from what they contain. A vulnerability is matched by its package and any of its ids, whatever the version: an upgrade that still has it leaves it open, and the Package column shows the versions in A → B. " +
         "Fixed in B: open in A and not in B, counted by A's package versions. New in B and Still open: B's open vulnerabilities, counted by B's package versions, so together they are what a scan of B reports as open.");
     }
     add("Severity", "The rating of the record that matched: the distribution's own for its packages, GitHub's for a GHSA, NVD's otherwise. Hover it to see who rated it. The CVSS base score sits beside it; a score in another band names its source, such as NVD 6.5.");

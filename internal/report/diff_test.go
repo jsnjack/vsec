@@ -190,3 +190,49 @@ func TestDiffHTML(t *testing.T) {
 		t.Error("the title does not name both sides")
 	}
 }
+
+// A vulnerability matches across scans by any id it shares: an RPM CVE that
+// Fedora 43 and 44 fix in different updates, and a Go vulnerability that one
+// side knows by its GO id and the other by a GHSA, which names the GO id as
+// an alias or the golang/vulndb issue it was written from. Each is still
+// open, not fixed and new, and new and still open still add up to B's open
+// vulnerabilities.
+func TestCompareSharedIDs(t *testing.T) {
+	rpm := func(version, advisory string) findings.Finding {
+		return findings.Finding{Location: "web", Ecosystem: "rpm", Package: "curl", SourcePackage: "curl", Version: version, ID: "CVE-2026-9",
+			Advisory: advisory, Severity: findings.High, Shipped: true, FixedIn: "8.20.0-1", FixState: findings.FixAvailable}
+	}
+	goVuln := func(pkg, id string, aliases []string, report int) findings.Finding {
+		return findings.Finding{Location: "web", Ecosystem: "go", Package: pkg, Version: "v1.0.0", ID: id, Aliases: aliases, GoReport: report,
+			Severity: findings.Medium, Shipped: true}
+	}
+	a := []findings.Finding{
+		rpm("8.15.0-1.fc43", "FEDORA-2026-a43"),
+		goVuln("example.com/x", "GO-2026-5", nil, 0),
+		goVuln("example.com/y", "GO-2026-6905", nil, 0),
+	}
+	b := []findings.Finding{
+		rpm("8.18.0-1.fc44", "FEDORA-2026-b44"),
+		goVuln("example.com/x", "GHSA-aaaa-bbbb-cccc", []string{"GO-2026-5"}, 0),
+		goVuln("example.com/y", "GHSA-8r27-mm5g-38ww", nil, 6905),
+	}
+	changes := Compare(a, b, Versions{}, Versions{})
+	fixed, added, still := Diff{Changes: changes}.Count()
+	if fixed != 0 || added != 0 || still != 3 {
+		t.Errorf("counted %d fixed, %d new, %d still open; want 3 still open: %+v", fixed, added, still, changes)
+	}
+	if bOpen := Count(b).Open; added+still != bOpen {
+		t.Errorf("new and still open add up to %d, B has %d open", added+still, bOpen)
+	}
+	for _, c := range changes {
+		if c.Package == "curl" && c.versions() != "8.15.0-1.fc43 → 8.18.0-1.fc44" {
+			t.Errorf("curl versions %q", c.versions())
+		}
+	}
+	// The same advisory id alone does not make two CVEs one vulnerability.
+	other := rpm("8.18.0-1.fc44", "FEDORA-2026-a43")
+	other.ID = "CVE-2026-10"
+	if got := Compare(a[:1], []findings.Finding{other}, Versions{}, Versions{}); len(got) != 2 || got[0].Kind != ChangeFixed || got[1].Kind != ChangeNew {
+		t.Errorf("two CVEs of one advisory id: %+v; want one fixed and one new", got)
+	}
+}

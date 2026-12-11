@@ -125,6 +125,11 @@ func shipped(f Finding, notShipped []string, testOnly map[string]bool) bool {
 
 func ids(f Finding) []string { return append([]string{f.ID}, f.Aliases...) }
 
+// Identifiers returns every id of f and what ties it to other ids of the
+// same vulnerability without being an id itself (see links): findings of
+// one package that share any of them are the same vulnerability.
+func Identifiers(f Finding) []string { return append(ids(f), links(f)...) }
+
 // links names what ties f to another id of the same vulnerability without
 // being an id itself: the golang/vulndb issue a Go report is numbered after.
 // GitHub copies new Go reports into advisories that link to that issue, and
@@ -238,7 +243,7 @@ func dedupe(all []Finding) []Finding {
 	owner := map[string]int{}
 	for i, f := range all {
 		base := f.Inventory + "\x00" + f.Location + "\x00" + pkgKey(f.Ecosystem, f.Package, f.Version)
-		for _, id := range append(ids(f), links(f)...) {
+		for _, id := range Identifiers(f) {
 			key := base + "\x00" + id
 			if j, ok := owner[key]; ok {
 				parent[find(i)] = find(j)

@@ -68,8 +68,8 @@ const (
 )
 
 // Change is one vulnerability in a comparison of two scans, matched by its
-// id and package whatever the package's version: an upgrade that still has
-// it leaves it open.
+// package and any of its ids whatever the package's version: an upgrade that
+// still has it leaves it open.
 type Change struct {
 	Kind      string
 	Severity  findings.Severity
@@ -113,42 +113,90 @@ func (d Diff) Count() (fixed, added, open int) {
 }
 
 // side is one scan's vulnerabilities as the report's rows, one package
-// version each, with the keys that match them across scans.
+// version each, with the ids that match them across scans.
 type side struct {
 	rows  []row
-	keys  []string            // the diff key of each row
-	open  map[string]bool     // the keys of its open rows
-	list  []findings.Finding  // the findings the rows group
-	byPkg map[string][]string // diff key and package → the versions of its findings
-	read  Versions            // every package version the scan read
+	ids   [][]string         // the ids that match each row to the other scan's rows
+	index map[string][]int   // package and id → the rows that have it
+	list  []findings.Finding // the findings the rows group
+	read  Versions           // every package version the scan read
 }
 
 func sideOf(list []findings.Finding, read Versions) side {
-	s := side{rows: vulnerabilities(list), open: map[string]bool{}, list: list, byPkg: map[string][]string{}, read: read}
-	for _, r := range s.rows {
-		f := list[r.members[0]]
-		k := diffKey(f, r)
-		s.keys = append(s.keys, k)
-		if r.open {
-			s.open[k] = true
-		}
-		for _, i := range r.members {
-			m := list[i]
-			pk := k + "\x00" + m.Package
-			if !slices.Contains(s.byPkg[pk], m.Version) {
-				s.byPkg[pk] = append(s.byPkg[pk], m.Version)
-				sort.Strings(s.byPkg[pk])
-			}
+	s := side{rows: vulnerabilities(list), index: map[string][]int{}, list: list, read: read}
+	for i, r := range s.rows {
+		ids := matchIDs(list, r)
+		s.ids = append(s.ids, ids)
+		for _, id := range ids {
+			k := packageKey(list[r.members[0]]) + "\x00" + id
+			s.index[k] = append(s.index[k], i)
 		}
 	}
 	return s
 }
 
-// versionsOf returns the versions of a row's package on side s: those its
-// findings of the same vulnerability name, or else those the scan read.
-func (s side) versionsOf(key string, f findings.Finding) []string {
-	if v := s.byPkg[key+"\x00"+f.Package]; len(v) > 0 {
-		return v
+// matchIDs returns the ids that match row r across scans: every id of its
+// findings and what ties them to other ids of the same vulnerability. A
+// distribution's advisory is left out, because each release has its own:
+// Fedora 43 and 44 fix the same CVE in different updates.
+func matchIDs(list []findings.Finding, r row) []string {
+	advisory := map[string]bool{}
+	for _, i := range r.members {
+		if f := list[i]; distroEcosystems[f.Ecosystem] && f.Advisory != "" {
+			advisory[f.Advisory] = true
+		}
+	}
+	set := map[string]bool{}
+	for _, i := range r.members {
+		for _, id := range findings.Identifiers(list[i]) {
+			if !advisory[id] {
+				set[id] = true
+			}
+		}
+	}
+	if len(set) == 0 {
+		set[r.id] = true
+	}
+	return keys(set)
+}
+
+// matching returns the rows of s that are the same vulnerability as row i of
+// o: the same package, whatever its version, and any id in common.
+func (s side) matching(o side, i int) []int {
+	pkg := packageKey(o.list[o.rows[i].members[0]])
+	seen := map[int]bool{}
+	var out []int
+	for _, id := range o.ids[i] {
+		for _, j := range s.index[pkg+"\x00"+id] {
+			if !seen[j] {
+				seen[j] = true
+				out = append(out, j)
+			}
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+// anyOpen reports whether one of the rows of s is open.
+func (s side) anyOpen(rows []int) bool {
+	return slices.ContainsFunc(rows, func(j int) bool { return s.rows[j].open })
+}
+
+// versionsOf returns the versions of f's package on side s: those of the
+// rows of the same vulnerability, or else those the scan read.
+func (s side) versionsOf(rows []int, f findings.Finding) []string {
+	var out []string
+	for _, j := range rows {
+		for _, i := range s.rows[j].members {
+			if m := s.list[i]; m.Package == f.Package && !slices.Contains(out, m.Version) {
+				out = append(out, m.Version)
+			}
+		}
+	}
+	if len(out) > 0 {
+		sort.Strings(out)
+		return out
 	}
 	for _, name := range []string{f.Package, groupName(f)} {
 		if set := s.read[versionKey(f.Ecosystem, name)]; len(set) > 0 {
@@ -167,33 +215,26 @@ func groupName(f findings.Finding) string {
 	return f.Package
 }
 
-// diffKey matches a row across scans: its package and vulnerability, or for
-// an RPM its advisory, never its version.
-func diffKey(f findings.Finding, r row) string {
-	id := r.id
-	if f.Ecosystem == "rpm" && r.advisory != "" {
-		id = r.advisory
-	}
-	return f.Ecosystem + "\x00" + groupName(f) + "\x00" + id
-}
+// packageKey names the package of a row across scans, never its version.
+func packageKey(f findings.Finding) string { return f.Ecosystem + "\x00" + groupName(f) }
 
 // Compare lists what B fixed, what it added and what is still open, from
 // two scans matched against the same data. A vulnerability is matched by its
-// package and id whatever the version, and counted as the report's rows
-// are, once per package version: a fixed one by its versions in A, a new or
-// still open one by those in B, so the new and still open add up to B's open
-// vulnerabilities. va and vb are the versions each scan read, to say what a
-// package became.
+// package and any of its ids whatever the version, and counted as the
+// report's rows are, once per package version: a fixed one by its versions
+// in A, a new or still open one by those in B, so the new and still open add
+// up to B's open vulnerabilities. va and vb are the versions each scan read,
+// to say what a package became.
 func Compare(a, b []findings.Finding, va, vb Versions) []Change {
 	sa, sb := sideOf(a, va), sideOf(b, vb)
 	var out []Change
-	add := func(kind string, s, other side, i int, otherName string) {
-		r, k := s.rows[i], s.keys[i]
+	add := func(kind string, s, other side, i int, matches []int, otherName string) {
+		r := s.rows[i]
 		f := s.list[r.members[0]]
 		c := Change{Kind: kind, Severity: r.severity, Ecosystem: f.Ecosystem, Package: r.pkg, ID: r.id, Others: r.others,
 			Advisory: r.advisory, KEV: r.kev, Where: r.locations, Fix: r.fix, inImages: r.inImages, inFiles: r.inFiles,
 			fromA: kind == ChangeFixed, row: i}
-		mine, theirs := []string{f.Version}, other.versionsOf(k, f)
+		mine, theirs := []string{f.Version}, other.versionsOf(matches, f)
 		if slices.Contains(theirs, f.Version) {
 			theirs = mine // the same version is on both sides
 		}
@@ -203,23 +244,25 @@ func Compare(a, b []findings.Finding, va, vb Versions) []Change {
 			c.A, c.B = theirs, mine
 		}
 		if kind != ChangeOpen {
-			c.Note = otherNote(other, k, theirs, otherName)
+			c.Note = otherNote(other, matches, theirs, otherName)
 		}
 		out = append(out, c)
 	}
 	for i, r := range sa.rows {
-		if r.open && !sb.open[sa.keys[i]] {
-			add(ChangeFixed, sa, sb, i, "B")
+		if m := sb.matching(sa, i); r.open && !sb.anyOpen(m) {
+			add(ChangeFixed, sa, sb, i, m, "B")
 		}
 	}
 	for i, r := range sb.rows {
-		switch {
-		case !r.open:
-		case sa.open[sb.keys[i]]:
-			add(ChangeOpen, sb, sa, i, "A")
-		default:
-			add(ChangeNew, sb, sa, i, "A")
+		if !r.open {
+			continue
 		}
+		m := sa.matching(sb, i)
+		kind := ChangeNew
+		if sa.anyOpen(m) {
+			kind = ChangeOpen
+		}
+		add(kind, sb, sa, i, m, "A")
 	}
 	rank := map[string]int{ChangeFixed: 0, ChangeNew: 1, ChangeOpen: 2}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -240,12 +283,11 @@ func Compare(a, b []findings.Finding, va, vb Versions) []Change {
 
 // otherNote says why a vulnerability open on one side is not open on the
 // other: found there but not open (not shipped, not affected), or no such
-// package there. An upgrade needs no note: the versions show it.
-func otherNote(other side, key string, versions []string, name string) string {
-	for i, r := range other.rows {
-		if other.keys[i] == key {
-			return r.fix + " in " + name
-		}
+// package there. An upgrade needs no note: the versions show it. matches
+// are the other side's rows of the same vulnerability.
+func otherNote(other side, matches []int, versions []string, name string) string {
+	if len(matches) > 0 {
+		return other.rows[matches[0]].fix + " in " + name
 	}
 	if len(versions) == 0 {
 		return "no such package in " + name

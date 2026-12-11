@@ -52,11 +52,14 @@ changes into the product's.
   ✓ 32 fixed · 0 new · 42 still open
 ```
 
-- **A vulnerability is matched by its package and id**, whatever the
-  package's version, so an upgrade that still has it is still open, with
-  both versions. RPMs are matched by their advisory, and the binary packages
-  of one source package (curl and libcurl) together, as the report groups
-  them.
+- **A vulnerability is matched by its package and any of its ids**,
+  whatever the package's version, so an upgrade that still has it is still
+  open, with both versions. Ids include aliases and the golang/vulndb issue
+  a Go report is numbered after, so a GHSA on one side matches its GO id on
+  the other. An RPM row holds the CVEs of one advisory and matches by them,
+  not by the advisory, because each Fedora release has its own: the same
+  CVE in Fedora 43 and 44 is still open. The binary packages of one source
+  package (curl and libcurl) match together, as the report groups them.
 - **Counts are of vulnerabilities**, the rows of the HTML report: one
   package version and one vulnerability. A fixed one counts by its versions
   in A; a new or still open one by those in B, so new and still open add up
