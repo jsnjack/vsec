@@ -11,7 +11,7 @@ inventories ([scan.md](scan.md#rescan)).
 | Source | Work | First run | Daily run (measured 2026-12-08) |
 |---|---|---|---|
 | Grype database | Check Anchore's listing; download, verify and install when a newer build exists | 35 s download, 3.6 GB on disk | Under 1 s when unchanged; 35 s when Anchore published a new build (daily) |
-| Fedora, one per release | Bodhi updates pushed since the last sync | The release's whole history ([first sync](#the-first-fedora-sync)): 2 min 42 s for Fedora 45 | One request per release: 12–13 s for a day of updates (58 for F44, 62 for F45) |
+| Fedora, one per release | Bodhi updates pushed since the last sync | The release's whole history ([first sync](#the-first-fedora-sync)): 2 min 42 s for Fedora 45 | A count, one page per 100 updates and a count again: three requests per release, 12–13 s for a day of updates (58 for F44, 62 for F45) |
 | Go vulnerability database | Index, then only entries modified since the last sync | Not measured yet | Not measured yet |
 
 Fedora releases synced, so that any Fedora image is matched on Bodhi data:

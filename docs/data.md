@@ -81,9 +81,10 @@ name a CVE.
   that names its CVEs only in a bug title is missed (1 of 1,098 kept Fedora 45
   updates); it cannot match an image of the release, whose GA compose has newer
   builds. Releases past end of life never change after that.
-- Daily sync: updates pushed since the previous sync, one request per release
-  (12–13 s measured), with `pushed_since`
-  set one day earlier to cover late writes. vunnel's audit of 22,077 updates
+- Daily sync: updates pushed since the previous sync, with `pushed_since` set
+  one day earlier to cover late writes. Per release that is a count, one page
+  per 100 updates and a second count at the end to find updates that moved
+  during the run: three requests for a day of updates (12–13 s measured). vunnel's audit of 22,077 updates
   found `date_pushed` is never earlier than `date_modified`, so edits are
   caught by the same query.
 - Requests retry with backoff on connection resets and 5xx answers; a sync
@@ -121,17 +122,21 @@ implementation.
 
 ## Freshness
 
-- `scan` and `rescan` refuse to work when the Grype or Go database is older
-  than `max_age` (default 36 hours; [config.md](config.md)). The error names
-  the stale source and ends with `Fix: run vsec update`. Grype's own default
-  limit is 5 days; vsec's is stricter.
+- `scan` and `rescan` refuse to work when the Grype or Go database was never
+  updated or was last updated successfully more than `max_age` ago (default
+  36 hours; [config.md](config.md)), and when the Grype database itself was
+  built more than 5 days ago, Grype's own limit. A source that fails keeps the
+  time of its last successful update. The error names the stale source and
+  ends with `Fix: run vsec update`.
 - A Fedora release that is stale or was never synced does not stop a scan,
   because it matters only to images of that release. Those images get a
   warning: stale data is still used, and a release without data falls back to
   Grype's Fedora data and is synced by the next `update`.
 - `report` reads the findings history and needs no fresh data; its header says
   when the release was last matched.
-- `update` prints the age of every source in its result.
+- `update` prints the result of every source, with the Grype database's
+  build time; the snapshot records each source's last successful update and
+  the time of its data.
 - Reports print the snapshot they were built from.
 
 ## The local store
