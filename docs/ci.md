@@ -10,7 +10,7 @@ tables:
 | stderr | One logfmt line per finished task, a `progress` line every 30 s per running task, `warning` lines, and one `result=` line at the end |
 | stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`; the compared vulnerabilities for `diff`) |
 | `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended by `scan`, `rescan` and `report`: counts by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), and the open critical and high findings with links. `update` and `diff` append none |
-| Exit status | 0 on success, also with open findings; 1 on any error, a failed source, an image that could not be read, or stale data |
+| Exit status | 0 on success, also with open findings; 1 on any error, a failed source, an image that could not be read, an inventory that could not be taken whole (a lockfile Syft cannot parse, a Go module or binary govulncheck cannot check), or stale data |
 
 wakeci runs tasks through pipes, so it always gets this output; a developer's
 terminal gets the live checklist and tables. `NO_COLOR` is respected either way.
@@ -45,7 +45,7 @@ The `result=` line counts vulnerabilities, as the rows of the HTML report:
 one package version and one vulnerability wherever it was found, an RPM
 update's ids together ([reports.md](reports.md#vsec-report)). `open` and the
 severities count the open ones; `found` counts them once in each location
-they were found in, and `locations` counts those locations; `not_shipped`,
+where they are open, and `locations` counts those locations; `not_shipped`,
 `not_used`, `not_present` and `rejected` (a rejected CVE) count the others by
 why. The TSV still has one row per finding in each location.
 
