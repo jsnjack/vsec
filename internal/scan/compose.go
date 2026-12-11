@@ -330,6 +330,14 @@ func sourcePart(ctx context.Context, env *Env, d *Data, dir, product string, out
 	if changes > 0 {
 		return notSaved("has "+display.Plural(changes, "changed files"), "commit them, or scan without --as")
 	}
+	hidden, err := gitrepo.Hidden(ctx, t.top)
+	if err != nil {
+		return nil, "", config.Product{}, err
+	}
+	if hidden > 0 {
+		return notSaved("has "+hiddenText(hidden)+" (assume-unchanged, skip-worktree or outside a sparse checkout)",
+			"list them with git ls-files -v | grep -v ^H, or scan without --as")
+	}
 	commit, err := gitrepo.Head(ctx, t.top)
 	if err != nil {
 		return notSaved("has no commits", "commit first")

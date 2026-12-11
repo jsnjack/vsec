@@ -317,6 +317,10 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 		if err != nil {
 			return nil, err
 		}
+		hidden, err := gitrepo.Hidden(ctx, top)
+		if err != nil {
+			return nil, err
+		}
 		if commit, err = gitrepo.Head(ctx, top); err != nil {
 			commit = ""
 		}
@@ -328,6 +332,8 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 			out.Details = append(out.Details, "no commits")
 		case changes > 0:
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), display.Plural(changes, "changed files"))
+		case hidden > 0:
+			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), hiddenText(hidden))
 		case dir != top:
 			out.Details = append(out.Details, fmt.Sprintf("commit %s", commit[:7]), "subdirectory")
 		default:
@@ -416,6 +422,12 @@ func saveSource(ctx context.Context, env *Env, product config.Product, commit st
 		return nil, err
 	}
 	return m, nil
+}
+
+// hiddenText names the files whose changes git status does not show:
+// "3 files hidden from git status".
+func hiddenText(n int) string {
+	return display.Plural(n, "files") + " hidden from git status"
 }
 
 func readProductFile(path string) (*config.ProductFile, error) {

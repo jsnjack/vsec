@@ -35,6 +35,9 @@ func TestSaveAsRefuses(t *testing.T) {
 	dirty := cleanRepo(t, "")
 	writeFile(t, filepath.Join(dirty, "requirements.txt"), "requests==2.0.0\n")
 	other := cleanRepo(t, "product = \"app\"\n")
+	skipped := cleanRepo(t, "")
+	git(t, skipped, "update-index", "--skip-worktree", "requirements.txt")
+	writeFile(t, filepath.Join(skipped, "requirements.txt"), "requests==2.0.0\n")
 	writeFile(t, filepath.Join(clean, "sub", "x.txt"), "x\n")
 	git(t, clean, "add", ".")
 	git(t, clean, "commit", "-q", "-m", "sub")
@@ -53,6 +56,7 @@ func TestSaveAsRefuses(t *testing.T) {
 		{"two directories", nil, []target.Target{dir(clean), dir(other)}, "takes one source"},
 		{"a directory and a repository", nil, []target.Target{dir(clean), {Kind: target.Repo, Input: "github.com/a/b@v1", Repo: "github.com/a/b", Ref: "v1"}}, "takes one source"},
 		{"uncommitted changes", nil, []target.Target{dir(dirty)}, "has 1 changed file;"},
+		{"a change git status does not show", nil, []target.Target{dir(skipped)}, "has 1 file hidden from git status"},
 		{"a subdirectory", nil, []target.Target{dir(filepath.Join(clean, "sub"))}, "is a subdirectory"},
 		{"not a repository", nil, []target.Target{dir(t.TempDir())}, "is not in a git repository"},
 		{"a clone of another product", nil, []target.Target{dir(other)}, "names product app in .vsec.toml, not shop"},

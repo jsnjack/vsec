@@ -130,6 +130,24 @@ func Changes(ctx context.Context, top string) (int, error) {
 	return n, nil
 }
 
+// Hidden counts the tracked files whose changes `git status` does not show:
+// those marked assume-unchanged or skip-worktree, which include the files a
+// sparse checkout leaves out.
+func Hidden(ctx context.Context, top string) (int, error) {
+	out, err := run(ctx, top, "ls-files", "-v", "-z")
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, entry := range splitZ(out) {
+		// ls-files -v tags skip-worktree files S, and assume-unchanged ones in lower case.
+		if tag := entry[0]; tag == 'S' || ('a' <= tag && tag <= 'z') {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // Head returns the commit HEAD points to.
 func Head(ctx context.Context, top string) (string, error) {
 	out, err := run(ctx, top, "rev-parse", "--verify", "HEAD^{commit}")

@@ -147,6 +147,46 @@ func TestRepository(t *testing.T) {
 	}
 }
 
+// git status shows no change to a file marked skip-worktree or
+// assume-unchanged, nor the files a sparse checkout leaves out; Hidden counts
+// them, so such a tree is not taken for its commit.
+func TestHidden(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, dir string)
+		want  int
+	}{
+		{"clean", func(*testing.T, string) {}, 0},
+		{"an edited skip-worktree file", func(t *testing.T, dir string) {
+			git(t, dir, "update-index", "--skip-worktree", "requirements.txt")
+			write(t, filepath.Join(dir, "requirements.txt"), "requests==2.0.0\n")
+		}, 1},
+		{"an edited assume-unchanged file", func(t *testing.T, dir string) {
+			git(t, dir, "update-index", "--assume-unchanged", "requirements.txt")
+			write(t, filepath.Join(dir, "requirements.txt"), "requests==2.0.0\n")
+		}, 1},
+		{"a sparse checkout", func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, "other", "go.mod"), "module other\n")
+			git(t, dir, "add", ".")
+			git(t, dir, "commit", "-q", "-m", "other")
+			git(t, dir, "sparse-checkout", "set", "sub")
+		}, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t)
+			c.setup(t, dir)
+			if n, err := Changes(ctx, dir); err != nil || n != 0 {
+				t.Fatalf("Changes = %d, %v; want none shown", n, err)
+			}
+			if got, err := Hidden(ctx, dir); err != nil || got != c.want {
+				t.Errorf("Hidden = %d, %v; want %d", got, err, c.want)
+			}
+		})
+	}
+}
+
 // A directory whose name starts with - is a path to git, not an option.
 func TestIsIgnoredDashName(t *testing.T) {
 	ctx := context.Background()

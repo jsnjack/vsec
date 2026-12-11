@@ -337,7 +337,7 @@ was not committed or pushed:
 | Scan | Saved as |
 |---|---|
 | Targets named with `--as` | The release and an inventory of each target ([Releases](#releases)) |
-| The top directory of a git repository with nothing to commit (`git status` empty) | A source inventory of the product's commit; the product is named as for `REPO@REF` |
+| The top directory of a git repository with nothing to commit (`git status` empty, and no file hidden from it as assume-unchanged, skip-worktree or outside a sparse checkout) | A source inventory of the product's commit; the product is named as for `REPO@REF` |
 | `REPO@REF` | A source inventory of the fetched commit |
 | An image from a registry, or each image of a pattern | An image inventory, by digest |
 | The host (`vsec /`) | Nothing; a host changes with every upgrade |
