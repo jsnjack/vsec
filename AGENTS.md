@@ -309,8 +309,13 @@ vsec reads the logins `podman login` and `docker login` already saved.
   updates around 01:00–01:30 UTC, so Grype sees them a day later.
 - Fedora's `updateinfo.xml` drops superseded updates; it cannot provide
   history.
-- Syft reports Fedora's own Python packages under `/usr/lib*/python3*/` as
-  PyPI packages. Drop them; the RPM findings cover them.
+- Fedora patches CVEs and keeps the version, so a language package an RPM
+  installs (Fedora's own Python packages, the npm `nodejs22-npm` bundles)
+  matched by version alone gives false positives. But Fedora's updates do not
+  name every CVE of what an RPM bundles (Fedora 44's nodejs22 update named
+  none). `findings.Merge` lets Fedora's data decide the ids it names for the
+  RPM (`fedoraNamed`) and the language advisories the rest; ownership goes by
+  path, not name and version.
 - Grype leaves out Go advisories whose vulnerable package or function is not
   linked, without listing them as ignored. Customers' scanners still report
   them, so govulncheck must record them as "not affected".

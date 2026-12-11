@@ -44,8 +44,9 @@ is in [scan.md](scan.md#repositories-at-a-ref) and
 - Every Go binary the SBOM lists is copied out of the image and reduced with
   govulncheck's extract mode, which keeps the symbol information needed for
   later analysis in a small file. The binary itself is not stored.
-- Python packages whose files belong to an RPM are kept in the SBOM but marked
-  so the matcher can drop them (see [matching.md](matching.md#filters)).
+- Language packages whose files belong to an RPM are kept in the SBOM and
+  marked with the RPM, so the matcher can let Fedora's data decide them (see
+  [matching.md](matching.md#filters)).
 
 ## Source inventory
 

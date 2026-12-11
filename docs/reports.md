@@ -243,9 +243,10 @@ directory and key on hover ([scan.md](scan.md#what-is-saved)).
 The files are the distribution's package database (RPM, dpkg or apk), each
 Go binary, each lockfile, each npm `package.json` and each Python package's
 metadata directory, with the packages found in each; a Go binary's standard library counts among its Go
-packages. A package whose files belong to an RPM names it: vsec drops
-Grype's matches of it and checks the RPM instead, and govulncheck still
-checks a Go binary. The files of one RPM share a line under their common
+packages. A package whose files belong to an RPM names it: Fedora's data
+decides the vulnerabilities it names for the RPM, the package's own
+advisories the rest ([matching.md](matching.md#filters)), and govulncheck
+still checks a Go binary. The files of one RPM share a line under their common
 directory, such as the 196 `package.json` files Fedora's `nodejs22-npm`
 bundles in `/usr/lib/node_modules_22/npm/`, and still count as files.
 

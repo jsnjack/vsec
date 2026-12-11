@@ -28,11 +28,13 @@ func TestMerge(t *testing.T) {
 			{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", RPM: "python3-pip", Paths: []string{"/usr/lib/python3.14/site-packages/pip-25.0.dist-info/METADATA"}},
 			{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", Paths: []string{"/venv/lib/python3.14/site-packages/pip-25.0.dist-info/METADATA"}},
 		},
-		Grype:      []Finding{curlGrype, pipOwned, pipVenv, netGrype, testOnly, both, noSeverityGrype},
-		Fedora:     []Finding{curlFedora, notesOnly, noSeverity},
-		Govuln:     []Finding{netGovuln},
-		FedoraData: true,
-		NotShipped: []string{"**/requirements_test.txt"},
+		Grype:  []Finding{curlGrype, pipOwned, pipVenv, netGrype, testOnly, both, noSeverityGrype},
+		Fedora: []Finding{curlFedora, notesOnly, noSeverity},
+		// Fedora's python3-pip has the fix as a patch of the same version.
+		FedoraFixed: []Finding{{Ecosystem: inventory.RPM, Package: "python3-pip", Version: "25.0-3.fc44", ID: "CVE-2026-3", Matchers: []string{MatcherFedora}}},
+		Govuln:      []Finding{netGovuln},
+		FedoraData:  true,
+		NotShipped:  []string{"**/requirements_test.txt"},
 	})
 
 	t.Run("RPM-owned Python package dropped", func(t *testing.T) {
@@ -60,6 +62,9 @@ func TestMerge(t *testing.T) {
 			t.Errorf("OwnedByRPM = %d, findings %+v", res.OwnedByRPM, res.Findings)
 		}
 	})
+	if got := res.Findings[0].RPM; got != "" {
+		t.Errorf("RPM label on %s %s: %q", res.Findings[0].Package, res.Findings[0].ID, got)
+	}
 	t.Run("Grype RPM findings only cross-check", func(t *testing.T) {
 		want := CrossCheck{Both: 2, FedoraOnly: 1}
 		if res.CrossCheck != want {
@@ -236,4 +241,66 @@ func TestCombineSeverityFrom(t *testing.T) {
 				got.Severity, got.SeverityFrom, c.want.Severity, c.want.SeverityFrom)
 		}
 	}
+}
+
+// A package an RPM installs is reported from its language advisory unless
+// Fedora's data names the vulnerability for that RPM. Fedora 44's nodejs22
+// update named no CVE of the npm it bundles, and vsec reported none of 55.
+func TestMergeRPMInstalledPackage(t *testing.T) {
+	const tarPath = "/usr/lib/node_modules_22/npm/node_modules/tar/package.json"
+	tar := func(id string, aliases ...string) Finding {
+		return Finding{Ecosystem: inventory.NPM, Package: "tar", Version: "7.5.11", ID: id, Aliases: aliases, Matchers: []string{MatcherGrype}, Paths: []string{tarPath}}
+	}
+	pkgs := []inventory.Package{
+		{Ecosystem: inventory.RPM, Name: "nodejs22-npm", Version: "10.9.8-1.22.23.1.2.fc44"},
+		{Ecosystem: inventory.NPM, Name: "tar", Version: "7.5.11", RPM: "nodejs22-npm", Paths: []string{tarPath}},
+	}
+	fedora := func(id string) Finding {
+		return Finding{Ecosystem: inventory.RPM, Package: "nodejs22-npm", Version: "10.9.8-1.22.23.1.2.fc44", ID: id, Matchers: []string{MatcherFedora}}
+	}
+	cases := []struct {
+		name        string
+		fedoraData  bool
+		fedora      []Finding // open on the RPM
+		fedoraFixed []Finding // fixed in the installed RPM
+		kept        bool
+	}{
+		{"Fedora names nothing: reported, labelled with the RPM", true, nil, nil, true},
+		{"Fedora names the id as open on the RPM: the RPM's finding covers it", true, []Finding{fedora("CVE-2026-59873")}, nil, false},
+		{"Fedora names the id as fixed in the installed RPM: a backport", true, nil, []Finding{fedora("CVE-2026-59873")}, false},
+		{"Fedora names an alias of it", true, []Finding{fedora("GHSA-23hp-3jrh-7fpw")}, nil, false},
+		{"Fedora names the id for another RPM", true, []Finding{{Ecosystem: inventory.RPM, Package: "nodejs24-npm", ID: "CVE-2026-59873"}}, nil, true},
+		{"no Fedora data for the release: dropped as before", false, nil, nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := Merge(Input{Packages: pkgs, Grype: []Finding{tar("CVE-2026-59873", "GHSA-23hp-3jrh-7fpw")}, Fedora: c.fedora, FedoraFixed: c.fedoraFixed, FedoraData: c.fedoraData})
+			var got []Finding
+			for _, f := range res.Findings {
+				if f.Package == "tar" {
+					got = append(got, f)
+				}
+			}
+			if c.kept != (len(got) == 1) {
+				t.Fatalf("tar findings %+v, want kept %v", got, c.kept)
+			}
+			if c.kept && got[0].RPM != "nodejs22-npm" {
+				t.Errorf("RPM = %q, want nodejs22-npm", got[0].RPM)
+			}
+			if !c.kept && res.OwnedByRPM != 1 {
+				t.Errorf("OwnedByRPM = %d, want 1", res.OwnedByRPM)
+			}
+		})
+	}
+	t.Run("a copy outside the RPM takes the label off", func(t *testing.T) {
+		const other = "/app/node_modules/tar/package.json"
+		res := Merge(Input{
+			Packages:   append(pkgs, inventory.Package{Ecosystem: inventory.NPM, Name: "tar", Version: "7.5.11", Paths: []string{other}}),
+			Grype:      []Finding{tar("CVE-2026-59873"), {Ecosystem: inventory.NPM, Package: "tar", Version: "7.5.11", ID: "CVE-2026-59873", Matchers: []string{MatcherGrype}, Paths: []string{other}}},
+			FedoraData: true,
+		})
+		if len(res.Findings) != 1 || res.Findings[0].RPM != "" || len(res.Findings[0].Paths) != 2 {
+			t.Errorf("findings %+v, want one at both paths without an RPM", res.Findings)
+		}
+	})
 }

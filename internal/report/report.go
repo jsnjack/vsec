@@ -463,7 +463,7 @@ func groupRows(list []findings.Finding, by grouping) []row {
 		} else if r.unused == "" {
 			r.unused = f.Unused
 		}
-		r.fixable = r.fixable || (isOpen(f) && f.FixState == findings.FixAvailable && releasedFix(f) != "")
+		r.fixable = r.fixable || (isOpen(f) && f.FixState == findings.FixAvailable && releasedFix(f) != "" && f.RPM == "")
 		r.kev = r.kev || f.KEV
 		r.nvd = r.nvd || f.Data == findings.DataNVD
 	}
@@ -610,6 +610,15 @@ func fixText(f findings.Finding) string {
 		return "not affected"
 	case rejected(f):
 		return "CVE rejected"
+	case f.RPM != "":
+		// The package's own fix is upstream's; only an update of the RPM brings it.
+		up := f
+		up.RPM = ""
+		text := fixText(up)
+		if v, ok := strings.CutPrefix(text, "fixed in "); ok {
+			text = "fixed upstream in " + v
+		}
+		return "in RPM " + f.RPM + ", " + text
 	case f.FixedIn != "" && f.FixState != findings.FixWontFix:
 		if v := releasedFix(f); v != "" {
 			return "fixed in " + v
@@ -1143,7 +1152,7 @@ func pad(s string, n int) string {
 }
 
 // TSVHeader names the columns of TSV output.
-var TSVHeader = []string{"severity", "id", "aliases", "ecosystem", "package", "version", "fixed_in", "fix_state", "advisory", "reachability", "shipped", "open", "kev", "epss", "data", "matchers", "location", "paths", "inventory", "url"}
+var TSVHeader = []string{"severity", "id", "aliases", "ecosystem", "package", "version", "fixed_in", "fix_state", "advisory", "reachability", "shipped", "open", "kev", "epss", "data", "matchers", "location", "paths", "inventory", "url", "rpm"}
 
 // TSV prints one tab-separated row per finding, with a header row, for CI logs
 // and pipes. Lists are comma-separated; fields never contain
@@ -1155,7 +1164,7 @@ func TSV(w io.Writer, list []findings.Finding) error {
 		fields := []string{
 			strings.ToLower(f.Severity.String()), f.ID, strings.Join(f.Aliases, ","), f.Ecosystem, f.Package, f.Version,
 			f.FixedIn, fixState(f), f.Advisory, reach(f), strconv.FormatBool(f.Shipped), strconv.FormatBool(isOpen(f)),
-			strconv.FormatBool(f.KEV), strconv.FormatFloat(f.EPSS, 'f', -1, 64), f.Data, strings.Join(f.Matchers, ","), f.Location, strings.Join(f.Paths, ","), f.Inventory, URL(f.ID),
+			strconv.FormatBool(f.KEV), strconv.FormatFloat(f.EPSS, 'f', -1, 64), f.Data, strings.Join(f.Matchers, ","), f.Location, strings.Join(f.Paths, ","), f.Inventory, URL(f.ID), f.RPM,
 		}
 		for i := range fields {
 			fields[i] = clean(fields[i])
@@ -1214,7 +1223,7 @@ func cleanFindings(list []findings.Finding) []findings.Finding {
 	out := make([]findings.Finding, len(list))
 	for i, f := range list {
 		f.Inventory, f.Location, f.Ecosystem, f.Package, f.Version = clean(f.Inventory), clean(f.Location), clean(f.Ecosystem), clean(f.Package), clean(f.Version)
-		f.SourcePackage, f.ID, f.FixedIn, f.Advisory, f.Unused = clean(f.SourcePackage), clean(f.ID), clean(f.FixedIn), clean(f.Advisory), clean(f.Unused)
+		f.SourcePackage, f.ID, f.FixedIn, f.Advisory, f.Unused, f.RPM = clean(f.SourcePackage), clean(f.ID), clean(f.FixedIn), clean(f.Advisory), clean(f.Unused), clean(f.RPM)
 		f.Aliases, f.Paths = cleanAll(f.Aliases), cleanAll(f.Paths)
 		out[i] = f
 	}

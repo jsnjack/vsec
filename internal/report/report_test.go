@@ -729,3 +729,35 @@ func TestPrintersCleanControlCharacters(t *testing.T) {
 		t.Errorf("TSV holds control characters from the data:\n%q", tsv.String())
 	}
 }
+
+// A package an RPM installs names the RPM: its upstream fix reaches the image
+// only with an update of the RPM, so it has no fix route and does not count
+// as fixable.
+func TestRPMInstalledPackage(t *testing.T) {
+	f := findings.Finding{
+		Ecosystem: "npm", Package: "tar", Version: "7.5.11", ID: "CVE-2026-59873", Severity: findings.Critical,
+		FixState: findings.FixAvailable, FixedIn: "7.5.19", Shipped: true, Matchers: []string{findings.MatcherGrype},
+		Paths: []string{"/usr/lib/node_modules_22/npm/node_modules/tar/package.json"}, RPM: "nodejs22-npm",
+	}
+	if got, want := fixText(f), "in RPM nodejs22-npm, fixed upstream in 7.5.19"; got != want {
+		t.Errorf("fixText = %q, want %q", got, want)
+	}
+	if got := fixRoute(f); got != "" {
+		t.Errorf("fixRoute = %q, want none", got)
+	}
+	if c := Count([]findings.Finding{f}); c.Open != 1 || c.Fixable != 0 {
+		t.Errorf("Count = %+v, want 1 open, 0 fixable", c)
+	}
+	var b bytes.Buffer
+	if err := TSV(&b, []findings.Finding{f}); err != nil {
+		t.Fatal(err)
+	}
+	row := strings.Split(strings.Split(b.String(), "\n")[1], "\t")
+	if TSVHeader[len(TSVHeader)-1] != "rpm" || row[len(row)-1] != "nodejs22-npm" {
+		t.Errorf("last column %q = %q, want rpm = nodejs22-npm", TSVHeader[len(TSVHeader)-1], row[len(row)-1])
+	}
+	f.FixState, f.FixedIn = findings.FixNone, ""
+	if got, want := fixText(f), "in RPM nodejs22-npm, no fix yet"; got != want {
+		t.Errorf("fixText = %q, want %q", got, want)
+	}
+}

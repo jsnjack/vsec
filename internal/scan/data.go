@@ -181,8 +181,15 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		}
 		if ok {
 			in.FedoraData = true
-			if in.Fedora, err = d.Fedora.Match(ctx, release, u.Packages, u.Location); err != nil {
+			res, err := d.Fedora.MatchDetailed(ctx, release, u.Packages, u.Location)
+			if err != nil {
 				return out, err
+			}
+			for _, m := range res.Missing {
+				in.Fedora = append(in.Fedora, m.Finding)
+			}
+			for _, m := range res.FixedInInstalled {
+				in.FedoraFixed = append(in.FedoraFixed, m.Finding)
 			}
 			if age := d.stale[release]; age != "" {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("Fedora %d data is %s: the last vsec update could not sync it, so the newest fixes may be missing", release, age))

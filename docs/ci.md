@@ -83,10 +83,13 @@ One row per finding, sorted by severity: all ecosystems, or those
 `--ecosystem` names ([reports.md](reports.md#showing-some-ecosystems)). Columns:
 
 ```
-severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory url
+severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory url rpm
 ```
 
 `url` is the page that explains the id ([reports.md](reports.md#vsec-report)).
+`rpm` names the RPM that installs a language package, such as
+`nodejs22-npm` for the npm packages it bundles: only an update of that RPM
+fixes it ([matching.md](matching.md#filters)).
 New columns are added at the end, so column numbers stay valid.
 
 Lists are comma-separated; values never contain tabs, newlines or other

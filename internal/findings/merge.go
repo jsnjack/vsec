@@ -13,14 +13,17 @@ import (
 
 // Input is everything the matchers reported for one inventory.
 type Input struct {
-	Inventory  string
-	Location   string
-	Packages   []inventory.Package
-	Grype      []Finding
-	Fedora     []Finding
-	Govuln     []Finding
-	FedoraData bool     // the Fedora matcher had data for the image's release
-	NotShipped []string // globs of files whose packages are not shipped
+	Inventory string
+	Location  string
+	Packages  []inventory.Package
+	Grype     []Finding
+	Fedora    []Finding
+	// FedoraFixed are the ids Fedora's data names for installed RPMs that the
+	// installed builds already fix.
+	FedoraFixed []Finding
+	Govuln      []Finding
+	FedoraData  bool     // the Fedora matcher had data for the image's release
+	NotShipped  []string // globs of files whose packages are not shipped
 	// TestOnly are packages a file lists only for development and tests: Go
 	// modules a go.mod does not require and npm development dependencies. They
 	// are not shipped from that file.
@@ -38,17 +41,18 @@ type CrossCheck struct {
 type Result struct {
 	Findings   []Finding
 	CrossCheck CrossCheck
-	OwnedByRPM int // findings dropped because an RPM owns the package's files
+	OwnedByRPM int // findings dropped because Fedora's data decides them for the RPM that owns the package's files
 }
 
 // Merge filters, deduplicates and labels the findings of one inventory.
 func Merge(in Input) Result {
 	var res Result
 	owned := ownedByRPM(in.Packages)
+	named := fedoraNamed(in.Fedora, in.FedoraFixed)
 	var all []Finding
 	var grypeRPM []Finding
 	for _, f := range in.Grype {
-		if owned(f) {
+		if rpm := owned.any(f); rpm != "" && (!in.FedoraData || named(rpm, f)) {
 			res.OwnedByRPM++
 			continue
 		}
@@ -74,33 +78,88 @@ func Merge(in Input) Result {
 		all[i].Shipped = shipped(all[i], in.NotShipped, testOnly)
 	}
 	res.Findings = dedupe(all)
+	for i := range res.Findings {
+		res.Findings[i].RPM = owned.all(res.Findings[i])
+	}
 	return res
 }
 
-// ownedByRPM reports whether an RPM owns a finding's package: a package of
-// the same name and version at one of the finding's paths. The same name and
-// version elsewhere is another copy, such as pip in a virtual environment
-// next to Fedora's python3-pip, and stays. A finding without paths, from an
-// SBOM without locations, goes by name and version alone.
-func ownedByRPM(pkgs []inventory.Package) func(Finding) bool {
-	byPath, byName := map[string]bool{}, map[string]bool{}
+// rpmFiles names the RPM that owns each language package: a package of the
+// same name and version at the same path. The same name and version
+// elsewhere is another copy, such as pip in a virtual environment next to
+// Fedora's python3-pip. A finding without paths, from an SBOM without
+// locations, goes by name and version alone.
+type rpmFiles struct {
+	byPath, byName map[string]string
+}
+
+func ownedByRPM(pkgs []inventory.Package) rpmFiles {
+	o := rpmFiles{byPath: map[string]string{}, byName: map[string]string{}}
 	for _, p := range pkgs {
 		if p.RPM == "" {
 			continue
 		}
 		key := pkgKey(p.Ecosystem, p.Name, p.Version)
-		byName[key] = true
+		o.byName[key] = p.RPM
 		for _, path := range p.Paths {
-			byPath[key+"\x00"+path] = true
+			o.byPath[key+"\x00"+path] = p.RPM
 		}
 	}
-	return func(f Finding) bool {
-		key := pkgKey(f.Ecosystem, f.Package, f.Version)
-		if len(f.Paths) == 0 {
-			return byName[key]
+	return o
+}
+
+// any returns the RPM that owns f's package at one of its paths, or "".
+func (o rpmFiles) any(f Finding) string {
+	key := pkgKey(f.Ecosystem, f.Package, f.Version)
+	if len(f.Paths) == 0 {
+		return o.byName[key]
+	}
+	for _, path := range f.Paths {
+		if rpm := o.byPath[key+"\x00"+path]; rpm != "" {
+			return rpm
 		}
-		for _, path := range f.Paths {
-			if byPath[key+"\x00"+path] {
+	}
+	return ""
+}
+
+// all returns the RPM that owns f's package at every one of its paths, or ""
+// when a copy is outside it.
+func (o rpmFiles) all(f Finding) string {
+	key := pkgKey(f.Ecosystem, f.Package, f.Version)
+	if len(f.Paths) == 0 {
+		return o.byName[key]
+	}
+	rpm := ""
+	for i, path := range f.Paths {
+		r := o.byPath[key+"\x00"+path]
+		if r == "" || (i > 0 && r != rpm) {
+			return ""
+		}
+		rpm = r
+	}
+	return rpm
+}
+
+// fedoraNamed reports whether Fedora's data names one of f's ids for an RPM,
+// as open or as fixed in the installed build. Fedora's data then decides it:
+// Fedora often fixes a CVE with a patch and keeps the version number, as
+// python3-pip 26.0.1-3.fc44 fixed CVE-2026-13346, so the language package's
+// version says nothing. When Fedora names none of its ids, the language
+// advisory is the only evidence: Fedora 44's nodejs22 22.23.4-5 update names
+// no CVE, while the same build for Fedora 45 names the tar and
+// brace-expansion CVEs of the npm it bundles.
+func fedoraNamed(lists ...[]Finding) func(rpm string, f Finding) bool {
+	named := map[string]bool{}
+	for _, list := range lists {
+		for _, f := range list {
+			for _, id := range ids(f) {
+				named[f.Package+"\x00"+id] = true
+			}
+		}
+	}
+	return func(rpm string, f Finding) bool {
+		for _, id := range ids(f) {
+			if named[rpm+"\x00"+id] {
 				return true
 			}
 		}

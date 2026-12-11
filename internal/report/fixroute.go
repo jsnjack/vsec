@@ -23,9 +23,10 @@ var distroEcosystems = map[string]bool{"rpm": true, "deb": true, "apk": true}
 
 // fixRoute says what fixing f takes: "" when it has no released fix, rebuild
 // for a distribution package, otherwise the smallest version step to a fixed
-// version.
+// version. A package an RPM installs has none: its upstream fix reaches the
+// image only with an update of the RPM, which Fedora's data does not name.
 func fixRoute(f findings.Finding) string {
-	if !f.Open() || f.FixState != findings.FixAvailable {
+	if !f.Open() || f.FixState != findings.FixAvailable || f.RPM != "" {
 		return ""
 	}
 	fixed := releasedFix(f)
