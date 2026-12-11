@@ -74,3 +74,27 @@ func TestCatalogDirNPMDevOnly(t *testing.T) {
 		t.Errorf("dev-only entries:\n got %v\nwant %v", devOnly, want)
 	}
 }
+
+// The saved SBOM records the image by repository and digest, whether the scan
+// named it by a tag or by a digest.
+func TestRepoDigestOf(t *testing.T) {
+	const digest = "sha256:4c1d2b5e1c1a0f3f0e8e2b6c6f1f2d4a9b7e5c3d1f0a9b8c7d6e5f4a3b2c1d0e"
+	cases := []struct{ ref, want string }{
+		{"quay.io/org/app:v1.4.2", "quay.io/org/app@" + digest},
+		{"quay.io/org/app@" + digest, "quay.io/org/app@" + digest},
+		{"quay.io/org/app:v1.4.2@" + digest, "quay.io/org/app@" + digest},
+		{"registry.example.com:5000/team/app:v1", "registry.example.com:5000/team/app@" + digest},
+		{"nginx:1.27", "index.docker.io/library/nginx@" + digest},
+	}
+	for _, c := range cases {
+		t.Run(c.ref, func(t *testing.T) {
+			got, err := repoDigestOf(c.ref, digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.want {
+				t.Errorf("repoDigestOf = %s, want %s", got, c.want)
+			}
+		})
+	}
+}

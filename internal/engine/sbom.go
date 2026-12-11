@@ -26,6 +26,7 @@ import (
 	"github.com/anchore/syft/syft/sbom"
 	"github.com/anchore/syft/syft/source"
 	"github.com/anchore/syft/syft/source/stereoscopesource"
+	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
 	"github.com/jsnjack/vsec/internal/diagnostics"
@@ -182,6 +183,10 @@ type GoBinary struct {
 // binary it lists into binDir. ref is recorded in the SBOM; status receives the
 // current step.
 func CatalogImage(ctx context.Context, img v1.Image, ref, digest, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
+	repoDigest, err := repoDigestOf(ref, digest)
+	if err != nil {
+		return nil, nil, err
+	}
 	tmp := file.NewTempDirGenerator("vsec")
 	defer func() {
 		if err := tmp.Cleanup(); err != nil {
@@ -192,11 +197,7 @@ func CatalogImage(ctx context.Context, img v1.Image, ref, digest, binDir, versio
 	if err != nil {
 		return nil, nil, fmt.Errorf("create image directory: %w", err)
 	}
-	repo := ref
-	if i := strings.LastIndexAny(ref, ":@"); i > strings.LastIndex(ref, "/") {
-		repo = ref[:i]
-	}
-	simg := image.New(img, tmp, contentDir, image.WithTags(ref), image.WithRepoDigests(repo+"@"+digest), image.WithManifestDigest(digest))
+	simg := image.New(img, tmp, contentDir, image.WithTags(ref), image.WithRepoDigests(repoDigest), image.WithManifestDigest(digest))
 	status("reading layers")
 	if err := simg.Read(ctx); err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("read image %s: %w", ref, err), simg.Cleanup())
@@ -204,6 +205,18 @@ func CatalogImage(ctx context.Context, img v1.Image, ref, digest, binDir, versio
 	src := &syftSource{Source: stereoscopesource.New(simg, stereoscopesource.ImageConfig{Reference: ref})}
 	defer src.close(ctx)
 	return catalogSource(ctx, src, ref, binDir, version, status)
+}
+
+// repoDigestOf writes an image's repository digest, such as
+// quay.io/org/app@sha256:…, from the reference it was read by, whether that
+// names a tag or a digest. The repository is named as registry.Image.Repo
+// names it.
+func repoDigestOf(ref, digest string) (string, error) {
+	r, err := name.ParseReference(ref)
+	if err != nil {
+		return "", fmt.Errorf("parse image reference %q: %w", ref, err)
+	}
+	return r.Context().Name() + "@" + digest, nil
 }
 
 // catalogSource catalogues src and copies the Go binaries it lists into binDir.
