@@ -91,7 +91,9 @@ which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
   checksum and whether this run updated it. A source that failed keeps its
   previous data and the time of its last successful check, and the snapshot
   says so; a source that has never succeeded stays never updated, so scans
-  still say so.
+  still say so. A Fedora sync that fails part-way keeps the pages it wrote,
+  and the snapshot records the version of the store with them, so `rescan`
+  matches the saved inventories again.
 
 ## Display on a terminal
 

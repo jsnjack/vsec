@@ -244,12 +244,20 @@ func TestSourceResumesCancelledFirstSync(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				_, err := src.Sync(ctx, &progressRecorder{})
+				res, err := src.Sync(ctx, &progressRecorder{})
 				if err == nil {
 					t.Fatal("Sync succeeded while a page failed")
 				}
 				if fix := datasync.FixOf(err); fix != retryFix {
 					t.Errorf("fix = %q, want %q", fix, retryFix)
+				}
+				// The pages written before the failure changed the data.
+				version, err := storeVersionOf(src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Version != version || res.DataTime.IsZero() {
+					t.Errorf("failed Sync = version %q, data time %v; want the store's version %q and its newest push", res.Version, res.DataTime, version)
 				}
 			}
 			st, done, err := loadState(ctx, src.db, 44)

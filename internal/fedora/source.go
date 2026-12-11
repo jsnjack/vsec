@@ -54,11 +54,11 @@ func (s *Source) Sync(ctx context.Context, p datasync.Progress) (datasync.Result
 	first := st.SyncedThrough.IsZero()
 	var stats pageStats
 	if err := s.runPass(ctx, p, &stats); err != nil {
-		return datasync.Result{}, datasync.WithFix(err, retryFix)
+		return s.failed(ctx, err)
 	}
 	if first {
 		if err := s.runPass(ctx, p, &stats); err != nil {
-			return datasync.Result{}, datasync.WithFix(err, retryFix)
+			return s.failed(ctx, err)
 		}
 	}
 	version, newest, err := storeVersion(ctx, s.db, s.release)
@@ -76,6 +76,20 @@ func (s *Source) Sync(ctx context.Context, p datasync.Progress) (datasync.Result
 		DataTime: newest,
 		Version:  version,
 	}, nil
+}
+
+// failed returns err with the version of the store after a run that failed: the
+// pages it wrote before the failure changed the data.
+func (s *Source) failed(ctx context.Context, err error) (datasync.Result, error) {
+	err = datasync.WithFix(err, retryFix)
+	if ctx.Err() != nil {
+		return datasync.Result{}, err
+	}
+	version, newest, verr := storeVersion(ctx, s.db, s.release)
+	if verr != nil {
+		return datasync.Result{}, errors.Join(err, verr)
+	}
+	return datasync.Result{DataTime: newest, Version: version}, err
 }
 
 // A part is one Bodhi query of a sync run, read page by page.

@@ -32,6 +32,8 @@ type Result struct {
 type Source interface {
 	ID() string    // stable name in logs and the snapshot, such as fedora-44
 	Label() string // name on a terminal, such as Fedora 44
+	// Sync updates the source's data. A source that fails after it changed its
+	// data returns, with the error, the Version and DataTime of what it now holds.
 	Sync(ctx context.Context, p Progress) (Result, error)
 }
 
@@ -98,6 +100,9 @@ func Run(ctx context.Context, st *store.Store, sources []Source, disp *display.D
 				var state store.SourceState
 				if old := previous.Source(src.ID()); old != nil {
 					state = *old
+				}
+				if res.Version != "" {
+					state.Version, state.DataTime = res.Version, res.DataTime
 				}
 				state.Name, state.Error, state.Changed = src.ID(), err.Error(), false
 				states[i] = state

@@ -95,6 +95,13 @@ func TestRunRecordsEachSource(t *testing.T) {
 			wantErr:  true,
 		},
 		{
+			name:     "a source that failed after writing data records the version it now holds",
+			previous: []store.SourceState{previous},
+			source:   fakeSource{id: "fedora-44", res: Result{Version: "v2", DataTime: newData}, err: failure},
+			want:     store.SourceState{Name: "fedora-44", CheckedAt: lastRun, DataTime: newData, Version: "v2", Error: "connection reset"},
+			wantErr:  true,
+		},
+		{
 			name:    "a source that fails on its first update stays never checked",
 			source:  fakeSource{id: "fedora-44", err: failure},
 			want:    store.SourceState{Name: "fedora-44", Error: "connection reset"},
