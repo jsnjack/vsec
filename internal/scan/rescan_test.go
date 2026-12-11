@@ -4,6 +4,9 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,5 +68,59 @@ func TestRescanManifest(t *testing.T) {
 	}
 	if got, err = rescanManifest(ctx, env, m.ID); err != nil || got.Location != "shop" {
 		t.Errorf("location = %q, %v; want shop, as the last scan named it", got.Location, err)
+	}
+}
+
+// Rescan lists in the store the inventories of the archive the store lacks,
+// as a scan stopped between the two writes leaves them, and reports those it
+// cannot read.
+func TestIndexArchive(t *testing.T) {
+	ctx := context.Background()
+	env := testEnv(t)
+	indexed := savedSBOM(t, env, "shop.cdx.json")
+	sbom := map[string][]byte{inventory.SBOMFile: []byte("{}")}
+	image, err := env.Archive.SaveImage(ctx, inventory.Manifest{Digest: "sha256:aa", Location: "web"}, sbom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := env.Archive.SaveSource(ctx, inventory.Manifest{Product: "shop", Commit: "abc", Location: "source"}, sbom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(env.Archive.Dir(), "images", ".new-1", inventory.ManifestFile), `{"id":"image:sha256:bb"}`)
+	writeFile(t, filepath.Join(env.Archive.Dir(), "images", "sha256-cc", inventory.ManifestFile), `{"id":`)
+	invs, err := env.Store.Inventories(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, failures, err := indexArchive(ctx, env, invs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(list []store.Inventory) []string {
+		var out []string
+		for _, inv := range list {
+			out = append(out, inv.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+	want := []string{indexed.ID, image.ID, source.ID}
+	slices.Sort(want)
+	if !reflect.DeepEqual(ids(got), want) {
+		t.Errorf("inventories %v, want %v", ids(got), want)
+	}
+	stored, err := env.Store.Inventories(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids(stored), want) {
+		t.Errorf("store lists %v, want %v", ids(stored), want)
+	}
+	if len(failures) != 1 || !strings.Contains(failures[0], "sha256-cc") {
+		t.Errorf("failures %q, want the unreadable manifest", failures)
+	}
+	if again, failures, err := indexArchive(ctx, env, stored); err != nil || len(again) != len(stored) || len(failures) != 1 {
+		t.Errorf("second run: %d inventories, %q, %v; want the same list", len(again), failures, err)
 	}
 }

@@ -455,3 +455,14 @@ the last rescan, it says so and stops.
 Because inventories never change, a finding appears or goes away in a rescan
 only when the data changed: a new advisory, or an advisory that was corrected
 or withdrawn.
+
+- Rescan first lists in the store each inventory of the archive the store
+  lacks, as a scan stopped between saving an inventory and listing it leaves
+  one, so every saved inventory is matched.
+- An inventory another `vsec` matched with newer data while the rescan ran,
+  as when a long rescan overlaps `update` and a scan, keeps that newer
+  history: the rescan records nothing for it and counts it as unchanged. A
+  scan does the same, and still prints its own findings.
+- An inventory that cannot be matched completely, such as a Go binary
+  govulncheck fails on, fails the rescan (exit 1) and nothing is recorded for
+  it, so the next rescan tries it again.

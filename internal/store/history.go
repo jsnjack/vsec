@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"sort"
@@ -279,6 +280,9 @@ type Change struct {
 	Gone     int // findings no longer reported
 	Kept     int // findings seen before and again now
 	Reopened int // findings reported again after they were marked gone
+	// Stale says nothing was recorded: the inventory's history holds newer
+	// data already, as when a long rescan overlaps an update and a scan.
+	Stale bool
 
 	Added []findings.Finding // the new findings
 }
@@ -303,10 +307,22 @@ func pkgVersion(ecosystem, name, version string) string {
 // row's first seen and replaces the row, and a finding that comes back after
 // it was marked gone keeps its first seen and records the snapshot it came
 // back in. Every finding gets the snapshot as last seen, and stored findings
-// no longer reported are marked gone.
+// no longer reported are marked gone. A snapshot older than one the
+// inventory's history holds is not recorded.
 func (s *Store) RecordFindings(ctx context.Context, inventoryID string, snap *Snapshot, list []findings.Finding) (Change, error) {
 	var ch Change
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
+		var newest sql.NullInt64
+		if err := tx.QueryRowContext(ctx, `SELECT max(id) FROM (SELECT snapshot_id AS id FROM matched WHERE inventory_id = ?
+			UNION ALL SELECT last_seen FROM findings WHERE inventory_id = ? UNION ALL SELECT gone_at FROM findings WHERE inventory_id = ?)`,
+			inventoryID, inventoryID, inventoryID).Scan(&newest); err != nil {
+			return fmt.Errorf("read newest match of %s: %w", inventoryID, err)
+		}
+		if newest.Valid && newest.Int64 > snap.ID {
+			slog.Debug("findings not recorded: the history holds newer data", "inventory", inventoryID, "snapshot", snap.ID, "newest", newest.Int64)
+			ch.Stale = true
+			return nil
+		}
 		stored, err := storedFindings(ctx, tx, inventoryID)
 		if err != nil {
 			return err

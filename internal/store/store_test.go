@@ -406,3 +406,57 @@ func TestReleasePolicy(t *testing.T) {
 		})
 	}
 }
+
+// A matching run with older data than the inventory's history already holds,
+// as when a long rescan overlaps an update and a scan, records nothing.
+func TestRecordFindingsRefusesOlderData(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	if err := st.SaveInventory(ctx, Inventory{ID: "image:sha256:aa", Kind: "image", Digest: "sha256:aa"}); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	older := snapshot(t, st, base, "1")
+	newer := snapshot(t, st, base.Add(24*time.Hour), "2")
+	if _, err := st.RecordFindings(ctx, "image:sha256:aa", newer, []findings.Finding{finding("CVE-1")}); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name      string
+		snap      *Snapshot
+		wantStale bool
+		wantOpen  []string
+	}{
+		{"older data", older, true, []string{"CVE-1"}},
+		{"the same data again", newer, false, []string{"CVE-2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ch, err := st.RecordFindings(ctx, "image:sha256:aa", tt.snap, []findings.Finding{finding("CVE-2")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ch.Stale != tt.wantStale {
+				t.Errorf("stale = %v, want %v", ch.Stale, tt.wantStale)
+			}
+			open, err := st.OpenFindings(ctx, []string{"image:sha256:aa"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, h := range open {
+				ids = append(ids, h.ID)
+			}
+			if !reflect.DeepEqual(ids, tt.wantOpen) {
+				t.Errorf("open %v, want %v", ids, tt.wantOpen)
+			}
+			matched, err := st.MatchedWith(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := matched["image:sha256:aa"]; got != DataKey(newer) {
+				t.Errorf("matched with %q, want the newer data's key %q", got, DataKey(newer))
+			}
+		})
+	}
+}
