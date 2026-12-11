@@ -210,27 +210,69 @@ func repoAddress(s string) bool {
 	return ok && path != "" && (strings.Contains(host, ".") || host == "localhost")
 }
 
-// wildcard checks a reference with * in its repository: the registry and the
-// tag are named in full, so vsec asks one registry for one tag.
+// wildcard checks a reference with * in its repository.
 func wildcard(input string) (Target, error) {
-	host, rest, ok := strings.Cut(input, "/")
-	if !ok || strings.Contains(host, "*") || !strings.ContainsAny(host, ".:") && host != "localhost" {
-		return Target{}, fmt.Errorf("%s: name the registry before the *, such as registry.example.com/project/*:v1.4.2", input)
-	}
-	repo, tag := rest, ""
-	if i := strings.LastIndexAny(rest, ":@"); i > strings.LastIndex(rest, "/") {
-		repo, tag = rest[:i], rest[i:]
-	}
-	if strings.Contains(tag, "*") {
-		return Target{}, fmt.Errorf("%s: * stands for repository names only; give the tag in full", input)
-	}
-	if strings.Count(repo, "*") > 1 {
-		return Target{}, fmt.Errorf("%s: write one * in the repository, as in project/*:v1.4.2", input)
-	}
-	if _, err := name.ParseReference(host + "/" + strings.ReplaceAll(repo, "*", "x") + tag); err != nil {
-		return Target{}, fmt.Errorf("parse image reference %q: %w", input, err)
+	if _, err := ParsePattern(input); err != nil {
+		return Target{}, err
 	}
 	return Target{Kind: Images, Input: input}, nil
+}
+
+// Pattern is an image pattern: a registry, a repository with one *, and a
+// tag, as in registry.example.com/project/*-production:v1.4.2.
+type Pattern struct {
+	Host  string // registry.example.com
+	Repo  string // the repository as written, project/*-production
+	Tag   string // v1.4.2
+	match *regexp.Regexp
+}
+
+// namePart is what * stands for: one or more path parts of a repository
+// name.
+const namePart = `([a-z0-9][a-z0-9._/-]*)`
+
+// ParsePattern parses an image pattern. The registry and the tag are named
+// in full, so vsec asks one registry for one tag; without a tag, a forgotten
+// one would read whatever latest is.
+func ParsePattern(input string) (Pattern, error) {
+	host, rest, ok := strings.Cut(input, "/")
+	if !ok || strings.Contains(host, "*") || !strings.ContainsAny(host, ".:") && host != "localhost" {
+		return Pattern{}, fmt.Errorf("%s: name the registry before the *, such as registry.example.com/project/*:v1.4.2", input)
+	}
+	if strings.Contains(rest, "@") {
+		return Pattern{}, fmt.Errorf("%s: a digest names one image; give the tag, as in project/*:v1.4.2", input)
+	}
+	i := strings.LastIndex(rest, ":")
+	if i < 0 || i < strings.LastIndex(rest, "/") {
+		return Pattern{}, fmt.Errorf("%s: give the tag, as in %s:v1.4.2", input, input)
+	}
+	repo, tag := rest[:i], rest[i+1:]
+	if strings.Contains(tag, "*") {
+		return Pattern{}, fmt.Errorf("%s: * stands for repository names only; give the tag in full", input)
+	}
+	before, after, ok := strings.Cut(repo, "*")
+	if !ok || strings.Contains(after, "*") {
+		return Pattern{}, fmt.Errorf("%s: write one * in the repository, as in project/*:v1.4.2", input)
+	}
+	if _, err := name.ParseReference(host + "/" + before + "x" + after + ":" + tag); err != nil {
+		return Pattern{}, fmt.Errorf("parse image reference %q: %w", input, err)
+	}
+	return Pattern{
+		Host:  host,
+		Repo:  repo,
+		Tag:   tag,
+		match: regexp.MustCompile("^" + regexp.QuoteMeta(before) + namePart + regexp.QuoteMeta(after) + "$"),
+	}, nil
+}
+
+// Match reports whether the repository repo, such as project/web-production,
+// matches the pattern, and what * stands for in it: web.
+func (p Pattern) Match(repo string) (string, bool) {
+	m := p.match.FindStringSubmatch(repo)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // fileTarget looks at a file's content: an SBOM, an image archive, or one file.

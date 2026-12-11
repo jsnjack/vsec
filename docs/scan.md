@@ -34,7 +34,7 @@ means the same in every directory and on every machine.
 | 2 | `podman:NAME`, `docker:NAME`, `oci-dir:PATH` | A local image | No |
 | 3 | A path that exists | A directory, or a file read by its content: SBOM, image archive, binary or lockfile. `/` is the running system ([The host](#the-host)) | A clean clone's top, as its commit; nothing else |
 | 4 | `REPO@REF`, where REF has no colon | A git repository at a tag, branch or full commit ([Repositories at a ref](#repositories-at-a-ref)) | As the commit |
-| 5 | A reference with `*` in its repository | Every image whose repository matches and that has the tag ([Image patterns](#image-patterns)) | Each by digest |
+| 5 | A reference with `*` in its repository and a tag | Every image whose repository matches and that has the tag ([Image patterns](#image-patterns)) | Each by digest |
 | 6 | An image reference | One image, from its registry | By digest |
 | 7 | Anything else | An error that lists rules 1 to 6 | |
 
@@ -203,6 +203,9 @@ staging build) is left out by a release tag and found by a commit tag.
 
 - `*` stands for one or more parts of a repository name, never for the
   registry or the tag, and appears once.
+- The tag is required: `registry.example.com/project/*` is refused, because a
+  forgotten tag would read whatever `latest` is, and `--as` would save it as
+  the release. A digest names one image, so a pattern takes none.
 - Quote the pattern: bash passes it on as written when no file matches, but
   zsh stops with `no matches found`.
 - Registries that do not list their repositories, such as Docker Hub and

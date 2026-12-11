@@ -77,6 +77,8 @@ func TestDetect(t *testing.T) {
 		{"4: a digest is not a ref", "quay.io/fedora/fedora@" + digest, Target{Kind: Image, Input: "quay.io/fedora/fedora@" + digest}, ""},
 		{"5: every image with a tag", "images.example.com/project/*-production:v1.4.2", Target{Kind: Images, Input: "images.example.com/project/*-production:v1.4.2"}, ""},
 		{"5: no registry", "project/*:v1", Target{}, "name the registry"},
+		{"5: no tag", "images.example.com/project/*-production", Target{}, "give the tag, as in images.example.com/project/*-production:v1.4.2"},
+		{"5: a registry port and no tag", "images.example.com:5000/project/*", Target{}, "give the tag"},
 		{"5: * in the tag", "images.example.com/project/app:v*", Target{}, "give the tag in full"},
 		{"6: image reference", "registry.example.com/x/worker:aaa2dfb", Target{Kind: Image, Input: "registry.example.com/x/worker:aaa2dfb"}, ""},
 		{"6: Docker Hub image", "alpine:3.21", Target{Kind: Image, Input: "alpine:3.21"}, ""},
@@ -105,6 +107,37 @@ func TestDetect(t *testing.T) {
 				t.Errorf("Detect(%q) = %+v, want %+v", c.input, got, c.want)
 			}
 		})
+	}
+}
+
+// An image pattern names a registry, a repository with one * and a tag, and
+// matches repositories by what * stands for.
+func TestParsePattern(t *testing.T) {
+	p, err := ParsePattern("r.example.com:5000/p/*-production:abcdef0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Host != "r.example.com:5000" || p.Repo != "p/*-production" || p.Tag != "abcdef0" {
+		t.Errorf("pattern %+v", p)
+	}
+	for repo, want := range map[string]string{"p/web-production": "web", "p/ui/web-production": "ui/web", "p/web-staging": "", "q/web-production": ""} {
+		if got, ok := p.Match(repo); got != want || ok != (want != "") {
+			t.Errorf("Match(%s) = %q, %v; want %q", repo, got, ok, want)
+		}
+	}
+	for pattern, want := range map[string]string{
+		"acme/*:v1":              "name the registry",
+		"*.example.com/p/app:v1": "name the registry",
+		"r.example.com/p/*":      "give the tag, as in r.example.com/p/*:v1.4.2",
+		"r.example.com/*":        "give the tag",
+		"r.example.com/p/*@sha256:" + strings.Repeat("a", 64): "a digest names one image",
+		"r.example.com/p/app:*":                               "give the tag in full",
+		"r.example.com/*/*-prod:v1":                           "write one * in the repository",
+		"r.example.com/p/*:v 1":                               "parse image reference",
+	} {
+		if _, err := ParsePattern(pattern); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ParsePattern(%s) = %v, want %q", pattern, err, want)
+		}
 	}
 }
 

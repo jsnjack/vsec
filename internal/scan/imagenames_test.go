@@ -57,25 +57,3 @@ func TestFindImages(t *testing.T) {
 		t.Errorf("a tag no image has: error %v", err)
 	}
 }
-
-func TestSearchOf(t *testing.T) {
-	s, err := searchOf("r.example.com/p/*-production:abcdef0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.host != "r.example.com" || s.tag != ":abcdef0" || !s.pattern.MatchString("p/web-production") || s.pattern.MatchString("p/web-staging") {
-		t.Errorf("search %+v", s)
-	}
-	if got := s.describe(); got != "r.example.com by tag abcdef0" {
-		t.Errorf("describe = %q", got)
-	}
-	for pattern, want := range map[string]string{
-		"acme/*:v1":                 "name the registry",
-		"r.example.com/p/app:*":     "write one * in the repository",
-		"r.example.com/*/*-prod:v1": "write one * in the repository",
-	} {
-		if _, err := searchOf(pattern); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("searchOf(%s) = %v, want %q", pattern, err, want)
-		}
-	}
-}
