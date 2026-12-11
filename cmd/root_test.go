@@ -1,11 +1,17 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jsnjack/vsec/internal/display"
 
 	"github.com/spf13/pflag"
 )
@@ -53,6 +59,37 @@ func TestRootRefusesMistypedCommands(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), ":"+typo) {
 				t.Errorf("vsec %s: %v; want no target form advised", typo, err)
+			}
+		})
+	}
+}
+
+// A run whose context is done is cancelled, also when the error is a git or
+// podman process the cancel killed.
+func TestFailReportsCancelled(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	cases := []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want string
+	}{
+		{"a process killed by the cancel", cancelled, errors.New("git fetch: signal: killed"), "result=cancelled error=cancelled\n"},
+		{"a cancelled context's error", context.Background(), fmt.Errorf("read layer: %w", context.Canceled), "result=cancelled error=cancelled\n"},
+		{"a failure", context.Background(), errors.New("git fetch: exit status 128"), `result=failed error="git fetch: exit status 128"` + "\n"},
+	}
+	prev := root.Context()
+	t.Cleanup(func() { root.SetContext(prev) })
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root.SetContext(c.ctx)
+			var out bytes.Buffer
+			if err := fail(display.New(&out), "Scan", c.err); !errors.Is(err, ErrReported) {
+				t.Errorf("fail = %v, want ErrReported", err)
+			}
+			if out.String() != c.want {
+				t.Errorf("stderr %q, want %q", out.String(), c.want)
 			}
 		})
 	}

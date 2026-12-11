@@ -183,9 +183,11 @@ func finish(d *display.Display, mark display.Mark, text string, fields ...any) {
 }
 
 // fail prints err as the result line, with its fix, and returns ErrReported. A
-// cancelled run is reported as cancelled.
+// run whose context is done is reported as cancelled, whatever err says: git
+// or podman killed by the cancel returns "signal: killed". The context is the
+// root command's, which ExecuteContext gives every command.
 func fail(d *display.Display, what string, err error) error {
-	if errors.Is(err, context.Canceled) {
+	if ctx := root.Context(); errors.Is(err, context.Canceled) || ctx != nil && ctx.Err() != nil {
 		finish(d, display.Cancelled, what+" cancelled", "error", "cancelled")
 		return ErrReported
 	}
