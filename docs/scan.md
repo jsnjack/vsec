@@ -167,11 +167,13 @@ and the header says `branch main · commit aaa2dfb · SBOM taken now and saved`:
 the commit is its key.
 
 **Several vsec processes** share a clone, as gdiff's processes share theirs: a
-fetch locks it (`<clone>.lock`) for its few seconds, and reading takes the
-lock shared, so scans read in parallel and wait only for a fetch. **Clones
-that no scan used for 14 days** are deleted at the start of the next scan that
-fetches a repository, and so are the per-product mirrors of earlier versions
-(`~/.cache/vsec/git/<product>.git`).
+fetch locks it (`<clone>.lock`) for its few seconds, and reading `.vsec.toml`
+and exporting the commit take the lock shared for theirs, so scans read in
+parallel and a fetch waits only for those reads, never for a whole scan.
+**Clones that no scan used for 14 days** are deleted at the start of the next
+scan that fetches a repository, and so are the per-product mirrors of earlier
+versions (`~/.cache/vsec/git/<product>.git`). Their lock files stay, because
+another process may be waiting for one.
 
 ## Image patterns
 

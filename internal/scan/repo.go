@@ -17,15 +17,13 @@ import (
 	"github.com/jsnjack/vsec/internal/target"
 )
 
-// fetchedRepo is a repository at a ref in vsec's cache clone, read-locked
-// until release is called.
+// fetchedRepo is a repository at a ref in vsec's cache clone.
 type fetchedRepo struct {
-	target  target.Target
-	dir     string // the cache clone
-	url     string // what it was fetched from
-	commit  string
-	kind    string // gitrepo.RefTag, RefBranch or RefCommit
-	release func()
+	target target.Target
+	dir    string // the cache clone
+	url    string // what it was fetched from
+	commit string
+	kind   string // gitrepo.RefTag, RefBranch or RefCommit
 }
 
 // what says what was fetched: "tag v1.4.2 at 86001d6".
@@ -39,8 +37,8 @@ func (r *fetchedRepo) what() string {
 var pruneOnce sync.Once
 
 // fetchRepo fetches a REPO@REF target into vsec's cache clone of the
-// repository and takes the clone's read lock. Clones no scan used for
-// gitrepo.CloneMaxAge are deleted first, once per process.
+// repository. Clones no scan used for gitrepo.CloneMaxAge are deleted first,
+// once per process.
 func fetchRepo(ctx context.Context, env *Env, t target.Target) (*fetchedRepo, error) {
 	if env.CacheDir == "" {
 		return nil, errors.New("no cache directory for repositories")
@@ -73,12 +71,20 @@ func fetchRepo(ctx context.Context, env *Env, t target.Target) (*fetchedRepo, er
 		return nil, err
 	}
 	r.commit, r.kind = commit, kind
-	if r.release, err = gitrepo.ReadLock(r.dir); err != nil {
-		task.Fail(err, "")
-		return nil, err
-	}
 	task.Done(r.what()+" · "+r.url, "repo", t.Repo, "kind", kind, "ref", t.Ref, "commit", commit, "url", r.url)
 	return r, nil
+}
+
+// read runs fn with the clone's lock taken shared, so that no fetch changes
+// the clone while fn reads it. Only the reads hold the lock: a fetch of the
+// same repository by another process waits for them, not for the whole scan.
+func (r *fetchedRepo) read(fn func() error) error {
+	release, err := gitrepo.ReadLock(r.dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return fn()
 }
 
 // settings reads the product settings at the fetched commit: its .vsec.toml
@@ -87,7 +93,12 @@ func fetchRepo(ctx context.Context, env *Env, t target.Target) (*fetchedRepo, er
 // config, or else the repository's last part.
 func (r *fetchedRepo) settings(ctx context.Context, env *Env, product string) (config.Product, error) {
 	pf := &config.ProductFile{}
-	data, ok, err := gitrepo.Show(ctx, r.dir, r.commit, config.RepoFile)
+	var data []byte
+	var ok bool
+	err := r.read(func() (err error) {
+		data, ok, err = gitrepo.Show(ctx, r.dir, r.commit, config.RepoFile)
+		return err
+	})
 	if err != nil {
 		return config.Product{}, err
 	}
@@ -140,7 +151,7 @@ func (r *fetchedRepo) inventory(ctx context.Context, env *Env, d *Data, product 
 			traceErr("remove source tree", err)
 		}
 	}()
-	if err := gitrepo.Archive(ctx, r.dir, r.commit, dir); err != nil {
+	if err := r.read(func() error { return gitrepo.Archive(ctx, r.dir, r.commit, dir) }); err != nil {
 		task.Fail(err, "")
 		return nil, err
 	}
@@ -172,7 +183,6 @@ func scanRepo(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome
 	if err != nil {
 		return nil, err
 	}
-	defer r.release()
 	product, err := r.settings(ctx, env, "")
 	if err != nil {
 		return nil, err

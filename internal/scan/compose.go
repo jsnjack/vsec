@@ -134,7 +134,6 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 			if repo, err = fetchRepo(ctx, env, t); err != nil {
 				return fail(err)
 			}
-			defer repo.release()
 			plan = append(plan, t.Repo+" at "+repo.commit[:7])
 		case target.Directory:
 			dir = t.Input

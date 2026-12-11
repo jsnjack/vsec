@@ -224,8 +224,13 @@ func PruneClones(cacheDir string, maxAge time.Duration) []string {
 		if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 			return nil // a scan holds it
 		}
+		// The lock file stays: a process waiting for it would get a lock on the
+		// removed file while the next one locks a new file at the same path.
 		dir := strings.TrimSuffix(path, ".lock")
-		if err := errors.Join(os.RemoveAll(dir), os.Remove(path)); err != nil {
+		if _, err := os.Stat(dir); err != nil {
+			return nil // pruned before
+		}
+		if err := os.RemoveAll(dir); err != nil {
 			traceErr("prune cache clone", err)
 			return nil
 		}

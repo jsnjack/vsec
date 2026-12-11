@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -212,5 +213,12 @@ func TestPruneClones(t *testing.T) {
 		if _, err := os.Stat(dir); (err == nil) != want {
 			t.Errorf("%s exists = %v, want %v", dir, err == nil, want)
 		}
+	}
+	// Another process may be waiting for the lock of the clone just deleted.
+	if _, err := os.Stat(unused + ".lock"); err != nil {
+		t.Errorf("the lock file of a deleted clone was removed: %v", err)
+	}
+	if again := PruneClones(cache, CloneMaxAge); slices.Contains(again, unused) {
+		t.Errorf("second prune removed %q, which the first removed", again)
 	}
 }

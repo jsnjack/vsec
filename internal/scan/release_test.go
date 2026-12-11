@@ -80,7 +80,6 @@ func TestFetchRepoSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer r.release()
 			if r.kind != "tag" || len(r.commit) != 40 || r.what() != "tag v1 at "+r.commit[:7] {
 				t.Errorf("fetched %s %s: %q", r.kind, r.commit, r.what())
 			}

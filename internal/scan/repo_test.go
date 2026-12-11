@@ -3,6 +3,8 @@ package scan
 import (
 	"context"
 	"io"
+	"os"
+	"syscall"
 	"testing"
 
 	"github.com/jsnjack/vsec/internal/config"
@@ -29,5 +31,47 @@ func TestFetchRepoRefusesArguments(t *testing.T) {
 				t.Errorf("fetchRepo error %v, fix %q; want the fix %q", err, datasync.FixOf(err), c.fix)
 			}
 		})
+	}
+}
+
+// The cache clone's lock is held only while vsec reads from the clone, so a
+// fetch of the same repository by another process never waits for a whole
+// scan.
+func TestFetchRepoLocksOnlyReads(t *testing.T) {
+	ctx := context.Background()
+	env := &Env{Config: &config.Config{}, Display: display.New(io.Discard), CacheDir: t.TempDir()}
+	url := remoteRepo(t, "")
+	r, err := fetchRepo(ctx, env, target.Target{Kind: target.Repo, Input: url + "@v1", Repo: url, Ref: "v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := func() bool {
+		f, err := os.OpenFile(r.dir+".lock", os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := f.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil
+	}
+	if locked() {
+		t.Error("the clone is locked after the fetch")
+	}
+	if _, err := r.settings(ctx, env, ""); err != nil {
+		t.Fatal(err)
+	}
+	if locked() {
+		t.Error("the clone is locked after its settings were read")
+	}
+	if err := r.read(func() error {
+		if !locked() {
+			t.Error("the clone is not locked while it is read")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
