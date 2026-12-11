@@ -19,6 +19,8 @@ func TestRequirements(t *testing.T) {
 		{"ranges and wildcards are not pins", "boto3>=1.26.0,<2.0.0\nflask==3.*\nclick~=8.1\n", 0, []string{"boto3", "flask", "click"}},
 		{"options, includes, URLs and paths are left out", "-r base.txt\n-e .\n--index-url https://pypi.example/simple\n./local\npkg @ https://example/pkg.whl\nhttps://example/a.whl\n", 0, nil},
 		{"extras and duplicates", "uvicorn[standard]==0.34.0\nUvicorn==0.34.0\n", 1, nil},
+		{"extras after a space", "requests [security] == 2.31.0\n", 1, nil},
+		{"a byte-order mark before the first line", "\ufeffdjango==5.2.1\nrequests\n", 1, []string{"requests"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

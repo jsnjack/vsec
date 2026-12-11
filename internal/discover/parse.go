@@ -14,13 +14,14 @@ import (
 
 // requirementRE matches a requirement: a name, extras, and the version spec with
 // any environment marker.
-var requirementRE = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*(.*)$`)
+var requirementRE = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$`)
 
 // requirements counts the pinned requirements of a pip requirements file and
 // lists the others. Options, includes, editable installs, URLs and paths are
 // left out: they name no package version to check.
 func requirements(data []byte) (pinned int, unpinned []string) {
-	text := strings.ReplaceAll(string(data), "\\\r\n", " ")
+	text := strings.TrimPrefix(string(data), "\ufeff") // a byte-order mark, as Windows editors write
+	text = strings.ReplaceAll(text, "\\\r\n", " ")
 	text = strings.ReplaceAll(text, "\\\n", " ")
 	seen := map[string]bool{}
 	for _, line := range strings.Split(text, "\n") {
