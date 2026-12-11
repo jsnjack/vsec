@@ -129,7 +129,10 @@ to the golang/vulndb issue that the GO id is numbered after
   relationship), such as Fedora's own Python packages or the npm packages
   `nodejs22-npm` bundles, is matched against its language advisories unless
   Fedora's data for the image's release names the vulnerability for that RPM,
-  as open or as fixed in the installed build. Fedora's data then decides,
+  as open or as fixed in the installed build, or names it in another
+  release for the same build or an earlier one of the same version (Fedora
+  46's update of nodejs22 22.23.4-5 names pacote's CVE-2026-9496, which
+  22.23.4-4 patched; Fedora 45's does not). Fedora's data then decides,
   because Fedora often fixes a CVE with a patch and keeps the version
   (`python3-pip` 26.0.1-3.fc44 fixed CVE-2026-13346). Otherwise the language
   advisory is the only evidence: Fedora 44's nodejs22 22.23.4-5 update names
@@ -143,8 +146,8 @@ to the golang/vulndb issue that the GO id is numbered after
   distributions, the package is dropped and the RPM's findings stand for it.
   A false positive remains where Fedora patched the package without naming
   the CVE for that release: on one Fedora 45 host 4 of 164 such findings
-  (python3-crypto's patches from 2017 and 2018, and two fixes named only in
-  the RPM changelog).
+  before this check (python3-crypto's patches from 2017 and 2018, pillow's
+  and pacote's fixes named only in the RPM changelog), 3 after it.
 - Later: accepted risks are applied last; the finding stays, with state
   "accepted" or "not affected" and a reference to the risk entry.
 

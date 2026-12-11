@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -283,5 +284,60 @@ func TestHasData(t *testing.T) {
 				t.Errorf("HasData = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// A patch that Fedora names in another release's update of the same build
+// counts as fixed in the installed build: nodejs22 22.23.4-5 patched pacote's
+// CVE-2026-9496, and only the Fedora 46 update names it.
+func TestFixedElsewhere(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+	f46 := []bodhiUpdate{
+		storedUpdate("FEDORA-46-1", "security", "high", "2026-12-09 01:00:00", "",
+			[]bodhiBuild{rpmBuild("nodejs22-22.23.4-5.fc46", 1)}, secBug("CVE-2026-9496 nodejs22: pacote")),
+		storedUpdate("FEDORA-46-2", "security", "high", "2026-12-10 01:00:00", "",
+			[]bodhiBuild{rpmBuild("nodejs22-22.23.4-7.fc46", 1)}, secBug("CVE-2026-9700 nodejs22: later release")),
+		storedUpdate("FEDORA-46-3", "security", "high", "2026-12-10 01:00:00", "",
+			[]bodhiBuild{rpmBuild("nodejs22-22.24.0-1.fc46", 1)}, secBug("CVE-2026-9800 nodejs22: other version")),
+		storedUpdate("FEDORA-46-4", "security", "high", "2026-12-10 01:00:00", "",
+			[]bodhiBuild{rpmBuild("nodejs22-22.23.4-3.fc46", 1)}, secBug("CVE-2026-9900 nodejs22: earlier release")),
+	}
+	f45 := []bodhiUpdate{
+		storedUpdate("FEDORA-45-1", "security", "high", "2026-12-09 01:00:00", "",
+			[]bodhiBuild{rpmBuild("nodejs22-22.23.4-5.fc45", 1)}, secBug("CVE-2026-9600 nodejs22: named here")),
+	}
+	for release, updates := range map[int][]bodhiUpdate{45: f45, 46: f46} {
+		tx, err := st.DB().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := storeUpdates(ctx, tx, release, updates); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one := 1
+	pkgs := []inventory.Package{
+		pkg("nodejs22-npm", "10.9.9-1.22.23.4.5.fc45", "nodejs22-22.23.4-5.fc45.src.rpm", &one),
+		pkg("nodejs22", "22.23.4-5.fc45", "nodejs22-22.23.4-5.fc45.src.rpm", &one),
+		{Ecosystem: inventory.NPM, Name: "pacote", Version: "19.0.2", RPM: "nodejs22-npm"},
+	}
+	got, err := NewMatcher(st.DB()).FixedElsewhere(ctx, 45, pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, f := range got {
+		ids = append(ids, f.Package+" "+f.ID)
+	}
+	// Not CVE-2026-9600, named in Fedora 45 itself; not the later release or
+	// the other version; nodejs22 owns no language package.
+	want := []string{"nodejs22-npm CVE-2026-9496", "nodejs22-npm CVE-2026-9900"}
+	sort.Strings(ids)
+	if !reflect.DeepEqual(ids, want) {
+		t.Errorf("FixedElsewhere = %v, want %v", ids, want)
 	}
 }

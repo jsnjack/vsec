@@ -19,7 +19,8 @@ type Input struct {
 	Grype     []Finding
 	Fedora    []Finding
 	// FedoraFixed are the ids Fedora's data names for installed RPMs that the
-	// installed builds already fix.
+	// installed builds already fix, in the image's release or, for the same
+	// build, in another (fedora.Matcher.FixedElsewhere).
 	FedoraFixed []Finding
 	Govuln      []Finding
 	FedoraData  bool     // the Fedora matcher had data for the image's release
