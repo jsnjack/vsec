@@ -25,6 +25,8 @@ type fakeBodhi struct {
 	updates  []map[string]any
 	releases []map[string]any
 	requests []fakeRequest
+	// releaseRows caps a page of /releases/ below the rows_per_page asked for.
+	releaseRows int
 	// fail returns a status to answer instead of the page, or 0.
 	fail func(r fakeRequest) (int, string)
 }
@@ -51,7 +53,14 @@ func (f *fakeBodhi) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/releases/":
-		writeJSON(w, map[string]any{"releases": f.releases})
+		rpp := max(1, atoi(q.Get("rows_per_page")))
+		if f.releaseRows > 0 {
+			rpp = min(rpp, f.releaseRows)
+		}
+		page := max(1, atoi(q.Get("page")))
+		start := min((page-1)*rpp, len(f.releases))
+		end := min(start+rpp, len(f.releases))
+		writeJSON(w, map[string]any{"releases": f.releases[start:end], "page": page, "pages": max(1, (len(f.releases)+rpp-1)/rpp), "total": len(f.releases)})
 	case strings.HasPrefix(r.URL.Path, "/releases/"):
 		for _, rel := range f.releases {
 			if rel["name"] == strings.TrimPrefix(r.URL.Path, "/releases/") {

@@ -165,7 +165,7 @@ func TestSyncReleases(t *testing.T) {
 		{"name": "F45C", "id_prefix": "FEDORA", "state": "current"},
 		{"name": "F46", "id_prefix": "FEDORA", "state": "pending"},
 		{"name": "F47", "id_prefix": "FEDORA", "state": "disabled"},
-	}}
+	}, releaseRows: 4}
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 	pool, _ := testPool(srv, 1)
@@ -179,6 +179,9 @@ func TestSyncReleases(t *testing.T) {
 	}
 	if q := fake.requests[0].q; q.Get("exclude_archived") != "false" {
 		t.Errorf("query = %v, want archived releases included", q)
+	}
+	if got := fake.pagesRequested("/releases/", "", ""); !reflect.DeepEqual(got, []int{1, 2, 3}) {
+		t.Errorf("release pages = %v, want all 3 pages of 4", got)
 	}
 }
 

@@ -241,19 +241,27 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 // whose images stay common for months after its end of life. Flatpak,
 // container, EPEL and ELN releases are left out.
 func (p *Pool) SyncReleases(ctx context.Context) ([]int, error) {
-	var resp struct {
-		Releases []struct {
-			Name     string `json:"name"`
-			IDPrefix string `json:"id_prefix"`
-			State    string `json:"state"`
-		} `json:"releases"`
+	type release struct {
+		Name     string `json:"name"`
+		IDPrefix string `json:"id_prefix"`
+		State    string `json:"state"`
 	}
-	if err := p.getJSON(ctx, "/releases/", url.Values{"exclude_archived": {"false"}, "rows_per_page": {"100"}}, &resp); err != nil {
-		return nil, fmt.Errorf("list Fedora releases: %w", err)
+	var releases []release
+	for page, pages := 1, 1; page <= pages; page++ {
+		var resp struct {
+			Releases []release `json:"releases"`
+			Pages    int       `json:"pages"`
+		}
+		q := url.Values{"exclude_archived": {"false"}, "rows_per_page": {"100"}, "page": {strconv.Itoa(page)}}
+		if err := p.getJSON(ctx, "/releases/", q, &resp); err != nil {
+			return nil, fmt.Errorf("list Fedora releases: %w", err)
+		}
+		releases = append(releases, resp.Releases...)
+		pages = resp.Pages
 	}
 	var out []int
 	newestArchived := 0
-	for _, r := range resp.Releases {
+	for _, r := range releases {
 		if r.IDPrefix != "FEDORA" {
 			continue
 		}
