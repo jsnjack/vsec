@@ -61,6 +61,9 @@ func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, e
 			return "", "", err
 		}
 	}
+	if err := exportEverything(dir); err != nil {
+		return "", "", err
+	}
 	if fullCommit.MatchString(ref) {
 		if c, _ := revParse(ctx, dir, ref+"^{commit}"); c != "" {
 			return c, RefCommit, nil
@@ -97,6 +100,29 @@ func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, e
 	}
 	c, err := revParse(ctx, dir, branch+"^{commit}")
 	return c, RefBranch, err
+}
+
+// exportAttributes turns off export-ignore and export-subst, with which a
+// commit's .gitattributes make git archive leave out or rewrite files for
+// release tarballs. An export is saved under the same key as a scan of a clean
+// clone at that commit, so it must hold every file as committed.
+const exportAttributes = "* -export-ignore -export-subst\n"
+
+// exportEverything writes exportAttributes to the clone's info/attributes,
+// which wins over the .gitattributes files of every commit. It runs on every
+// fetch, so clones made before it existed get it too.
+func exportEverything(dir string) error {
+	path := filepath.Join(dir, "info", "attributes")
+	if data, err := os.ReadFile(path); err == nil && string(data) == exportAttributes {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(exportAttributes), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
 }
 
 // ReadLock takes the cache clone dir's lock shared, for reading a commit

@@ -66,6 +66,52 @@ func TestFetchRef(t *testing.T) {
 	}
 }
 
+// A commit's .gitattributes can mark files export-ignore or export-subst for
+// release tarballs; the export a scan reads holds every file as committed, also
+// from a clone made before vsec turned them off.
+func TestArchiveKeepsExportAttributes(t *testing.T) {
+	ctx := context.Background()
+	remote := repo(t)
+	write(t, filepath.Join(remote, ".gitattributes"), "requirements.txt export-ignore\nversion.txt export-subst\n")
+	write(t, filepath.Join(remote, "version.txt"), "$Format:%H$\n")
+	git(t, remote, "add", ".")
+	git(t, remote, "commit", "-q", "-m", "attributes")
+	git(t, remote, "tag", "v2")
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, clone string)
+	}{
+		{"a new clone", func(*testing.T, string) {}},
+		{"a clone without info/attributes", func(t *testing.T, clone string) {
+			if _, _, err := FetchRef(ctx, clone, "file://"+remote, "v2"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(clone, "info", "attributes")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			clone := CloneDir(t.TempDir(), "example.com/org/product")
+			c.setup(t, clone)
+			commit, _, err := FetchRef(ctx, clone, "file://"+remote, "v2")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dst := t.TempDir()
+			if err := Archive(ctx, clone, commit, dst); err != nil {
+				t.Fatal(err)
+			}
+			for name, want := range map[string]string{"requirements.txt": "requests==2.19.0\n", "version.txt": "$Format:%H$\n"} {
+				if got, err := os.ReadFile(filepath.Join(dst, name)); err != nil || string(got) != want {
+					t.Errorf("exported %s = %q, %v; want %q", name, got, err, want)
+				}
+			}
+		})
+	}
+}
+
 // Several vsec processes fetch into one clone at once; the lock makes them
 // take turns instead of failing on git's own lock files.
 func TestFetchRefParallel(t *testing.T) {

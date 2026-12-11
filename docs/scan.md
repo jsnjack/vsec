@@ -153,8 +153,11 @@ vsec https://github.com/acme/shop@v1.4.2  # HTTPS, for a public repository
    (`shop`).
 5. **The files.** Each scan exports the commit with `git archive` into a
    temporary directory of its own, catalogues it as a directory scan does,
-   and deletes it. The source inventory is saved as the product's commit, so a
-   later scan of the same commit reads nothing.
+   and deletes it. The clone's `info/attributes` turns off `export-ignore` and
+   `export-subst`, which a `.gitattributes` may set for release tarballs, so
+   the export holds every file as committed, as a clean clone does. The source
+   inventory is saved as the product's commit, so a later scan of the same
+   commit reads nothing.
 
 The scan is saved as the commit, not as a release: only `--as` makes a
 release. A branch is saved as the commit it pointed to when it was scanned,
