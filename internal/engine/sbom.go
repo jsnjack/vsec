@@ -50,7 +50,8 @@ func sbomConfig(version string) *syft.CreateSBOMConfig {
 // CatalogDir catalogues a directory. exclude holds Syft exclusion patterns, such as
 // "./node_modules". The SBOM includes npm development dependencies; CatalogDir
 // also returns the ones a lockfile lists only for development, which no build
-// ships.
+// ships. A lockfile, manifest or package database that Syft could not read
+// fails the catalogue (unreadFiles).
 func CatalogDir(ctx context.Context, dir string, exclude []string, version string) (*SBOM, []inventory.ModuleRef, error) {
 	cfg := syft.DefaultGetSourceConfig().WithSources("dir").WithExcludeConfig(source.ExcludeConfig{Paths: exclude}).
 		WithAlias(source.Alias{Name: filepath.Base(dir)})
@@ -62,6 +63,9 @@ func CatalogDir(ctx context.Context, dir string, exclude []string, version strin
 	sc := sbomConfig(version)
 	sc.Packages.JavaScript.IncludeDevDependencies = true
 	s, err := src.createSBOM(ctx, sc)
+	if err == nil {
+		err = unreadFiles(s)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalogue %s: %w", dir, err)
 	}
@@ -220,9 +224,14 @@ func repoDigestOf(ref, digest string) (string, error) {
 }
 
 // catalogSource catalogues src and copies the Go binaries it lists into binDir.
+// A lockfile, manifest or package database that Syft could not read fails the
+// catalogue (unreadFiles).
 func catalogSource(ctx context.Context, src *syftSource, name, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
 	status("cataloguing")
 	s, err := src.createSBOM(ctx, sbomConfig(version))
+	if err == nil {
+		err = unreadFiles(s)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("catalogue %s: %w", name, err)
 	}

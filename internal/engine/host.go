@@ -38,7 +38,9 @@ var duplicateCatalogers = []string{"elf-binary-package-cataloger", "binary-class
 // ./home). Syft's own check for binaries that an RPM owns re-hashes every
 // file relationship for each package it drops, which took 40% of an 8-minute
 // scan of a workstation, and its kernel module cataloguer decompresses every
-// module; both are off, and slimHost drops the duplicates in one pass.
+// module; both are off, and slimHost drops the duplicates in one pass. A
+// package database or manifest that Syft could not read fails the catalogue
+// (unreadFiles).
 func CatalogHost(ctx context.Context, root string, exclude []string, version string, status func(string)) (*Host, error) {
 	status("cataloguing")
 	cfg := syft.DefaultGetSourceConfig().WithSources("dir").WithExcludeConfig(source.ExcludeConfig{Paths: exclude})
@@ -52,6 +54,9 @@ func CatalogHost(ctx context.Context, root string, exclude []string, version str
 	sc.Relationships.ExcludeBinaryPackagesWithFileOwnershipOverlap = false
 	sc.Packages.LinuxKernel.CatalogModules = false
 	s, err := src.createSBOM(ctx, sc)
+	if err == nil {
+		err = unreadFiles(s)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("catalogue %s: %w", root, err)
 	}
