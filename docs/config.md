@@ -31,7 +31,7 @@ merged.
 1. `product` in the repository's `.vsec.toml`, read at the scanned commit.
 2. Otherwise, the user config section whose `remote` matches the URL of the
    repository's `origin` remote. URLs are compared as host and path, without
-   the scheme, user and `.git`.
+   the scheme, user, port and `.git`.
 3. Otherwise the repository's last part: `shop` for
    `github.com/acme/shop`, or the clone's directory name when it has no
    `origin`. `--as product@version` names the product outright, and a
@@ -78,7 +78,7 @@ patches = ["viewer-fix.patch"]
 |---|---|
 | `product` | The product's name in the archive and reports; `.vsec.toml` only |
 | `remote` | The repository's URL; user config only. It finds the section for a clone by its `origin` and for `REPO@REF` by REPO ([Remotes](#remotes)) |
-| `release_tags` | Glob for the tags that are releases; used by back-fill and "fixed in release" |
+| `release_tags` | Glob for the tags that are releases. A scan of a working copy picks the newest such tag for the release command it suggests |
 | `not_shipped` | Globs for lockfiles whose packages are not shipped, such as test requirements |
 | `[[vendored]]` | Files shipped without a package manager ([inventory.md](inventory.md#vendored-files)) |
 | `[priority]` | HTML report settings for this product: EPSS threshold, deadlines, exposure ([Priority](#priority)) |

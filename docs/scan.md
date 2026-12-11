@@ -69,8 +69,9 @@ means the same in every directory and on every machine.
 - A bare word such as `v1.4.2` is rule 7, with the list of forms: earlier
   versions read it as a tag of the clone around the current directory.
 - The prefixes `dir:`, `file:`, `sbom:`, `registry:`, `release:`,
-  `docker-archive:` and `oci-archive:` were needed while the kind was guessed.
-  vsec refuses them now and says that the path or reference is enough.
+  `docker-archive:`, `oci-archive:`, `containerd:` and `singularity:` were
+  needed while the kind was guessed. vsec refuses them now and says that the
+  path or reference is enough.
 - A prefix followed by a port is a registry host of that name:
   `registry:5000/app:v1` and `docker:5000/app:v1` are images on the hosts
   `registry` and `docker`, the names compose and GitLab CI give a registry

@@ -5,13 +5,13 @@ Each release is inventoried once and rescanned daily, without pulling its images
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS-4380d0" alt="Runs on Linux and macOS"></a>
-  <a href="#vulnerability-data"><img src="https://img.shields.io/badge/data-Grype%20%C2%B7%20Bodhi%20%C2%B7%20vuln.go.dev-3f9e6d" alt="Data from Grype, Fedora Bodhi and vuln.go.dev"></a>
+  <a href="docs/data.md"><img src="https://img.shields.io/badge/data-Grype%20%C2%B7%20Bodhi%20%C2%B7%20vuln.go.dev-3f9e6d" alt="Data from Grype, Fedora Bodhi and vuln.go.dev"></a>
   <a href="#in-ci"><img src="https://img.shields.io/badge/CI-wakeci%20%C2%B7%20GitHub%20Actions-c28a2f" alt="Runs in wakeci and GitHub Actions"></a>
 </p>
 
 <p align="center">
   <a href="#install">Install</a> · <a href="#set-up-a-product">Set up</a> · <a href="#everything-it-does">Features</a> ·
-  <a href="#vulnerability-data">Data</a> · <a href="#in-ci">CI</a> · <a href="#building-from-source">Build</a>
+  <a href="docs/data.md">Data</a> · <a href="#in-ci">CI</a> · <a href="#building-from-source">Build</a>
 </p>
 
 ```
@@ -234,7 +234,7 @@ a data source that failed to update and an image that could not be read.
 
 ```bash
 vsec update && vsec rescan > new-findings.tsv
-vsec scan "product-a@$TAG" > findings.tsv
+vsec . "registry.example.com/project/*-production:$TAG" --as "product-a@$TAG" > findings.tsv
 vsec report "product-a@$TAG" --format html > findings.html
 ```
 
