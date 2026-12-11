@@ -179,9 +179,11 @@ it, the weakness types (CWE), the EPSS percentile, CISA's KEV dates and whether
 the vulnerability is used in ransomware campaigns, and the CVE record's state
 when it is rejected, disputed or still analysed. A Grype match takes them from
 its own record; `engine.Enrich` fills in what that record lacks, as Fedora's
-and Go's records lack CVSS vectors, from the NVD record of the CVE first, so
-the vector is the one customers' scanners show. Of several CVSS vectors a
-version 3 vector wins, then version 4.
+and Go's records lack CVSS vectors: from the record of the finding's own id
+first, then its other CVEs' NVD records, so the vector is the one customers'
+scanners show, then GitHub's advisory. A finding with several CVEs, such as
+GO-2023-2102, keeps the description and score of its own CVE. Of several CVSS
+vectors a version 3 vector wins, then version 4.
 
 Each finding also has the date its fix was released: Bodhi's push date for
 the Fedora matcher, and for Grype's matches the date Grype records for the

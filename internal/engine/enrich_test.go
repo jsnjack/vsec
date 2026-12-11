@@ -11,6 +11,7 @@ import (
 )
 
 func TestEnrich(t *testing.T) {
+	ownCVSS := []vulnerability.Cvss{{Source: "nvd@nist.gov", Version: "3.1", Vector: "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L", Metrics: vulnerability.CvssMetrics{BaseScore: 3.7}}}
 	nvdCVSS := []vulnerability.Cvss{{Source: "nvd@nist.gov", Version: "3.1", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", Metrics: vulnerability.CvssMetrics{BaseScore: 7.5}}}
 	meta := map[string]*vulnerability.Metadata{
 		"GHSA-aaaa-bbbb-cccc": {Severity: "Critical", Description: "GitHub's long advisory.",
@@ -18,6 +19,8 @@ func TestEnrich(t *testing.T) {
 		"CVE-2026-1": {Severity: "High", Description: "NVD's summary.", Cvss: nvdCVSS, CWEs: []vulnerability.CWE{{CWE: "CWE-400"}},
 			KnownExploited: []vulnerability.KnownExploited{{CVE: "CVE-2026-1"}}, EPSS: []vulnerability.EPSS{{EPSS: 0.4, Percentile: 0.97}}},
 		"CVE-2026-2": {Severity: "Medium"},
+		"CVE-2026-5": {Description: "The finding's own flaw.", Cvss: ownCVSS},
+		"CVE-2026-6": {Description: "Another flaw.", Cvss: nvdCVSS, CWEs: []vulnerability.CWE{{CWE: "CWE-400"}}},
 	}
 	var asked []string
 	lookup := func(id string) (*vulnerability.Metadata, error) {
@@ -37,6 +40,9 @@ func TestEnrich(t *testing.T) {
 		{ID: "GO-2026-3", Aliases: []string{"CVE-2026-2"}, Matchers: []string{findings.MatcherGrype}},
 		// Only ids Grype has no records for.
 		{ID: "GO-2026-4", Matchers: []string{findings.MatcherGovulncheck}},
+		// Two CVEs, as GO-2023-2102 has: the details are the finding's own
+		// CVE's, with the gaps filled from the other.
+		{ID: "CVE-2026-5", Aliases: []string{"CVE-2026-6", "GHSA-aaaa-bbbb-cccc"}, Matchers: []string{findings.MatcherGovulncheck}},
 	}
 	if err := enrich(fs, lookup); err != nil {
 		t.Fatal(err)
@@ -52,6 +58,7 @@ func TestEnrich(t *testing.T) {
 		{findings.High, false, 0, complete},
 		{findings.Medium, false, 0, findings.Details{}},
 		{findings.Unknown, false, 0, findings.Details{}},
+		{findings.Critical, false, 0, findings.Details{Description: "The finding's own flaw.", CVSS: ownCVSS[0].Vector, CVSSScore: 3.7, CVSSSource: "nvd@nist.gov", CWEs: []string{"CWE-400"}}},
 	}
 	for i, w := range want {
 		f := fs[i]
@@ -62,7 +69,7 @@ func TestEnrich(t *testing.T) {
 			t.Errorf("finding %d (%s): details\n%+v\nwant\n%+v", i, f.ID, f.Details, w.details)
 		}
 	}
-	wantAsked := []string{"GHSA-aaaa-bbbb-cccc", "CVE-2026-1", "CVE-2026-1", "CVE-2026-2"}
+	wantAsked := []string{"GHSA-aaaa-bbbb-cccc", "CVE-2026-1", "CVE-2026-1", "CVE-2026-2", "GHSA-aaaa-bbbb-cccc", "CVE-2026-5", "CVE-2026-6"}
 	if !reflect.DeepEqual(asked, wantAsked) {
 		t.Errorf("looked up %v, want %v", asked, wantAsked)
 	}

@@ -15,8 +15,9 @@ import (
 // govulncheck's findings and the Fedora findings Grype does not confirm, and
 // the vulnerability details (CVSS, weakness types, description) that a match's
 // own record lacks, as Fedora's and Go's records do. It looks up each id of a
-// finding: GitHub advisories before NVD for the severity, NVD first for the
-// details. fs is changed in place.
+// finding: GitHub advisories before NVD for the severity; for the details the
+// finding's own id first, then its other CVEs, then GitHub advisories. fs is
+// changed in place.
 func (d *DB) Enrich(fs []findings.Finding) error {
 	cache := map[string]*vulnerability.Metadata{}
 	return enrich(fs, func(id string) (*vulnerability.Metadata, error) {
@@ -59,7 +60,7 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 		// matches of language packages do.
 		ids := append([]string{f.ID}, f.Aliases...)
 		slices.SortStableFunc(ids, func(a, b string) int { return lookupRank(a) - lookupRank(b) })
-		var found []*vulnerability.Metadata
+		var found []record
 		for _, id := range ids {
 			if metadataNamespace(id) == "" {
 				continue
@@ -71,7 +72,7 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 			if m == nil {
 				continue
 			}
-			found = append(found, m)
+			found = append(found, record{id, m})
 			if f.Severity == findings.Unknown {
 				f.Severity = severity(m)
 				if f.Severity != findings.Unknown {
@@ -83,13 +84,34 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 				f.EPSS = max(f.EPSS, e.EPSS)
 			}
 		}
-		// NVD's details first: its descriptions are short and its CVSS vector
-		// is the one customers' scanners show.
-		for j := len(found) - 1; j >= 0; j-- {
-			f.Details.Fill(detailsOf(found[j]))
+		// The finding's own record describes it; another CVE of the same
+		// finding is a different flaw. NVD's records come before GitHub's:
+		// their descriptions are short and their CVSS vector is the one
+		// customers' scanners show.
+		slices.SortStableFunc(found, func(a, b record) int { return detailRank(a.id, f.ID) - detailRank(b.id, f.ID) })
+		for _, r := range found {
+			f.Details.Fill(detailsOf(r.meta))
 		}
 	}
 	return nil
+}
+
+// record is the Grype metadata of one id of a finding.
+type record struct {
+	id   string
+	meta *vulnerability.Metadata
+}
+
+// detailRank orders the records that fill in a finding's details: its own
+// id, then other CVEs, then the rest.
+func detailRank(id, own string) int {
+	switch {
+	case id == own:
+		return 0
+	case strings.HasPrefix(id, "CVE-"):
+		return 1
+	}
+	return 2
 }
 
 func lookupRank(id string) int {
