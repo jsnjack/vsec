@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -125,6 +126,48 @@ func (s *Store) Release(ctx context.Context, product, release string) (*Release,
 		return nil, fmt.Errorf("read release inventories: %w", err)
 	}
 	return r, nil
+}
+
+// Names returns the name the release gives each of its inventories, by
+// inventory id; of several names for one inventory, the first in order.
+func (r *Release) Names() map[string]string {
+	out := map[string]string{}
+	for name, id := range r.Inventories {
+		if old, ok := out[id]; !ok || name < old {
+			out[id] = name
+		}
+	}
+	return out
+}
+
+// ReleaseFindings returns the open findings of a saved release, each under the
+// name the release gives its inventory. The history keeps one location per
+// inventory, from the scan that last matched it, and an image that another
+// release or an image pattern also read may have another name there.
+func (s *Store) ReleaseFindings(ctx context.Context, r *Release) ([]History, error) {
+	names := r.Names()
+	hist, err := s.OpenFindings(ctx, slices.Sorted(maps.Keys(names)))
+	if err != nil {
+		return nil, err
+	}
+	for i := range hist {
+		hist[i].Location = names[hist[i].Inventory]
+	}
+	return hist, nil
+}
+
+// Location returns the name an inventory's findings were last recorded
+// under, or "" when the history has none.
+func (s *Store) Location(ctx context.Context, inventoryID string) (string, error) {
+	var location string
+	err := s.db.QueryRowContext(ctx, `SELECT location FROM findings WHERE inventory_id = ? ORDER BY gone_at IS NULL DESC, last_seen DESC LIMIT 1`, inventoryID).Scan(&location)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read location of %s: %w", inventoryID, err)
+	}
+	return location, nil
 }
 
 // Releases lists the saved releases of every product, oldest first.

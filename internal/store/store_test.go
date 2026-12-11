@@ -305,3 +305,73 @@ func TestRelease(t *testing.T) {
 		t.Errorf("releases = %v, %v; want one", all, err)
 	}
 }
+
+// A release's report names each inventory as the release does, whatever name
+// the scan that last matched it recorded: two releases may share an image
+// under different names, and a rescan matches it under the manifest's name.
+func TestReleaseFindings(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	if err := st.SaveInventory(ctx, Inventory{ID: "image:sha256:aa", Kind: "image", Digest: "sha256:aa"}); err != nil {
+		t.Fatal(err)
+	}
+	snap := snapshot(t, st, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "1")
+	f := finding("CVE-1")
+	f.Location = "frontend"
+	if _, err := st.RecordFindings(ctx, "image:sha256:aa", snap, []findings.Finding{f}); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name        string
+		inventories map[string]string
+		want        string
+	}{
+		{"the release's own name", map[string]string{"shop-frontend": "image:sha256:aa"}, "shop-frontend"},
+		{"the name the history has", map[string]string{"frontend": "image:sha256:aa"}, "frontend"},
+		{"the first of two names", map[string]string{"web (2)": "image:sha256:aa", "web": "image:sha256:aa"}, "web"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hist, err := st.ReleaseFindings(ctx, &Release{Product: "app", Release: "v1", Inventories: tt.inventories})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(hist) != 1 || hist[0].Location != tt.want || hist[0].ID != "CVE-1" {
+				t.Errorf("findings %+v, want CVE-1 under %q", hist, tt.want)
+			}
+		})
+	}
+}
+
+// Location is the name of the scan that last recorded the inventory's
+// findings, which a rescan keeps.
+func TestLocation(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	if err := st.SaveInventory(ctx, Inventory{ID: "image:sha256:aa", Kind: "image", Digest: "sha256:aa"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Location(ctx, "image:sha256:aa"); err != nil || got != "" {
+		t.Errorf("location before any finding = %q, %v; want none", got, err)
+	}
+	snap := snapshot(t, st, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "1")
+	record := func(location string, ids ...string) {
+		t.Helper()
+		var list []findings.Finding
+		for _, id := range ids {
+			f := finding(id)
+			f.Location = location
+			list = append(list, f)
+		}
+		if _, err := st.RecordFindings(ctx, "image:sha256:aa", snap, list); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The second scan uses the same data, so the finding it no longer has
+	// keeps the same last seen and the first scan's name.
+	record("frontend", "CVE-1", "CVE-2")
+	record("shop-frontend", "CVE-1")
+	if got, err := st.Location(ctx, "image:sha256:aa"); err != nil || got != "shop-frontend" {
+		t.Errorf("location = %q, %v; want shop-frontend", got, err)
+	}
+}

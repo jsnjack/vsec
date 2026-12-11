@@ -8,6 +8,7 @@ import (
 
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 	"github.com/jsnjack/vsec/internal/report"
 	"github.com/jsnjack/vsec/internal/store"
 )
@@ -200,12 +201,9 @@ func sortedValues(m map[string]string) []string {
 }
 
 func rescanOne(ctx context.Context, env *Env, d *Data, id string) (store.Change, []string, error) {
-	m, err := env.Archive.Read(id)
+	m, err := rescanManifest(ctx, env, id)
 	if err != nil {
 		return store.Change{}, nil, err
-	}
-	if m == nil {
-		return store.Change{}, nil, fmt.Errorf("inventory %s is in the index but not in the archive %s", id, tildePath(env.Archive.Dir()))
 	}
 	u, err := unitFromManifest(m)
 	if err != nil {
@@ -217,4 +215,25 @@ func rescanOne(ctx context.Context, env *Env, d *Data, id string) (store.Change,
 	}
 	ch, err := env.Store.RecordFindings(ctx, m.ID, d.Snapshot, res.Result.Findings)
 	return ch, res.Warnings, err
+}
+
+// rescanManifest reads a saved inventory to match again, under the name its
+// findings were last recorded under. The manifest keeps the name of the scan
+// that saved it, and a later scan may have named the image otherwise.
+func rescanManifest(ctx context.Context, env *Env, id string) (*inventory.Manifest, error) {
+	m, err := env.Archive.Read(id)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		return nil, fmt.Errorf("inventory %s is in the index but not in the archive %s", id, tildePath(env.Archive.Dir()))
+	}
+	location, err := env.Store.Location(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if location != "" {
+		m.Location = location
+	}
+	return m, nil
 }

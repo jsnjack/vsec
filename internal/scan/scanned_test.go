@@ -122,7 +122,7 @@ func TestReleaseScanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots, files, err := ReleaseScanned(ctx, env.Archive, []string{m.ID})
+	roots, files, err := ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"shop.cdx.json": m.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,21 @@ func TestReleaseScanned(t *testing.T) {
 	if n != 2 {
 		t.Errorf("files %+v hold %d packages, want 2", files, n)
 	}
-	if _, _, err := ReleaseScanned(ctx, env.Archive, []string{"image:sha256:" + strings.Repeat("0", 64)}); err == nil {
+	if _, _, err := ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"web": "image:sha256:" + strings.Repeat("0", 64)}}); err == nil {
 		t.Error("an inventory missing from the archive is no error")
+	}
+	// A release names its parts itself: the manifest keeps the name of the
+	// scan that saved the inventory, which another release may not share.
+	roots, files, err = ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"shop": m.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roots) != 1 || roots[0].Location != "shop" || roots[0].Key != m.ID {
+		t.Errorf("roots %+v, want %s under shop", roots, m.ID)
+	}
+	for _, f := range files {
+		if f.Location != "shop" {
+			t.Errorf("file %+v, want it under shop", f)
+		}
 	}
 }

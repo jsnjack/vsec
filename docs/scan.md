@@ -397,7 +397,10 @@ were matched, for example
 or `… · 3 changed files · SBOM taken now, not saved · …`. Below the places,
 the Scanned section names the archive directory, and the HTML page shows the
 directory and key of each place's SBOM on hover. An image keeps the name the
-current scan gives it, not that of the scan that saved its SBOM.
+current scan gives it, not that of the scan that saved its SBOM. `vsec
+rescan` matches it under the name of the scan that last recorded its
+findings, and `vsec report` names it as its release does
+([reports.md](reports.md#vsec-report)).
 
 When a scan meets a Fedora release that has no data yet, it prints
 `! Fedora 43: no data` with `Fix: run vsec update, then vsec rescan`;

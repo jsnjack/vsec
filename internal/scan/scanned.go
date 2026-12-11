@@ -15,6 +15,7 @@ import (
 	"github.com/jsnjack/vsec/internal/engine"
 	"github.com/jsnjack/vsec/internal/inventory"
 	"github.com/jsnjack/vsec/internal/report"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // packageFiles lists the files of one inventory that packages were found in,
@@ -227,9 +228,24 @@ func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package) {
 }
 
 // ReleaseScanned returns what the saved inventories ids read, for the
-// Scanned section of a saved release's report. It reads each inventory's
-// SBOM, several at a time.
+// Scanned section of a saved release's report, each under the name its
+// manifest keeps. ReleaseScannedOf names them as the release does.
 func ReleaseScanned(ctx context.Context, archive *inventory.Archive, ids []string) ([]report.Root, []report.File, error) {
+	return releaseScanned(ctx, archive, ids, nil)
+}
+
+// ReleaseScannedOf returns what the inventories of the saved release r read,
+// for the Scanned section of its report, each under the name r gives it, as
+// its findings are (store.ReleaseFindings): the manifest keeps the name of
+// the scan that saved it.
+func ReleaseScannedOf(ctx context.Context, archive *inventory.Archive, r *store.Release) ([]report.Root, []report.File, error) {
+	names := r.Names()
+	return releaseScanned(ctx, archive, slices.Sorted(maps.Keys(names)), names)
+}
+
+// releaseScanned reads each inventory's SBOM, several at a time; names
+// replaces the name of an inventory, by id.
+func releaseScanned(ctx context.Context, archive *inventory.Archive, ids []string, names map[string]string) ([]report.Root, []report.File, error) {
 	roots := make([]report.Root, len(ids))
 	files := make([][]report.File, len(ids))
 	err := parallel(ctx, len(ids), func(i int) error {
@@ -239,6 +255,9 @@ func ReleaseScanned(ctx context.Context, archive *inventory.Archive, ids []strin
 		}
 		if m == nil {
 			return fmt.Errorf("inventory %s is not in the archive", ids[i])
+		}
+		if name := names[m.ID]; name != "" {
+			m.Location = name
 		}
 		data, err := m.File(inventory.SBOMFile)
 		if err != nil {

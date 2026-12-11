@@ -9,7 +9,9 @@ network and needs no vulnerability data: it shows the findings as of the last
 scan or rescan, and the header says when that was (`matched 2026-12-08 12:40
 UTC`). Run `vsec update && vsec rescan` first for current findings. `vsec scan` prints the same layout for
 any target ([scan.md](scan.md)), with a header that names the target and
-whether it was saved.
+whether it was saved. Each part of the release is named as the release
+names it ([scan.md](scan.md#releases)), also when another release or an
+image pattern read the same image under another name.
 
 Layout, in grm's style: a header with the release and data snapshot, the
 column headings, one section per severity with its count, then the result
