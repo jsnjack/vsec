@@ -54,11 +54,13 @@ type Pool struct {
 	slots   chan struct{}
 	backoff func(attempt int) time.Duration
 	sleep   func(ctx context.Context, d time.Duration) error
+	now     func() time.Time
 
-	mu       sync.Mutex
-	active   int
-	requests int
-	retries  int
+	mu          sync.Mutex
+	active      int
+	requests    int
+	retries     int
+	pausedUntil time.Time // no request starts before it, after Bodhi answered 429
 }
 
 // NewPool returns a Bodhi client for base (DefaultURL when empty) that runs at most
@@ -72,11 +74,25 @@ func NewPool(base string, workers int) *Pool {
 	}
 	return &Pool{
 		base:    strings.TrimRight(base, "/"),
-		client:  &http.Client{Timeout: requestTimeout},
+		client:  &http.Client{Timeout: requestTimeout, Transport: transport(workers)},
 		slots:   make(chan struct{}, workers),
 		backoff: exponentialBackoff,
 		sleep:   sleepContext,
+		now:     time.Now,
 	}
+}
+
+// transport is Go's default transport keeping an idle connection for every
+// worker: the default keeps 2 per host, so the other workers repeated the TLS
+// handshake for every page.
+func transport(workers int) http.RoundTripper {
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	t = t.Clone()
+	t.MaxIdleConnsPerHost = workers
+	return t
 }
 
 // Stats describes the pool for the display's counter line, such as
@@ -113,6 +129,7 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 type retryableError struct {
 	err        error
 	retryAfter time.Duration
+	throttled  bool // Bodhi answered 429 Too Many Requests
 }
 
 func (e *retryableError) Error() string { return e.err.Error() }
@@ -148,6 +165,9 @@ func (p *Pool) get(ctx context.Context, path string, query url.Values, accept st
 	}
 	var last error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if err := p.waitPause(ctx); err != nil {
+			return err
+		}
 		err := p.attempt(ctx, target, accept, decode)
 		if err == nil {
 			return nil
@@ -168,11 +188,36 @@ func (p *Pool) get(ctx context.Context, path string, query url.Values, accept st
 		p.retries++
 		p.mu.Unlock()
 		slog.Debug("retry Bodhi request", "url", target, "attempt", attempt, "wait", wait, "error", err)
+		if retry.throttled {
+			p.pause(wait)
+			continue
+		}
 		if err := p.sleep(ctx, wait); err != nil {
 			return err
 		}
 	}
 	return fmt.Errorf("GET %s: %w", target, last)
+}
+
+// pause holds every request of the pool for d: Bodhi's 429 limits all of them,
+// not only the one that got the answer.
+func (p *Pool) pause(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if until := p.now().Add(d); until.After(p.pausedUntil) {
+		p.pausedUntil = until
+	}
+}
+
+// waitPause waits until the pool's pause is over.
+func (p *Pool) waitPause(ctx context.Context) error {
+	p.mu.Lock()
+	wait := p.pausedUntil.Sub(p.now())
+	p.mu.Unlock()
+	if wait <= 0 {
+		return nil
+	}
+	return p.sleep(ctx, wait)
 }
 
 func (p *Pool) attempt(ctx context.Context, target, accept string, decode func(io.Reader) error) error {
@@ -198,7 +243,8 @@ func (p *Pool) attempt(ctx context.Context, target, accept string, decode func(i
 	slog.Log(ctx, diagnostics.TraceLevel, "Bodhi response", "url", target, "status", resp.StatusCode, "took", time.Since(started))
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		drain(ctx, resp.Body)
-		return &retryableError{err: fmt.Errorf("status %s", resp.Status), retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		return &retryableError{err: fmt.Errorf("status %s", resp.Status), retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+			throttled: resp.StatusCode == http.StatusTooManyRequests}
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 512))

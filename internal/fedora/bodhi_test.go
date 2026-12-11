@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -239,5 +240,80 @@ func TestPoolBoundsParallelRequests(t *testing.T) {
 		if err := <-errs; err != nil {
 			t.Errorf("fetchPage: %v", err)
 		}
+	}
+}
+
+func TestPoolPausesEveryRequestOn429(t *testing.T) {
+	var mu sync.Mutex
+	served := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		served++
+		first := served == 1
+		mu.Unlock()
+		if first {
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		writeJSON(w, map[string]any{"updates": []any{}, "page": 1, "pages": 1})
+	}))
+	defer srv.Close()
+	pool, _ := testPool(srv, 2)
+	var waits []time.Duration
+	release := make(chan struct{})
+	pool.sleep = func(ctx context.Context, d time.Duration) error {
+		mu.Lock()
+		waits = append(waits, d)
+		mu.Unlock()
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	waitFor := func(n int) bool {
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			mu.Lock()
+			got := len(waits)
+			mu.Unlock()
+			if got >= n {
+				return true
+			}
+		}
+		return false
+	}
+	errs := make(chan error, 2)
+	fetch := func(page int) {
+		_, err := pool.fetchPage(context.Background(), 44, "", page, time.Time{})
+		errs <- err
+	}
+	go fetch(1)
+	if !waitFor(1) {
+		t.Fatal("the request answered with 429 did not wait")
+	}
+	go fetch(2)
+	if !waitFor(2) {
+		t.Fatal("a request started while the pool was paused")
+	}
+	mu.Lock()
+	if served != 1 || !reflect.DeepEqual(waits, []time.Duration{30 * time.Second, 30 * time.Second}) {
+		t.Errorf("served %d requests, waits %v; want 1 request and both waiting 30s", served, waits)
+	}
+	mu.Unlock()
+	close(release)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Errorf("fetchPage: %v", err)
+		}
+	}
+}
+
+func TestPoolKeepsAConnectionPerWorker(t *testing.T) {
+	pool := NewPool("", 8)
+	tr, ok := pool.client.Transport.(*http.Transport)
+	if !ok || tr.MaxIdleConnsPerHost != 8 {
+		t.Errorf("transport = %#v, want 8 idle connections per host", pool.client.Transport)
 	}
 }

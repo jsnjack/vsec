@@ -202,14 +202,22 @@ func fakeUpdate(alias, typ, severity, pushed string, nvrs []string, notes string
 }
 
 // testPool returns a pool for srv that retries without waiting and records waits.
+// Its clock moves only when it waits.
 func testPool(srv *httptest.Server, workers int) (*Pool, *[]time.Duration) {
 	p := NewPool(srv.URL, workers)
 	var mu sync.Mutex
 	var waits []time.Duration
+	clock := syncNow
 	p.backoff = func(int) time.Duration { return time.Millisecond }
+	p.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}
 	p.sleep = func(ctx context.Context, d time.Duration) error {
 		mu.Lock()
 		waits = append(waits, d)
+		clock = clock.Add(d)
 		mu.Unlock()
 		return ctx.Err()
 	}

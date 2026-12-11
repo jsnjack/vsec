@@ -68,10 +68,13 @@ which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
   4 pages in parallel took 24.5 s and 8 pages 19.9 s, the same as one page
   alone, without errors. Raise the default only after measuring how Bodhi
   reacts.
-- One HTTP client per source with keep-alive and compression.
+- The Fedora sources share one HTTP client, the Bodhi pool, with keep-alive
+  and compression; it keeps an idle connection for every worker. The Grype
+  and Go databases use their own clients.
 - Retries with exponential backoff and jitter on connection resets, 429 and 5xx;
-  `Retry-After` is honoured. A request that fails after its retries fails its
-  source, not the run.
+  `Retry-After` is honoured. A 429 pauses every request of the Bodhi pool for
+  that wait, not only the one that got it. A request that fails after its
+  retries fails its source, not the run.
 - Ctrl-C cancels every source. Pages and entries already written are kept, so
   the next run resumes where this one stopped.
 
