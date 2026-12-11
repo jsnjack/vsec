@@ -265,8 +265,8 @@ var fedoraDistTag = regexp.MustCompile(`\.fc(\d+)(?:[._~+]|$)`)
 // fedoraRelease decides which Fedora release's data the RPMs of an inventory
 // are matched against: the os-release VERSION_ID, checked against the release
 // tags of the RPMs, or those tags alone when the image has no os-release. It
-// returns 0 when the RPMs are not Fedora builds, and a note when the user should
-// know how the release was decided or why it was not.
+// returns 0 when most RPMs are not Fedora builds, and a note when the user
+// should know how the release was decided or why it was not.
 func fedoraRelease(d inventory.Distro, pkgs []inventory.Package) (int, string) {
 	counts := map[int]int{}
 	rpms, tagged, common := 0, 0, 0
@@ -289,22 +289,37 @@ func fedoraRelease(d inventory.Distro, pkgs []inventory.Package) (int, string) {
 			common = n
 		}
 	}
+	// ELN images say Fedora but hold .eln builds, and a few .fcN ones among
+	// them must not make them Fedora: most RPMs have to be Fedora builds.
+	fedoraBuilds := tagged*2 > rpms
 	switch {
 	case d.ID == "fedora":
 		v, err := strconv.Atoi(d.Version)
 		switch {
-		case err != nil && tagged > 0:
+		case err != nil && fedoraBuilds:
 			return common, fmt.Sprintf("Fedora %q is not a release number; Fedora %d assumed from the release tags of %d RPMs", d.Version, common, counts[common])
 		case err != nil:
 			return 0, fmt.Sprintf("Fedora %q is not a release number and its RPMs are not Fedora builds; Grype's data used for them", d.Version)
-		case rpms > 0 && tagged == 0:
-			return 0, fmt.Sprintf("the image says Fedora %d, but none of its %d RPMs is a Fedora build (.fc%d), as in ELN; Grype's Fedora %d data used for them, which may not fit", v, rpms, v, v)
+		case rpms > 0 && !fedoraBuilds:
+			return 0, fmt.Sprintf("the image says Fedora %d, but %s (.fcN), as in ELN; Grype's Fedora %d data used for them, which may not fit", v, fedoraShare(tagged, rpms), v)
 		}
 		return v, ""
-	case d.ID == "" && tagged > 0:
+	case d.ID == "" && fedoraBuilds:
 		return common, fmt.Sprintf("no /etc/os-release; Fedora %d assumed from the release tags of %d of %d RPMs", common, counts[common], rpms)
 	}
 	return 0, ""
+}
+
+// fedoraShare says how many of an image's rpms RPMs are Fedora builds, when
+// they are not most of them.
+func fedoraShare(builds, rpms int) string {
+	switch builds {
+	case 0:
+		return fmt.Sprintf("none of its %d RPMs is a Fedora build", rpms)
+	case 1:
+		return fmt.Sprintf("only 1 of its %d RPMs is a Fedora build", rpms)
+	}
+	return fmt.Sprintf("only %d of its %d RPMs are Fedora builds", builds, rpms)
 }
 
 // fedoraMissing records a Fedora release without data so `update` syncs it, and

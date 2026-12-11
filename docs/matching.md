@@ -45,9 +45,11 @@ checked against the release tags of its RPMs (`.fc44` in `8.18.0-6.fc44`).
 
 - Rawhide images report the coming release (46) and hold builds of it and of
   the previous one; both are matched against the Rawhide data.
-- ELN images say Fedora (42 on 2026-12-08) but none of their RPMs is a Fedora
-  build (`.eln150`). They are not matched against Fedora data, with a warning;
-  Grype's findings for them may not fit either.
+- ELN images say Fedora (42 on 2026-12-08) but their RPMs are ELN builds
+  (`.eln150`), with at most a few Fedora builds among them. An image is
+  matched against Fedora data only when most of its RPMs are Fedora builds
+  (`.fcN` of any release); otherwise it gets a warning and Grype's Fedora
+  data, whose findings for it may not fit either.
 - An image without `/etc/os-release` (built with `dnf --installroot`, for
   example) is matched as the release most of its RPMs were built for, with a
   warning. Grype cannot match its RPMs at all.
