@@ -190,7 +190,9 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 			out.Warnings = append(out.Warnings, w)
 		}
 	}
-	in.Govuln, out.Warnings = d.scanGoFiles(ctx, u, out.Warnings)
+	if in.Govuln, err = d.scanGoFiles(ctx, u); err != nil {
+		return out, err
+	}
 	in.Govuln = append(in.Govuln, u.Source...)
 	if len(u.Vendored) > 0 {
 		vf, err := d.Grype.MatchPackages(ctx, u.Vendored, u.Location)
@@ -210,8 +212,9 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 }
 
 // scanGoFiles runs govulncheck on each Go binary of u, in parallel within the
-// limit d.govulns sets, and adds a warning for each binary it cannot scan.
-func (d *Data) scanGoFiles(ctx context.Context, u unit, warnings []string) ([]findings.Finding, []string) {
+// limit d.govulns sets. A binary it cannot scan fails the whole inventory:
+// recording the findings without that binary's would mark them gone.
+func (d *Data) scanGoFiles(ctx context.Context, u unit) ([]findings.Finding, error) {
 	results := make([][]findings.Finding, len(u.GoFiles))
 	errs := make([]error, len(u.GoFiles))
 	var wg sync.WaitGroup
@@ -237,14 +240,21 @@ func (d *Data) scanGoFiles(ctx context.Context, u unit, warnings []string) ([]fi
 	}
 	wg.Wait()
 	var out []findings.Finding
+	var failed []error
 	for i, g := range u.GoFiles {
 		if errs[i] != nil {
-			warnings = append(warnings, fmt.Sprintf("govulncheck %s: %v", g.Path, errs[i]))
+			failed = append(failed, fmt.Errorf("govulncheck %s: %w", g.Path, errs[i]))
 			continue
 		}
 		out = append(out, results[i]...)
 	}
-	return out, warnings
+	switch {
+	case len(failed) == 1:
+		return nil, failed[0]
+	case len(failed) > 1:
+		return nil, fmt.Errorf("govulncheck failed on %d of %s; the first: %w", len(failed), display.Plural(len(u.GoFiles), "Go binaries"), failed[0])
+	}
+	return out, nil
 }
 
 // fedoraDistTag finds the Fedora release a package was built for in its

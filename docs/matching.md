@@ -81,6 +81,9 @@ scan's result line. On the first test both flagged the same 28 source packages.
 
 - Image inventories: binary mode on each stored extract.
 - Source inventories: the result stored at inventory time.
+- A binary govulncheck cannot check fails the scan or rescan of its
+  inventory, and nothing is recorded for it, so its findings are not marked
+  gone and the next rescan tries again.
 - Output is read as OpenVEX and JSON. A vulnerability whose package or function
   is not present becomes "not affected, vulnerable code not present"; one that
   is present becomes "affected".
