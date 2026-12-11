@@ -44,7 +44,10 @@ means the same in every directory and on every machine.
   with the clones of every user.
 - A path wins over everything after it: a directory named `v1.0` is a
   directory. A path that starts with `/`, `.` or `~` and does not exist is
-  an error, never an image.
+  an error, never an image. So is a path whose first part exists, such as
+  `dist/app` when the build made `dist` but not `dist/app`: otherwise it would
+  be looked up on Docker Hub, where anyone can publish `dist/app`. An image of
+  that name needs its registry: `docker.io/dist/app`.
 - A digest always has a colon (`alpine@sha256:…`), so rule 4 never takes an
   image. REPO must name its host: `shop@v1.4.2` is refused with
   `name the repository with its host, such as github.com/<org>/shop@v1.4.2`.

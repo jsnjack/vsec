@@ -89,6 +89,9 @@ const Forms = "a path (., ~/Downloads/sbom.json), a repository at a tag, branch 
 //  5. a reference with * in its repository: every matching image;
 //  6. an image reference;
 //  7. anything else: an error.
+//
+// A path that does not exist is an error, never an image, when it starts
+// with /, . or ~, or when its first part exists, as dist for dist/app.
 func Detect(input, cwd string) (Target, error) {
 	if input == "" || input == "." {
 		return directory(cwd), nil
@@ -131,6 +134,13 @@ func Detect(input, cwd string) (Target, error) {
 	}
 	if looksLikePath {
 		return Target{}, fmt.Errorf("%s: no such file or directory", input)
+	}
+	// A file the build did not produce, such as dist/app, would otherwise be
+	// looked up as docker.io/dist/app, which anyone can publish.
+	if first, _, ok := strings.Cut(input, "/"); ok {
+		if _, err := os.Lstat(filepath.Join(cwd, first)); err == nil {
+			return Target{}, fmt.Errorf("%s: no such file or directory; for an image of that name, give its registry, such as docker.io/%s", input, input)
+		}
 	}
 	if strings.Contains(input, "*") {
 		return wildcard(input)
