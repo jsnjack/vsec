@@ -58,7 +58,14 @@ func Setup(debug, trace bool, stderr io.Writer) (*slog.Logger, io.Closer, error)
 	if !trace {
 		return slog.New(h), nil, nil
 	}
-	f, err := openTrace(TracePath())
+	path, err := TracePath()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, nil, fmt.Errorf("create trace log directory: %w", err)
+	}
+	f, err := openTrace(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -66,13 +73,19 @@ func Setup(debug, trace bool, stderr io.Writer) (*slog.Logger, io.Closer, error)
 	return slog.New(h), f, nil
 }
 
-// TracePath returns the trace log location in the temporary directory.
-func TracePath() string {
-	return filepath.Join(os.TempDir(), "vsec.log")
+// TracePath returns the trace log's location, vsec/vsec.log in the user's
+// cache directory: a fixed name in the shared temporary directory let the
+// first user's log refuse every other user's --trace.
+func TracePath() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find the trace log directory: %w", err)
+	}
+	return filepath.Join(dir, "vsec", "vsec.log"), nil
 }
 
-// openTrace refuses links planted in the shared temporary directory and truncates only
-// a regular single-link file this user owns.
+// openTrace refuses links planted where the log goes and truncates only a
+// regular single-link file this user owns.
 func openTrace(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|noFollow, 0600)
 	if err != nil {

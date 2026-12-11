@@ -73,7 +73,7 @@ func init() {
 	root.Flags().Bool("version", false, "Print the version and exit")
 	root.PersistentFlags().StringVarP(&configPath, "config", "c", "", "User config file (default: XDG vsec/config.toml)")
 	root.PersistentFlags().BoolVarP(&debug, "debug", "d", false, "Verbose diagnostics on stderr")
-	root.PersistentFlags().BoolVar(&trace, "trace", false, "Detailed diagnostics in "+diagnostics.TracePath())
+	root.PersistentFlags().BoolVar(&trace, "trace", false, "Detailed diagnostics in ~/.cache/vsec/vsec.log, emptied at start")
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
 		logger, closer, err := diagnostics.Setup(debug, trace, logs)
 		if err != nil {

@@ -198,6 +198,7 @@ vsec keeps its own state in these places:
 | `~/.cache/vsec/layers` | Image layers by digest, shared by all images; layers unused for 14 days are removed |
 | `~/.cache/vsec/git/<host>/<path>.git` | vsec's own bare clones of the repositories scanned at a ref; unused for 14 days, removed |
 | `~/.cache/vsec/reports` | HTML reports |
+| `~/.cache/vsec/vsec.log` | The `--trace` log, emptied at the start of each run |
 
 vsec follows `XDG_DATA_HOME` and `XDG_CACHE_HOME`. Back up the store together
 with the archive: everything else can be fetched again, but the history of
