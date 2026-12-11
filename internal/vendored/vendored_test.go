@@ -23,6 +23,20 @@ func TestCheck(t *testing.T) {
 		{"uncovered host warns", "RUN curl -L https://github.com/mozilla/pdf.js/releases/download/v6.4.299/x.zip && curl https://downloads.example.org/tool.tgz\n", []config.Vendored{entry}, "", "downloads.example.org"},
 		{"missing source fails", "FROM x\n", []config.Vendored{{Name: "a", Ecosystem: "npm", Version: "1", Source: "nope/Containerfile"}}, "nope/Containerfile", ""},
 		{"no entries checks nothing", "RUN curl https://anything.example.org/x\n", nil, "", ""},
+		{"stale version in an ARG fails", "FROM fedora:44\nARG PDFJS=6.5.1\nRUN curl -L https://github.com/mozilla/pdf.js/releases/download/v${PDFJS}/pdfjs-${PDFJS}-dist.zip -o x\n",
+			[]config.Vendored{entry}, "downloads pdfjs-dist 6.5.1", ""},
+		{"matching version in an ARG", "FROM fedora:44\nARG PDFJS=\"6.4.299\"\nRUN curl -L https://github.com/mozilla/pdf.js/releases/download/v$PDFJS/pdfjs.zip -o x\n",
+			[]config.Vendored{entry}, "", ""},
+		{"a global ARG the stage declares again", "ARG PDFJS=6.5.1\nFROM fedora:44\nARG PDFJS\nRUN curl -L https://github.com/mozilla/pdf.js/releases/download/v${PDFJS}/x.zip\n",
+			[]config.Vendored{entry}, "downloads pdfjs-dist 6.5.1", ""},
+		{"stale version in an ENV fails", "FROM fedora:44\nENV PDFJS_VERSION=6.5.1\nRUN curl -L https://github.com/mozilla/pdf.js/releases/download/v${PDFJS_VERSION}/x.zip\n",
+			[]config.Vendored{entry}, "downloads pdfjs-dist 6.5.1", ""},
+		{"an ARG that holds the whole URL", "FROM fedora:44\nARG V=6.5.1\nARG URL=https://github.com/mozilla/pdf.js/releases/download/v${V}/x.zip\nRUN curl -L $URL -o x\n",
+			[]config.Vendored{entry}, "downloads pdfjs-dist 6.5.1", ""},
+		{"a version without a value fails", "FROM fedora:44\nARG PDFJS\nRUN curl -L https://github.com/mozilla/pdf.js/releases/download/v${PDFJS}/x.zip\n",
+			[]config.Vendored{entry}, "whose version ${PDFJS} has no value", ""},
+		{"a global ARG the stage does not declare has no value there", "ARG PDFJS=6.4.299\nFROM fedora:44\nRUN curl -L https://github.com/mozilla/pdf.js/releases/download/v${PDFJS}/x.zip\n",
+			[]config.Vendored{entry}, "has no value", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

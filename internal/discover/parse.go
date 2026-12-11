@@ -193,9 +193,11 @@ func countLines(data []byte, re *regexp.Regexp) int {
 // varRE matches $NAME, ${NAME} and ${NAME:-default} in an image reference.
 var varRE = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(:?-)?([^}]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
 
-// expand replaces the variables in s with args, or a ${NAME:-default}'s default.
-// It reports the first variable it could not replace.
-func expand(s string, args map[string]string) (string, string) {
+// Expand replaces the variables in s, $NAME, ${NAME} and ${NAME:-default},
+// with their values in args, or a ${NAME:-default}'s default; an empty value
+// counts as none. It reports the first variable it could not replace, such
+// as ${BASE_IMAGE}, and leaves it in s.
+func Expand(s string, args map[string]string) (string, string) {
 	missing := ""
 	out := varRE.ReplaceAllStringFunc(s, func(m string) string {
 		sub := varRE.FindStringSubmatch(m)
@@ -251,7 +253,7 @@ func containerfileImages(data []byte) []Image {
 			if len(rest) == 0 {
 				continue
 			}
-			ref, missing := expand(rest[0], args)
+			ref, missing := Expand(rest[0], args)
 			lower := strings.ToLower(ref)
 			known := lower == "scratch" || stages[lower] || seen[ref]
 			if len(rest) >= 3 && strings.EqualFold(rest[1], "as") {
@@ -302,7 +304,7 @@ func composeImages(data []byte) []Image {
 	built := map[string]bool{}
 	for _, s := range c.Services {
 		if s.Image != "" && s.Build != nil {
-			ref, _ := expand(s.Image, nil)
+			ref, _ := Expand(s.Image, nil)
 			built[pullRef(ref)] = true
 		}
 	}
@@ -312,7 +314,7 @@ func composeImages(data []byte) []Image {
 		if s.Image == "" || s.Build != nil {
 			continue
 		}
-		ref, missing := expand(s.Image, nil)
+		ref, missing := Expand(s.Image, nil)
 		img := Image{Ref: ref}
 		switch {
 		case missing != "":

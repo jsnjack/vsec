@@ -106,7 +106,12 @@ patches = ["viewer-fix.patch"]
 
 The check fails the inventory when a Containerfile downloads from a URL that
 matches a pattern with a different version, so an entry cannot silently go
-stale. A download from a host that no entry covers is reported as a warning.
+stale. It reads the URLs as the build does, with the values of `ARG`
+defaults and `ENV` instructions put in (`.../v${PDFJS}/` with `ARG
+PDFJS=6.5.1` is version 6.5.1), and fails too when a matching URL keeps its
+version in a variable without a value, such as an `ARG` without a default
+or a shell variable. A download from a host that no entry covers is
+reported as a warning.
 
 ## Archive layout
 

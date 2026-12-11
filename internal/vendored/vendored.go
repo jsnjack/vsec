@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/discover"
 	"github.com/jsnjack/vsec/internal/inventory"
 )
 
@@ -21,13 +22,19 @@ type Result struct {
 	Warnings []string
 }
 
-var urlPattern = regexp.MustCompile(`https?://[^\s"'\\<>()\[\]{}]+`)
+// urlPattern finds the URLs in a Containerfile, with the ${NAME} variables
+// that no ARG or ENV gives a value.
+var urlPattern = regexp.MustCompile(`https?://(?:\$\{[^}\s"']*\}|[^\s"'\\<>()\[\]{}])+`)
 
-// Check reads every Containerfile and Dockerfile under root. It fails when a
-// download matches an entry's url_pattern with another version, or when an entry
-// names a source file that does not exist. Downloads from hosts that no entry
-// covers are warnings: most are package managers and toolchains, not vendored
-// files.
+// versionExpr matches a version in a URL, or a variable that holds one.
+const versionExpr = `(?:\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|[0-9A-Za-z.+~_-])+`
+
+// Check reads every Containerfile and Dockerfile under root, with the values
+// of their ARG and ENV instructions put in. It fails when a download matches
+// an entry's url_pattern with another version, or with a version in a
+// variable that has no value, and when an entry names a source file that
+// does not exist. Downloads from hosts that no entry covers are warnings:
+// most are package managers and toolchains, not vendored files.
 func Check(root string, files []string, entries []config.Vendored) (Result, error) {
 	var res Result
 	if len(entries) == 0 {
@@ -65,7 +72,7 @@ func Check(root string, files []string, entries []config.Vendored) (Result, erro
 		if err != nil {
 			rel = f
 		}
-		for _, u := range urlPattern.FindAllString(string(data), -1) {
+		for _, u := range urlPattern.FindAllString(expandVariables(data), -1) {
 			covered := false
 			for i, re := range patterns {
 				if re == nil {
@@ -76,6 +83,9 @@ func Check(root string, files []string, entries []config.Vendored) (Result, erro
 					continue
 				}
 				covered = true
+				if strings.Contains(m[1], "$") {
+					return res, fmt.Errorf("%s downloads %s from %s, whose version %s has no value vsec can read; set it with an ARG default or an ENV, or write the version in the URL", rel, entries[i].Name, u, m[1])
+				}
 				if m[1] != entries[i].Version {
 					return res, fmt.Errorf("%s downloads %s %s (%s), but the vendored entry says %s; update the entry", rel, entries[i].Name, m[1], u, entries[i].Version)
 				}
@@ -99,18 +109,68 @@ func Check(root string, files []string, entries []config.Vendored) (Result, erro
 }
 
 // compile turns "mozilla/pdf.js/releases/download/v{version}/" into a regexp that
-// captures the version.
+// captures the version, or the variable that holds it.
 func compile(pattern string) *regexp.Regexp {
 	parts := strings.SplitN(pattern, "{version}", 2)
-	expr := regexp.QuoteMeta(parts[0]) + `([0-9A-Za-z.+~_-]+?)`
+	expr := regexp.QuoteMeta(parts[0]) + `(` + versionExpr + `?)`
 	if len(parts) == 2 {
-		rest := strings.ReplaceAll(regexp.QuoteMeta(parts[1]), regexp.QuoteMeta("{version}"), `[0-9A-Za-z.+~_-]+`)
+		rest := strings.ReplaceAll(regexp.QuoteMeta(parts[1]), regexp.QuoteMeta("{version}"), versionExpr)
 		expr += rest
 		if parts[1] == "" {
 			expr += `(?:[/"'\s]|$)`
 		}
 	}
 	return regexp.MustCompile(expr)
+}
+
+// expandVariables returns a Containerfile's text with each variable that an
+// ARG default or an ENV value in scope gives a value replaced by it, as the
+// build does: in a stage, the ARGs and ENVs before the line and the ARGs
+// before the first FROM that the stage declares again. A variable without a
+// value is left in, so a URL that holds it cannot pass as one of another
+// version.
+func expandVariables(data []byte) string {
+	text := strings.ReplaceAll(string(data), "\\\r\n", " ")
+	text = strings.ReplaceAll(text, "\\\n", " ")
+	global := map[string]string{}
+	var stage map[string]string // nil before the first FROM
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		vars := stage
+		if vars == nil {
+			vars = global
+		}
+		lines[i], _ = discover.Expand(line, vars)
+		fields := strings.Fields(lines[i])
+		if len(fields) < 2 {
+			continue
+		}
+		switch strings.ToUpper(fields[0]) {
+		case "FROM":
+			stage = map[string]string{}
+		case "ARG":
+			for _, a := range fields[1:] {
+				name, value, ok := strings.Cut(a, "=")
+				switch {
+				case ok:
+					vars[name] = strings.Trim(value, `"'`)
+				case stage != nil && global[name] != "":
+					stage[name] = global[name]
+				}
+			}
+		case "ENV":
+			if !strings.Contains(fields[1], "=") { // the old form: ENV NAME value
+				vars[fields[1]] = strings.Join(fields[2:], " ")
+				continue
+			}
+			for _, e := range fields[1:] {
+				if name, value, ok := strings.Cut(e, "="); ok {
+					vars[name] = strings.Trim(value, `"'`)
+				}
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // containerfiles picks the Containerfiles and Dockerfiles among the scanned
