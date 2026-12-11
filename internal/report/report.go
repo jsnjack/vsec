@@ -507,15 +507,22 @@ func groupRows(list []findings.Finding, by grouping) []row {
 	return out
 }
 
-// locator returns locationsOf, or a function that names no location when every
-// finding has the same single one: the report's header names it already, as the
-// image of an image scan.
+// locator returns a function that names where a finding was found (see
+// locationsOf), or one that names no location when every finding has the
+// same single one: the report's header names it already, as the image of an
+// image scan.
 func locator(list []findings.Finding) func(findings.Finding) []string {
+	names := make([]string, len(list))
+	for i, f := range list {
+		names[i] = f.Location
+	}
+	label := labels(names)
+	locate := func(f findings.Finding) []string { return locationsOf(f, label) }
 	only := ""
 	for _, f := range list {
-		l := locationsOf(f)
+		l := locate(f)
 		if len(l) != 1 || (only != "" && l[0] != only) {
-			return locationsOf
+			return locate
 		}
 		only = l[0]
 	}
@@ -523,8 +530,8 @@ func locator(list []findings.Finding) func(findings.Finding) []string {
 }
 
 // locationsOf names where f was found: the files of a source scan, relative to
-// the scanned directory, or the image.
-func locationsOf(f findings.Finding) []string {
+// the scanned directory, or the image by its label.
+func locationsOf(f findings.Finding, label map[string]string) []string {
 	if f.Location == "source" && len(f.Paths) > 0 {
 		out := make([]string, 0, len(f.Paths))
 		for _, p := range f.Paths {
@@ -532,19 +539,55 @@ func locationsOf(f findings.Finding) []string {
 		}
 		return out
 	}
-	return []string{shortRef(f.Location)}
+	return []string{label[f.Location]}
 }
 
-// shortRef shortens an image reference to its last path element with the tag:
-// quay.io/fedora/fedora-minimal:44 → fedora-minimal:44.
-func shortRef(ref string) string {
+// labels names locations for people: an image by the last element of its
+// path with the tag, quay.io/fedora/fedora-minimal:44 as fedora-minimal:44,
+// and by as many more elements as it takes to tell apart images whose names
+// end the same: a/web:1 and b/web:1.
+func labels(names []string) map[string]string {
+	depth := map[string]int{}
+	for _, name := range names {
+		depth[name] = 1
+	}
+	out := map[string]string{}
+	for {
+		by := map[string][]string{}
+		for name, d := range depth {
+			out[name] = pathSuffix(name, d)
+			by[out[name]] = append(by[out[name]], name)
+		}
+		longer := false
+		for _, same := range by {
+			for _, name := range same {
+				switch {
+				case len(same) == 1:
+				case out[name] != pathSuffix(name, depth[name]+1):
+					depth[name]++
+					longer = true
+				default:
+					out[name] = name // whole, as two digests of one image
+				}
+			}
+		}
+		if !longer {
+			return out
+		}
+	}
+}
+
+// pathSuffix shortens an image reference to its last n path elements with
+// the tag: quay.io/fedora/fedora-minimal:44 → fedora-minimal:44 for 1.
+func pathSuffix(ref string, n int) string {
 	if !strings.Contains(ref, "/") {
 		return ref
 	}
 	if i := strings.Index(ref, "@"); i >= 0 {
 		ref = ref[:i]
 	}
-	return ref[strings.LastIndex(ref, "/")+1:]
+	parts := strings.Split(ref, "/")
+	return strings.Join(parts[max(0, len(parts)-n):], "/")
 }
 
 func keys(set map[string]bool) []string {

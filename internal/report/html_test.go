@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -356,5 +357,47 @@ func TestPageNotUsed(t *testing.T) {
 	}
 	if d.Counts.Open != 1 || d.Counts.NotUsed != 1 || d.Counts.Rejected != 0 {
 		t.Errorf("counts %+v", d.Counts)
+	}
+}
+
+// Images whose names end the same get labels that tell them apart, and the
+// Where table has the same order on every run, also among equal locations.
+func TestLocationLabels(t *testing.T) {
+	got := labels([]string{"quay.io/a/web:1", "registry.example.com/b/web:1", "registry.example.com/c/api:1", "source",
+		"web:1", "x.example.com/shop/web:1", "y.example.com/shop/web:1", "quay.io/f/db@sha256:aa", "quay.io/f/db@sha256:bb"})
+	want := map[string]string{
+		"quay.io/a/web:1": "a/web:1", "registry.example.com/b/web:1": "b/web:1", "registry.example.com/c/api:1": "api:1", "source": "source",
+		"web:1": "web:1", "x.example.com/shop/web:1": "x.example.com/shop/web:1", "y.example.com/shop/web:1": "y.example.com/shop/web:1",
+		"quay.io/f/db@sha256:aa": "quay.io/f/db@sha256:aa", "quay.io/f/db@sha256:bb": "quay.io/f/db@sha256:bb",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+
+	var list []findings.Finding
+	for _, image := range []string{"quay.io/a/web:1", "registry.example.com/b/web:1", "registry.example.com/c/api:1", "registry.example.com/d/api:1"} {
+		list = append(list, findings.Finding{Location: image, Ecosystem: "npm", Package: "ws", Version: "8.0.0", ID: "GHSA-w", Severity: findings.Medium, Shipped: true})
+	}
+	order := func() string {
+		var names []string
+		for _, l := range pageDataOf(Header{Title: "shop"}, list, Page{}).Locations {
+			names = append(names, l.Label)
+		}
+		return strings.Join(names, ",")
+	}
+	if first := order(); first != "a/web:1,b/web:1,c/api:1,d/api:1" {
+		t.Errorf("locations %s", first)
+	}
+	for range 20 {
+		if o := order(); o != "a/web:1,b/web:1,c/api:1,d/api:1" {
+			t.Fatalf("locations in another order: %s", o)
+		}
+	}
+	var term bytes.Buffer
+	if err := Terminal(&term, false, 0, Header{Title: "shop"}, list[:2]); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(term.String(), "npm · a/web:1, b/web:1") {
+		t.Errorf("terminal does not tell the images apart:\n%s", term.String())
 	}
 }

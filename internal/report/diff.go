@@ -467,7 +467,8 @@ func DiffHTML(w io.Writer, d Diff, a, b []findings.Finding, p Page) error {
 }
 
 // mergeLocations joins the places of two scans, adding up the counts of a
-// place both read, such as the same image on both sides.
+// place both read, such as the same image on both sides, and labels and
+// orders them as one scan's.
 func mergeLocations(a, b []pageLocation) []pageLocation {
 	out := slices.Clone(a)
 	for _, l := range b {
@@ -483,5 +484,6 @@ func mergeLocations(a, b []pageLocation) []pageLocation {
 			m.BySeverity[s] += n
 		}
 	}
+	sortLocations(out)
 	return out
 }

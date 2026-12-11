@@ -413,11 +413,7 @@ func locationCounts(list []findings.Finding, rows []pageRow, kinds map[string]st
 		if byName[f.Location] != nil {
 			continue
 		}
-		label := shortRef(f.Location)
-		if f.Location == "source" {
-			label = "repository files"
-		}
-		byName[f.Location] = &pageLocation{Name: f.Location, Label: label, Kind: foundKind(f, kinds), BySeverity: map[string]int{}}
+		byName[f.Location] = &pageLocation{Name: f.Location, Kind: foundKind(f, kinds), BySeverity: map[string]int{}}
 	}
 	for _, r := range rows {
 		if r.State != stateOpen {
@@ -436,19 +432,40 @@ func locationCounts(list []findings.Finding, rows []pageRow, kinds map[string]st
 	for _, l := range byName {
 		out = append(out, *l)
 	}
+	sortLocations(out)
+	return out
+}
+
+// sortLocations labels each location so that no two read the same, and
+// orders them the most severe first, then by label and name: the order is
+// the same on every run.
+func sortLocations(ls []pageLocation) {
+	names := make([]string, len(ls))
+	for i, l := range ls {
+		names[i] = l.Name
+	}
+	label := labels(names)
+	for i := range ls {
+		ls[i].Label = label[ls[i].Name]
+		if ls[i].Name == "source" {
+			ls[i].Label = "repository files"
+		}
+	}
 	rank := func(l pageLocation) []int {
 		return []int{l.KEV, l.BySeverity["critical"], l.BySeverity["high"], l.BySeverity["medium"], l.Open}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := rank(out[i]), rank(out[j])
+	sort.SliceStable(ls, func(i, j int) bool {
+		a, b := rank(ls[i]), rank(ls[j])
 		for k := range a {
 			if a[k] != b[k] {
 				return a[k] > b[k]
 			}
 		}
-		return out[i].Label < out[j].Label
+		if ls[i].Label != ls[j].Label {
+			return ls[i].Label < ls[j].Label
+		}
+		return ls[i].Name < ls[j].Name
 	})
-	return out
 }
 
 // affectedOf says how strongly the product is affected by a row, from the

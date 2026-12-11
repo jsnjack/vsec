@@ -171,8 +171,11 @@ source package share a row (curl and libcurl4), because one update fixes them.
   unlikely, not scored; [matching.md](matching.md#risk)). A click on a cell
   shows its rows.
 - Where: each image and the source files with their exposure and open rows
-  by severity, the worst first; a click shows only that location, with as
-  many open rows as the panel counts.
+  by severity, the worst first, then by name; a click shows only that
+  location, with as many open rows as the panel counts. An image is named by
+  the end of its path, `web:1`, or by as much more of it as tells apart
+  images whose names end the same, `a/web:1` and `b/web:1`, here and in
+  Found in.
 - How to read this page: what each column means, and the EPSS threshold,
   exposure and deadlines in force.
 - Filters by text, status (open by default), probability, severity,
