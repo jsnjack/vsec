@@ -179,3 +179,22 @@ func TestKernelHeadersIgnored(t *testing.T) {
 		})
 	}
 }
+
+// Kernel images and modules found as files are not matched: with CPEs on,
+// the stock matcher gave a rescue kernel image every Linux CVE in NVD. The
+// kernel RPM and other binaries are still matched.
+func TestMatchableLeavesOutKernelImages(t *testing.T) {
+	in := []pkg.Package{
+		{Name: "linux-kernel", Version: "6.17.1-300.fc43.x86_64", Type: syftpkg.LinuxKernelPkg},
+		{Name: "nvidia", Version: "580.95", Type: syftpkg.LinuxKernelModulePkg},
+		{Name: "kernel-core", Version: "7.3.8-300.fc45", Type: syftpkg.RpmPkg},
+		{Name: "node", Version: "18.0.0", Type: syftpkg.BinaryPkg},
+	}
+	var got []string
+	for _, p := range matchable(in) {
+		got = append(got, p.Name)
+	}
+	if want := []string{"kernel-core", "node"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("matchable = %v, want %v", got, want)
+	}
+}

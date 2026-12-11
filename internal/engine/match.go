@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -81,6 +82,7 @@ func (d *DB) MatchJSON(ctx context.Context, sbomData []byte, location string) ([
 	if err != nil {
 		return nil, fmt.Errorf("read packages for matching: %w", err)
 	}
+	pkgs = matchable(pkgs)
 	for i := range pkgs {
 		if pkgs[i].Type == syftpkg.GoModulePkg && pkgs[i].Name == "stdlib" {
 			pkgs[i].Version = GoReleaseVersion(pkgs[i].Version)
@@ -96,6 +98,16 @@ func (d *DB) MatchJSON(ctx context.Context, sbomData []byte, location string) ([
 		out = append(out, d.finding(m, location))
 	}
 	return out, nil
+}
+
+// matchable leaves out the kernel images and modules Syft found as files.
+// vsec does not match kernel images: an RPM's kernel is matched as the RPM,
+// and with CPEs on, Grype's stock matcher gives a kernel image every Linux
+// CVE in NVD, 9,231 for one Fedora rescue kernel.
+func matchable(pkgs []pkg.Package) []pkg.Package {
+	return slices.DeleteFunc(pkgs, func(p pkg.Package) bool {
+		return p.Type == syftpkg.LinuxKernelPkg || p.Type == syftpkg.LinuxKernelModulePkg
+	})
 }
 
 func (d *DB) finding(m match.Match, location string) findings.Finding {

@@ -413,6 +413,9 @@ vsec reads the logins `podman login` and `docker login` already saved.
   JDKs by CPE and drops kernel CVEs on kernel-header packages. vsec copies the
   CLI (`engine.matcherConfig`, `ignoreKernelHeaders`), and
   `TestMatcherConfigIsGrypeCLIDefault` reads the CLI source to catch drift.
+  With CPEs on, the stock matcher gives a kernel image found as a file every
+  Linux CVE in NVD (9,231 for one rescue kernel); `engine.matchable` leaves
+  kernel images and modules out, as vsec does not match kernel images.
 - Grype's `curator.Update` deletes the installed database before renaming the
   new one into place; vsec imports into a staging directory instead.
 - govulncheck 1.10 names the module of a binary's package by the first
