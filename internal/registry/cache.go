@@ -17,15 +17,17 @@ import (
 	"time"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/tarball"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
 
 	"github.com/jsnjack/vsec/internal/diagnostics"
 )
 
 // LayerCache keeps compressed layers by digest. A layer is downloaded into a
-// temporary file, checked against its digest and renamed into place, so an
-// interrupted download never leaves a broken layer; a layer that several images
-// need at the same time is downloaded once.
+// temporary file, checked against its digest, synced and renamed into place,
+// so an interrupted download never leaves a broken layer; a layer that several
+// images need at the same time is downloaded once. A cached layer is checked
+// against its digest again whenever it is read, and downloaded again when it
+// does not match.
 type LayerCache struct {
 	dir        string
 	mu         sync.Mutex
@@ -78,12 +80,19 @@ func (c *LayerCache) fetch(l v1.Layer, progress func(int64)) (string, error) {
 	unlock := c.lock(digest.String())
 	defer unlock()
 	path := c.path(digest)
-	now := time.Now()
-	if err := os.Chtimes(path, now, now); err == nil {
+	var damaged *digestMismatch
+	switch err := verify(path, digest); {
+	case err == nil:
+		now := time.Now()
+		if err := os.Chtimes(path, now, now); err != nil {
+			return "", fmt.Errorf("touch cached layer %s: %w", digest, err)
+		}
 		c.cached.Add(1)
 		return path, nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("touch cached layer %s: %w", digest, err)
+	case errors.As(err, &damaged):
+		slog.Warn("cached layer does not match its digest; downloading it again", "layer", digest, "path", path, "error", err)
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", err
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return "", fmt.Errorf("create layer cache: %w", err)
@@ -125,7 +134,9 @@ func (c *LayerCache) download(l v1.Layer, digest v1.Hash, path string, progress 
 		closeLogged(tmp, "partial layer")
 		return fmt.Errorf("download layer %s: %w", digest, err)
 	}
-	if err := tmp.Close(); err != nil {
+	// Without the sync, a crash soon after the rename can leave an empty
+	// file under the layer's name.
+	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
 		return fmt.Errorf("write layer %s: %w", digest, err)
 	}
 	if digest.Algorithm == "sha256" {
@@ -137,6 +148,41 @@ func (c *LayerCache) download(l v1.Layer, digest v1.Hash, path string, progress 
 		return fmt.Errorf("store layer %s: %w", digest, err)
 	}
 	keep = true
+	return nil
+}
+
+// digestMismatch is a cached layer whose content does not have its digest.
+type digestMismatch struct {
+	want v1.Hash
+	got  string
+}
+
+func (e *digestMismatch) Error() string {
+	return fmt.Sprintf("cached layer %s has digest sha256:%s", e.want, e.got)
+}
+
+// verify checks the cached file of a layer against the layer's digest. A
+// digest other than SHA-256 cannot be checked, and the file only has to
+// exist, as a download is not checked either.
+func verify(path string, digest v1.Hash) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return fmt.Errorf("open cached layer %s: %w", digest, err)
+	}
+	defer closeLogged(f, "cached layer")
+	if digest.Algorithm != "sha256" {
+		return nil
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return fmt.Errorf("read cached layer %s: %w", digest, err)
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != digest.Hex {
+		return &digestMismatch{want: digest, got: got}
+	}
 	return nil
 }
 
@@ -210,41 +256,34 @@ func (i *cachedImage) LayerByDiffID(h v1.Hash) (v1.Layer, error) {
 	return &cachedLayer{Layer: l, image: i}, nil
 }
 
-// cachedLayer keeps the remote layer's metadata and reads its content from the
-// cached file.
+// cachedLayer keeps the remote layer's metadata, such as its digest and diff
+// id from the manifest and config, and reads its content from the cached
+// file.
 type cachedLayer struct {
 	v1.Layer
 	image *cachedImage
 }
 
-func (l *cachedLayer) local() (v1.Layer, error) {
+// Compressed opens the cached file, which fetch has checked against the
+// layer's digest.
+func (l *cachedLayer) Compressed() (io.ReadCloser, error) {
 	path, err := l.image.cache.fetch(l.Layer, l.image.progress)
 	if err != nil {
 		return nil, err
 	}
-	layer, err := tarball.LayerFromFile(path)
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open cached layer %s: %w", path, err)
+		return nil, fmt.Errorf("open cached layer: %w", err)
 	}
-	return layer, nil
+	return f, nil
 }
 
-func (l *cachedLayer) Compressed() (io.ReadCloser, error) {
-	layer, err := l.local()
-	if err != nil {
-		return nil, err
-	}
-	rc, err := layer.Compressed()
-	if err != nil {
-		return nil, fmt.Errorf("read cached layer: %w", err)
-	}
-	return rc, nil
-}
-
+// Uncompressed decompresses the cached file, gzip or zstd as its first bytes
+// say. It neither hashes the file again nor computes the diff id.
 func (l *cachedLayer) Uncompressed() (io.ReadCloser, error) {
-	layer, err := l.local()
+	layer, err := partial.CompressedToLayer(l)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open cached layer: %w", err)
 	}
 	rc, err := layer.Uncompressed()
 	if err != nil {
