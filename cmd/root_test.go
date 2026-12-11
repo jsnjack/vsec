@@ -38,16 +38,23 @@ func TestRootRefusesMistypedCommands(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "scans"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{nil, {"."}, {"scans"}, {"shop@v1.4.2"}, {"v1.4.2"}, {"registry:scna"}, {"alpine"}} {
+	for _, args := range [][]string{nil, {"."}, {"scans"}, {"shop@v1.4.2"}, {"v1.4.2"}, {"alpine"}} {
 		if err := root.ValidateArgs(args); err != nil {
 			t.Errorf("vsec %v: %v; want it scanned as a target", args, err)
 		}
 	}
-	for _, typo := range []string{"scna", "reprot", "upd", "rescna"} {
-		err := root.ValidateArgs([]string{typo})
-		if err == nil || !strings.Contains(err.Error(), "unknown command") {
-			t.Errorf("vsec %s: %v; want an unknown command error", typo, err)
-		}
+	// The error names the command meant and nothing else: a bare word is
+	// never a target, and no prefix makes one.
+	for typo, meant := range map[string]string{"scna": "scan", "reprot": "report", "upd": "update", "rescna": "rescan"} {
+		t.Run(typo, func(t *testing.T) {
+			err := root.ValidateArgs([]string{typo})
+			if err == nil || !strings.Contains(err.Error(), "unknown command") || !strings.Contains(err.Error(), "\t"+meant) {
+				t.Fatalf("vsec %s: %v; want an unknown command error that names %s", typo, err, meant)
+			}
+			if strings.Contains(err.Error(), ":"+typo) {
+				t.Errorf("vsec %s: %v; want no target form advised", typo, err)
+			}
+		})
 	}
 }
 

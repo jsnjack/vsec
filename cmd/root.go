@@ -95,8 +95,9 @@ func init() {
 }
 
 // notACommand refuses a first argument that looks like a mistyped command,
-// such as scna, so vsec does not look for it as an image on Docker Hub. An
-// existing path, or an argument with / : @ or . in it, is always a target.
+// such as scna, with the command meant: a bare word is never a target, and
+// the list of target forms would not say what went wrong. An existing path,
+// or an argument with / : @ or . in it, is always a target.
 func notACommand(c *cobra.Command, args []string) error {
 	if len(args) == 0 || strings.ContainsAny(args[0], "/:@.") {
 		return nil
@@ -105,8 +106,8 @@ func notACommand(c *cobra.Command, args []string) error {
 		return nil
 	}
 	if names := c.SuggestionsFor(args[0]); len(names) > 0 {
-		return fmt.Errorf("unknown command %q for %q\n\nThe nearest command:\n\t%s\n\nTo scan it as a target, give it a prefix, such as registry:%s",
-			args[0], c.CommandPath(), strings.Join(names, "\n\t"), args[0])
+		return fmt.Errorf("unknown command %q for %q\n\nThe nearest command:\n\t%s",
+			args[0], c.CommandPath(), strings.Join(names, "\n\t"))
 	}
 	return nil
 }
