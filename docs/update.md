@@ -89,7 +89,9 @@ which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
   successful update.
 - The snapshot is written last. It records, per source, the data time and
   checksum and whether this run updated it. A source that failed keeps its
-  previous data, and the snapshot says so.
+  previous data and the time of its last successful check, and the snapshot
+  says so; a source that has never succeeded stays never updated, so scans
+  still say so.
 
 ## Display on a terminal
 

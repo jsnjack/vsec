@@ -90,10 +90,12 @@ func Run(ctx context.Context, st *store.Store, sources []Source, disp *display.D
 			task := disp.Task(src.ID(), src.Label())
 			checked := time.Now()
 			res, err := src.Sync(ctx, task)
-			state := store.SourceState{Name: src.ID(), CheckedAt: checked}
 			if err != nil {
 				errs[i] = fmt.Errorf("%s: %w", src.Label(), err)
 				task.Fail(err, FixOf(err))
+				// The last successful check stays, and a source that never had one
+				// stays unchecked, so scans still say it was never updated.
+				var state store.SourceState
 				if old := previous.Source(src.ID()); old != nil {
 					state = *old
 				}
@@ -103,8 +105,7 @@ func Run(ctx context.Context, st *store.Store, sources []Source, disp *display.D
 			}
 			fields := append(append([]any{}, res.Fields...), "changed", res.Changed)
 			task.Done(res.Text, fields...)
-			state.DataTime, state.Version, state.Changed = res.DataTime, res.Version, res.Changed
-			states[i] = state
+			states[i] = store.SourceState{Name: src.ID(), CheckedAt: checked, DataTime: res.DataTime, Version: res.Version, Changed: res.Changed}
 		}()
 	}
 	wg.Wait()
