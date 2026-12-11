@@ -443,7 +443,9 @@ has not stopped yet.
 parallel, and updates the findings history
 ([matching.md](matching.md#findings-history)). It reads only the archive and the
 local data: no registry, no git, no network. When no data source changed since
-the last rescan, it says so and stops.
+the last rescan and vsec is the same version, it says so and stops; a new
+vsec version matches every inventory again, because an upgrade may change
+what matching finds.
 
 ```
   ✓ product-a            41 releases · 506 images · +3 findings · 1 gone       18s

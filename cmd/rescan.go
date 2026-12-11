@@ -19,7 +19,7 @@ func rescanCommand() *cobra.Command {
 		Long: `Match every saved inventory against the newest vulnerability data and update
 the findings history. It reads only the archive and the local data: no
 registry, no git, no network. Inventories already matched with the same data
-are skipped.
+and vsec version are skipped.
 
 The findings that are new since the last match are printed: as a table on a
 terminal, otherwise as TSV on stdout with a Markdown summary appended to

@@ -259,13 +259,15 @@ func (s *Store) Releases(ctx context.Context) ([]Release, error) {
 	return out, nil
 }
 
-// DataKey identifies the data of a snapshot: the version of every source. Two
-// snapshots with the same key give the same matches.
+// DataKey identifies what matching against a snapshot depends on: the
+// version of every source and of the vsec that matches, so an upgrade that
+// changes matching matches every inventory again. Two snapshots with the same
+// key give the same matches.
 func DataKey(snap *Snapshot) string {
 	if snap == nil {
 		return ""
 	}
-	var parts []string
+	parts := []string{"vsec=" + snap.MatchedBy}
 	for _, src := range snap.Sources {
 		parts = append(parts, src.Name+"="+src.Version)
 	}

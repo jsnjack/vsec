@@ -23,8 +23,12 @@ type SourceState struct {
 type Snapshot struct {
 	ID      int64
 	Time    time.Time
-	Version string // vsec version
+	Version string // version of the vsec that ran the update
 	Sources []SourceState
+	// MatchedBy is the version of the vsec that matches against the
+	// snapshot, set when a command opens it for matching. It is part of the
+	// data key, not stored with the snapshot.
+	MatchedBy string
 }
 
 // Source returns the state of the named source, or nil.

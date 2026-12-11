@@ -73,6 +73,7 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 	if snap == nil {
 		return nil, datasync.WithFix(errors.New("no vulnerability data yet"), "run vsec update")
 	}
+	snap.MatchedBy = env.Version
 	stale, err := CheckFresh(snap, time.Duration(env.Config.MaxAge), time.Now())
 	if err != nil {
 		return nil, err

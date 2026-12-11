@@ -227,6 +227,7 @@ func TestDataKey(t *testing.T) {
 	a := &Snapshot{Sources: []SourceState{{Name: "grype-db", Version: "1", CheckedAt: at}, {Name: "govulndb", Version: "2"}}}
 	b := &Snapshot{Sources: []SourceState{{Name: "govulndb", Version: "2"}, {Name: "grype-db", Version: "1", CheckedAt: at.Add(time.Hour)}}}
 	c := &Snapshot{Sources: []SourceState{{Name: "grype-db", Version: "1"}, {Name: "govulndb", Version: "3"}}}
+	upgraded := &Snapshot{Sources: a.Sources, MatchedBy: "v0.2.0"}
 	tests := []struct {
 		name string
 		x, y *Snapshot
@@ -234,6 +235,7 @@ func TestDataKey(t *testing.T) {
 	}{
 		{"order and check time do not matter", a, b, true},
 		{"a new data version does", a, c, false},
+		{"another vsec version does", a, upgraded, false},
 		{"no snapshot", nil, nil, true},
 	}
 	for _, tt := range tests {
