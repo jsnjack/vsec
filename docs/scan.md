@@ -55,6 +55,10 @@ means the same in every directory and on every machine.
 - The prefixes `dir:`, `file:`, `sbom:`, `registry:`, `release:`,
   `docker-archive:` and `oci-archive:` were needed while the kind was guessed.
   vsec refuses them now and says that the path or reference is enough.
+- A prefix followed by a port is a registry host of that name:
+  `registry:5000/app:v1` and `docker:5000/app:v1` are images on the hosts
+  `registry` and `docker`, the names compose and GitLab CI give a registry
+  service.
 
 An image reference always goes to the registry. Grype's default first asks a
 local Docker or Podman daemon, which is slower and may hold an image that was

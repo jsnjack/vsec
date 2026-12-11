@@ -94,12 +94,12 @@ func Detect(input, cwd string) (Target, error) {
 		return directory(cwd), nil
 	}
 	for _, p := range localPrefixes {
-		if strings.HasPrefix(input, p) {
+		if hasPrefix(input, p) {
 			return Target{Kind: Local, Input: input}, nil
 		}
 	}
 	for _, p := range removedPrefixes {
-		if strings.HasPrefix(input, p) {
+		if hasPrefix(input, p) {
 			return Target{}, fmt.Errorf("%s: the prefix %s is no longer needed; give the path, repository or image as it is", input, p)
 		}
 	}
@@ -139,6 +139,17 @@ func Detect(input, cwd string) (Target, error) {
 		return Target{Kind: Image, Input: input}, nil
 	}
 	return Target{}, fmt.Errorf("%q is not %s", input, Forms)
+}
+
+// portPath is a port and a path after a host's colon, as in registry:5000/app.
+var portPath = regexp.MustCompile(`^[0-9]+/`)
+
+// hasPrefix reports whether input starts with prefix and is not a host and
+// port of the same name: registry:5000/app:v1 is an image on the host
+// registry, the name compose and GitLab CI give a registry service.
+func hasPrefix(input, prefix string) bool {
+	rest, ok := strings.CutPrefix(input, prefix)
+	return ok && !portPath.MatchString(rest)
 }
 
 // directory is a directory target, or the host when the directory is /: a

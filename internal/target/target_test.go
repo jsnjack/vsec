@@ -79,6 +79,9 @@ func TestDetect(t *testing.T) {
 		{"7: a bad reference", "Registry.Example.com/UPPER:x", Target{}, "is not a path"},
 		{"removed prefix", "sbom:bom.cdx.json", Target{}, "prefix sbom: is no longer needed"},
 		{"removed release prefix", "release:shop@v1", Target{}, "prefix release: is no longer needed"},
+		{"a registry host named registry is no prefix", "registry:5000/app:v1", Target{Kind: Image, Input: "registry:5000/app:v1"}, ""},
+		{"a registry host named docker is no prefix", "docker:5000/app:v1", Target{Kind: Image, Input: "docker:5000/app:v1"}, ""},
+		{"a registry host named podman is no prefix", "podman:5000/app", Target{Kind: Image, Input: "podman:5000/app"}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
