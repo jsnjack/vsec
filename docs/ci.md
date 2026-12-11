@@ -90,8 +90,9 @@ severity id aliases ecosystem package version fixed_in fix_state advisory reacha
 New columns are added at the end, so column numbers stay valid.
 
 Lists are comma-separated; values never contain tabs or newlines. `open` is
-`true` for findings that count (shipped, and for Go not ruled out by
-govulncheck). Filter with `awk -F'\t' '$12 == "true"'`.
+`true` for findings that count, as the `result=` line counts them: shipped,
+for Go not ruled out by govulncheck, on a host in a package that is used,
+and not a rejected CVE. Filter with `awk -F'\t' '$12 == "true"'`.
 
 ### diff TSV
 

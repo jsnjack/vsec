@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -640,5 +641,20 @@ func TestOpenRowAdvisory(t *testing.T) {
 	rs := vulnerabilities(list)
 	if len(rs) != 1 || rs[0].advisory != "DSA-2" || rs[0].fix != "fixed in 7.0-2" {
 		t.Errorf("rows %+v: want one open row with b's advisory and fix", rs)
+	}
+}
+
+// The TSV's open column follows the count: a rejected CVE is no open
+// finding, so a filter on the column returns what result= counts.
+func TestTSVOpen(t *testing.T) {
+	f := findings.Finding{Location: "web", Ecosystem: "npm", Package: "qs", Version: "6.0.0", ID: "CVE-2026-8", Severity: findings.Critical, Shipped: true,
+		Details: findings.Details{Status: findings.StatusRejected}}
+	var b bytes.Buffer
+	if err := TSV(&b, []findings.Finding{f}); err != nil {
+		t.Fatal(err)
+	}
+	row := strings.Split(strings.Split(b.String(), "\n")[1], "\t")
+	if open := row[slices.Index(TSVHeader, "open")]; open != "false" || Count([]findings.Finding{f}).Open != 0 {
+		t.Errorf("open column %q for a rejected CVE; want false, as the count", open)
 	}
 }
