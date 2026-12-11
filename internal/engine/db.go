@@ -9,8 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/anchore/clio"
@@ -37,6 +35,7 @@ const MaxDBAge = 5 * 24 * time.Hour
 // DB is an open Grype database.
 type DB struct {
 	provider vulnerability.Provider
+	reader   v6.Reader // the database the provider reads, without its cache
 	built    time.Time
 	schema   string
 	dir      string
@@ -45,12 +44,11 @@ type DB struct {
 // DBDir returns where the Grype database lives under vsec's cache directory.
 func DBDir(cacheDir string) string { return filepath.Join(cacheDir, "grype") }
 
-func dbFile(dir string) string {
-	return filepath.Join(dir, strconv.Itoa(v6.ModelVersion), v6.VulnerabilityDBFileName)
-}
+func dbFile(dir string) string { return filepath.Join(modelDir(dir), v6.VulnerabilityDBFileName) }
 
 // OpenDB opens the installed Grype database without checking for updates. Grype's
-// installer verified its checksum when `update` installed it.
+// client verified its checksum and `update` checked its content (openChecked)
+// before installing it.
 func OpenDB(dir string) (*DB, error) {
 	path := dbFile(dir)
 	if _, err := os.Stat(path); err != nil {
@@ -64,7 +62,7 @@ func OpenDB(dir string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open Grype database: %w", err)
 	}
-	return &DB{provider: v6.NewVulnerabilityProvider(newCachedReader(rdr)), built: desc.Built.Time, schema: desc.SchemaVersion.String(), dir: dir}, nil
+	return &DB{provider: v6.NewVulnerabilityProvider(newCachedReader(rdr)), reader: rdr, built: desc.Built.Time, schema: desc.SchemaVersion.String(), dir: dir}, nil
 }
 
 func errNoDescription(desc *v6.Description) error {
@@ -115,64 +113,52 @@ func (s DBSource) ID() string { return "grype-db" }
 // Label implements datasync.Source.
 func (s DBSource) Label() string { return "Grype database" }
 
-// Sync checks Anchore's listing and installs a newer build when there is one.
-// Grype's installer downloads into a temporary directory and replaces the
-// installed database only after its checksum and schema checks pass.
+// Sync checks Anchore's listing and installs a newer build when there is one
+// (installNewer): it is downloaded into a staging directory, checked there and
+// only then swapped in, and the database it replaces is kept for rollback.
+// When ctx ends during a download, Sync returns only after the download ends.
 func (s DBSource) Sync(ctx context.Context, p datasync.Progress) (datasync.Result, error) {
-	id := clio.Identification{Name: "vsec", Version: s.Version}
 	dist := v6dist.DefaultConfig()
-	dist.ID = id
+	dist.ID = clio.Identification{Name: "vsec", Version: s.Version}
 	dist.RequireUpdateCheck = true
-	inst := v6inst.DefaultConfig(id)
-	inst.DBRootDir = s.Dir
-	inst.UpdateCheckMaxFrequency = 0
 	client, err := v6dist.NewClient(dist)
 	if err != nil {
 		return datasync.Result{}, fmt.Errorf("create Grype database client: %w", err)
 	}
-	curator, err := v6inst.NewCurator(inst, client)
-	if err != nil {
-		return datasync.Result{}, fmt.Errorf("create Grype database installer: %w", err)
-	}
-	p.Status("checking Anchore's listing")
-	stop := watchDownload(p)
-	defer stop()
-	type outcome struct {
-		updated bool
-		err     error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		updated, err := curator.Update()
-		done <- outcome{updated, err}
-	}()
-	var out outcome
-	select {
-	case <-ctx.Done():
-		return datasync.Result{}, ctx.Err()
-	case out = <-done:
-	}
-	if out.err != nil {
-		return datasync.Result{}, datasync.WithFix(fmt.Errorf("update Grype database: %w", out.err), "run vsec update again; the installed database is kept")
-	}
-	db, err := OpenDB(s.Dir)
+	return s.sync(ctx, p, client)
+}
+
+func (s DBSource) sync(ctx context.Context, p datasync.Progress, client v6dist.Client) (datasync.Result, error) {
+	unlock, err := lockUpdate(s.Dir)
 	if err != nil {
 		return datasync.Result{}, err
+	}
+	defer unlock()
+	if err := pruneDownloads(s.Dir); err != nil {
+		return datasync.Result{}, err
+	}
+	inst := v6inst.DefaultConfig(clio.Identification{Name: "vsec", Version: s.Version})
+	p.Status("checking Anchore's listing")
+	stop := watchDownload(ctx, p)
+	updated, err := waitFor(ctx, func() (bool, error) { return installNewer(ctx, s.Dir, client, inst) })
+	stop()
+	if err != nil {
+		if ctx.Err() == nil && datasync.FixOf(err) == "" {
+			err = datasync.WithFix(fmt.Errorf("update Grype database: %w", err), "run vsec update again; the installed database is kept")
+		}
+		return datasync.Result{}, err
+	}
+	db, err := openChecked(s.Dir)
+	if err != nil {
+		return datasync.Result{}, datasync.WithFix(err, "report this; vsec needs every provider it lists")
 	}
 	defer closeLogged(db)
-	providers, err := db.Providers()
-	if err != nil {
-		return datasync.Result{}, err
-	}
-	if missing := missingProviders(providers); len(missing) > 0 {
-		return datasync.Result{}, datasync.WithFix(fmt.Errorf("the Grype database lacks providers %s", strings.Join(missing, ", ")), "report this; vsec needs those providers")
-	}
 	version := db.schema
 	if meta, err := v6.ReadImportMetadata(afero.NewOsFs(), filepath.Dir(dbFile(s.Dir))); err == nil && meta != nil {
 		version = meta.Digest
 	}
 	text := "build " + db.built.UTC().Format("2006-01-02 15:04") + " · unchanged"
-	if out.updated {
+	if updated {
 		text = "build " + db.built.UTC().Format("2006-01-02 15:04") + " · installed"
 	}
 	if age := time.Since(db.built); age > MaxDBAge {
@@ -180,8 +166,8 @@ func (s DBSource) Sync(ctx context.Context, p datasync.Progress) (datasync.Resul
 	}
 	return datasync.Result{
 		Text:     text,
-		Fields:   []any{"build", db.built, "installed", out.updated},
-		Changed:  out.updated,
+		Fields:   []any{"build", db.built, "installed", updated},
+		Changed:  updated,
 		DataTime: db.built,
 		Version:  version,
 	}, nil
@@ -202,8 +188,9 @@ func missingProviders(have []string) []string {
 }
 
 // watchDownload shows the stage and percentage of a Grype database download.
-// Grype reports them on its event bus.
-func watchDownload(p datasync.Progress) func() {
+// Grype reports them on its event bus. When ctx ends, it says that the update
+// stops once the download ends, and shows no more progress.
+func watchDownload(ctx context.Context, p datasync.Progress) func() {
 	bus := partybus.NewBus()
 	sub := bus.Subscribe(event.UpdateVulnerabilityDatabase)
 	grype.SetBus(bus)
@@ -216,6 +203,9 @@ func watchDownload(p datasync.Progress) func() {
 		for {
 			select {
 			case <-stop:
+				return
+			case <-ctx.Done():
+				p.Status("stopping once the download ends")
 				return
 			case e, ok := <-events:
 				if !ok {

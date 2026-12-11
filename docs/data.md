@@ -105,12 +105,28 @@ before this is promised in reports.
 ## Grype database
 
 - `update` uses Grype's own database client (the code behind
-  `grype db update`): it checks Anchore's listing, downloads the archive,
-  verifies its SHA-256 checksum and installs it.
-- vsec installs into a new directory and switches only after checks pass:
-  the schema version is supported, the expected providers are present
-  (fedora, github, govulndb, nvd), and probe lookups return known records. The
-  previous database stays until the next successful update, for rollback.
+  `grype db update`): it checks Anchore's listing, downloads the archive and
+  verifies its SHA-256 checksum.
+- vsec unpacks a new build into `~/.cache/vsec/grype/staging/` and switches
+  only after checks pass (`engine.openChecked`): Grype reads its schema
+  version, the expected providers are present (fedora, github, govulndb, nvd),
+  and probe lookups find known records (CVE-2021-44228 from nvd,
+  GHSA-jfh8-c2jp-5v3q from github, GO-2022-0969 from govulndb, and any Fedora
+  advisory, as Fedora drops superseded ones). A failed download or check
+  leaves the installed database in use and fails `update`.
+- The switch moves the installed database from `grype/6/` to
+  `grype/previous/6/` and the new one into its place. The previous database
+  stays until the next update installs a build, for rollback:
+  `cd ~/.cache/vsec/grype && rm -rf 6 && mv previous/6 6`. The next `update`
+  installs Anchore's newest build again. Scans that already opened the
+  database read on from the moved file.
+- While a new build is checked, three databases are on disk (installed,
+  previous and new), about 11 GB.
+- One `update` at a time installs a database: it holds `grype/update.lock`,
+  and a second one fails at once. It starts by removing what a stopped
+  update left: `staging/`, and the `grype-db-download*` directories of
+  Grype's own installer. Stopped during a download, `update` returns only
+  after the download ends, so nothing is left writing.
 - The snapshot records the database build time, checksum and schema version.
 
 ## Go vulnerability database mirror
