@@ -12,8 +12,9 @@ import (
 	"github.com/anchore/grype/grype/distro"
 	"github.com/anchore/grype/grype/match"
 	"github.com/anchore/grype/grype/matcher"
-	"github.com/anchore/grype/grype/matcher/golang"
+	"github.com/anchore/grype/grype/matcher/dpkg"
 	"github.com/anchore/grype/grype/matcher/rpm"
+	"github.com/anchore/grype/grype/matcher/stock"
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/grype/vulnerability"
@@ -27,10 +28,22 @@ import (
 
 // matchers are Grype's default matchers with the Grype CLI's default settings.
 func matchers() []match.Matcher {
-	return matcher.NewDefaultMatchers(matcher.Config{
-		Golang: golang.MatcherConfig{},
-		Rpm:    rpm.MatcherConfig{MissingEpochStrategy: version.MissingEpochStrategyAuto},
-	})
+	return matcher.NewDefaultMatchers(matcherConfig())
+}
+
+// matcherConfig is the Grype CLI's default matcher configuration
+// (defaultMatchConfig in cmd/grype/cli/options/match.go, as getMatcherConfig
+// in cmd/grype/cli/commands/root.go passes it on). Only the stock matcher uses
+// CPEs: it matches the packages that have no ecosystem in the database, such
+// as binaries Syft's classifier recognises (node, openssl) and JDKs, which
+// match by CPE alone. TestMatcherConfigIsGrypeCLIDefault fails when a Grype
+// upgrade changes these defaults.
+func matcherConfig() matcher.Config {
+	return matcher.Config{
+		Stock: stock.MatcherConfig{UseCPEs: true},
+		Dpkg:  dpkg.MatcherConfig{MissingEpochStrategy: version.MissingEpochStrategyZero},
+		Rpm:   rpm.MatcherConfig{MissingEpochStrategy: version.MissingEpochStrategyAuto},
+	}
 }
 
 // Match runs Grype's matchers on the SBOM. The SBOM goes through Syft JSON so a

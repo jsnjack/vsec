@@ -15,8 +15,12 @@ history; an unsaved scan only prints its findings.
 
 - The database is opened once per `scan` or `rescan` and shared by all
   inventories, which are matched in parallel.
-- Grype's default settings, except that matches from NVD data are kept but
-  labelled (see [Labels](#labels)).
+- The Grype CLI's default settings (`engine.matcherConfig`), except that
+  matches from NVD data are kept but labelled (see [Labels](#labels)). Only
+  the stock matcher uses CPEs: it matches the packages that have no ecosystem
+  in the database, such as binaries Syft's classifier recognises (Node.js,
+  OpenSSL) and JDKs. `TestMatcherConfigIsGrypeCLIDefault` reads the CLI's
+  defaults from the Grype module and fails when an upgrade changes them.
 - Measured with Grype 0.122.1: 1 to 4 seconds per image, binary or repository,
   including cataloguing.
 - Grype asks its database the same questions for every copy of a package,
