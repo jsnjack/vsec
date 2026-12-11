@@ -26,6 +26,11 @@ Fedora releases synced, so that any Fedora image is matched on Bodhi data:
 Flatpak, container, EPEL and ELN releases are left out. The Fedora data itself
 is described in [data.md](data.md#fedora-advisory-store).
 
+When Bodhi's release list fails, the releases synced before and those a scan
+met are synced, with a warning. When there are none, as on a new store, the
+release list counts as a failed source and the update exits with status 1,
+because it would sync no Fedora data at all.
+
 ### The first Fedora sync
 
 A release's whole history is large: on 2026-12-08 Fedora 43 had 36,509 stable

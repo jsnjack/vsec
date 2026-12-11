@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -37,7 +38,7 @@ func updateCommand() *cobra.Command {
 			}
 			pool := fedora.NewPool(fedora.DefaultURL, fedora.DefaultWorkers)
 			d.SetStats(pool.Stats)
-			releases := fedoraReleases(ctx, env.Store, pool, d)
+			releases, releasesErr := fedoraReleases(ctx, env.Store, pool, d)
 			sources := []datasync.Source{
 				engine.DBSource{Dir: engine.DBDir(env.CacheDir), Version: Version},
 				govuln.NewMirror(filepath.Join(env.CacheDir, "govulndb"), govuln.DefaultBaseURL),
@@ -46,6 +47,12 @@ func updateCommand() *cobra.Command {
 				sources = append(sources, fedora.NewSource(env.Store.DB(), pool, r))
 			}
 			sum, err := datasync.Run(ctx, env.Store, sources, d, Version)
+			if releasesErr != nil {
+				// No Fedora release was synced at all: count the release list as a failed source.
+				sum.Sources++
+				sum.Failed++
+				err = errors.Join(err, releasesErr)
+			}
 			elapsed := display.Duration(sum.Elapsed)
 			fields := []any{"sources", sum.Sources, "changed", sum.Changed, "failed", sum.Failed, "duration", elapsed}
 			switch {
@@ -68,13 +75,15 @@ func updateCommand() *cobra.Command {
 
 // fedoraReleases returns the Fedora releases to sync: those Bodhi still supports
 // (with Rawhide), the newest archived one, and every release a saved inventory
-// or a scan met. Without Bodhi's list, the releases synced before are used.
-func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *display.Display) []int {
+// or a scan met. Without Bodhi's list, the releases synced before are used; when
+// there are none, it returns an error, because the update would sync no Fedora
+// data at all.
+func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *display.Display) ([]int, error) {
 	task := d.Task("fedora-releases", "Fedora releases")
 	set := map[int]bool{}
 	wanted, err := st.WantedFedora(ctx)
 	if err != nil {
-		task.Warn(err.Error(), "")
+		d.Warn(err.Error(), "")
 	}
 	for _, r := range wanted {
 		set[r] = true
@@ -82,7 +91,10 @@ func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *
 	current, err := pool.SyncReleases(ctx)
 	if err != nil {
 		prev, perr := st.LatestSnapshot(ctx)
-		if perr == nil && prev != nil {
+		if perr != nil {
+			d.Warn(perr.Error(), "")
+		}
+		if prev != nil {
 			for _, src := range prev.Sources {
 				if n, ok := strings.CutPrefix(src.Name, "fedora-"); ok {
 					if r, err := strconv.Atoi(n); err == nil {
@@ -91,8 +103,13 @@ func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *
 				}
 			}
 		}
+		if len(set) == 0 {
+			err = fmt.Errorf("no Fedora release to sync: Bodhi's release list failed and none was synced before: %w", err)
+			task.Fail(err, "run vsec update again")
+			return nil, err
+		}
 		task.Warn("Bodhi's release list failed; syncing the releases synced before: "+err.Error(), "run vsec update again")
-		return sortedReleases(set)
+		return sortedReleases(set), nil
 	}
 	for _, r := range current {
 		set[r] = true
@@ -103,7 +120,7 @@ func fedoraReleases(ctx context.Context, st *store.Store, pool *fedora.Pool, d *
 		names[i] = strconv.Itoa(r)
 	}
 	task.Done(strings.Join(names, ", "), "releases", strings.Join(names, ","))
-	return list
+	return list, nil
 }
 
 func sortedReleases(set map[int]bool) []int {
