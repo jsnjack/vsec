@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"cmp"
 	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -119,8 +120,12 @@ func Detect(input, cwd string) (Target, error) {
 		path = filepath.Join(cwd, path)
 	}
 	if info, err := os.Stat(path); err == nil {
-		if info.IsDir() {
+		switch {
+		case info.IsDir():
 			return directory(path), nil
+		case !info.Mode().IsRegular():
+			// A pipe, such as <(syft …), loses what Detect reads of it before the scan does.
+			return Target{}, fmt.Errorf("%s: not a regular file or directory; save it to a file and scan that", input)
 		}
 		return fileTarget(path)
 	}
@@ -362,8 +367,26 @@ func archiveKind(r io.Reader, head []byte) string {
 		case "oci-layout":
 			return "oci-archive"
 		case "manifest.json":
-			return "docker-archive"
+			if dockerManifest(tr) {
+				return "docker-archive"
+			}
 		}
 	}
 	return ""
+}
+
+// dockerManifest reports whether r holds the manifest.json of docker image
+// save: a list of images, each with its config. A web bundle has a
+// manifest.json of another shape.
+func dockerManifest(r io.Reader) bool {
+	var images []struct{ Config string }
+	if err := json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(&images); err != nil {
+		return false
+	}
+	for _, img := range images {
+		if img.Config == "" {
+			return false
+		}
+	}
+	return len(images) > 0
 }

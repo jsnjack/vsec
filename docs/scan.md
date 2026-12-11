@@ -42,6 +42,13 @@ means the same in every directory and on every machine.
   running system; a directory below it, such as `/usr`, is a directory. A
   directory scan of `/` would read the whole disk as if it were a repository,
   with the clones of every user.
+- A file is read by its content. An image archive is a tarball with an OCI
+  layout or with the `manifest.json` of `docker image save`, a list of images
+  each with its config; a tarball with another `manifest.json`, such as a web
+  bundle, is scanned as one file. A pipe or any other file that is not a
+  regular file, such as `<(syft …)`, is refused: vsec reads the start of a
+  file to tell its kind and then reads it again to scan it. Save it to a file
+  first.
 - A path wins over everything after it: a directory named `v1.0` is a
   directory. A path that starts with `/`, `.` or `~` and does not exist is
   an error, never an image. So is a path whose first part exists, such as

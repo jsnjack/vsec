@@ -9,15 +9,18 @@ import (
 	"testing"
 )
 
-func tarWith(t *testing.T, names ...string) []byte {
+// tarWith returns a tarball of the files named, each followed by its
+// content.
+func tarWith(t *testing.T, nameContent ...string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for _, n := range names {
-		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: 2}); err != nil {
+	for i := 0; i+1 < len(nameContent); i += 2 {
+		content := []byte(nameContent[i+1])
+		if err := tw.WriteHeader(&tar.Header{Name: nameContent[i], Mode: 0o644, Size: int64(len(content))}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tw.Write([]byte("{}")); err != nil {
+		if _, err := tw.Write(content); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -32,8 +35,10 @@ func TestDetect(t *testing.T) {
 	files := map[string][]byte{
 		"sbom.json":        []byte(`{"artifacts":[],"descriptor":{"name":"syft"}}`),
 		"bom.cdx.json":     []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6"}`),
-		"image.tar":        tarWith(t, "abc/layer.tar", "manifest.json"),
-		"oci.tar":          tarWith(t, "oci-layout", "index.json"),
+		"image.tar":        tarWith(t, "abc/layer.tar", "{}", "manifest.json", `[{"Config":"abc.json","RepoTags":["app:1"],"Layers":["abc/layer.tar"]}]`),
+		"oci.tar":          tarWith(t, "oci-layout", `{"imageLayoutVersion":"1.0.0"}`, "index.json", "{}"),
+		"site.tar":         tarWith(t, "index.html", "<html>", "manifest.json", `{"name":"shop","icons":[]}`),
+		"list.tar":         tarWith(t, "manifest.json", `["index.html"]`),
 		"requirements.txt": []byte("requests==2.19.0\n"),
 		"v1.0/placeholder": []byte("x"),
 	}
@@ -61,6 +66,8 @@ func TestDetect(t *testing.T) {
 		{"3: cyclonedx", "bom.cdx.json", Target{Kind: SBOM, Input: filepath.Join(dir, "bom.cdx.json")}, ""},
 		{"3: docker archive", "image.tar", Target{Kind: Local, Input: "docker-archive:" + filepath.Join(dir, "image.tar")}, ""},
 		{"3: oci archive", "oci.tar", Target{Kind: Local, Input: "oci-archive:" + filepath.Join(dir, "oci.tar")}, ""},
+		{"3: a web bundle's manifest.json is no image's", "site.tar", Target{Kind: File, Input: filepath.Join(dir, "site.tar")}, ""},
+		{"3: a list of files is no image manifest", "list.tar", Target{Kind: File, Input: filepath.Join(dir, "list.tar")}, ""},
 		{"3: lockfile", "requirements.txt", Target{Kind: File, Input: filepath.Join(dir, "requirements.txt")}, ""},
 		{"3: a missing path", "./build/app:1", Target{}, "no such file or directory"},
 		{"3: a missing file in a directory that exists", "v1.0/app", Target{}, "no such file or directory; for an image of that name, give its registry, such as docker.io/v1.0/app"},
