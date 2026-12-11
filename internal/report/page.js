@@ -267,6 +267,9 @@
   }));
   const ecosystems = [...new Set(rows.map((r) => r.ecosystem))].sort();
   const locations = D.locations;
+  // The locations with the counts the Where table and the location filter
+  // show: those of the summary on a scan's page.
+  let placed = locations;
   // A location named with its kind: "image proxy", "repository files".
   const locationLabel = Object.fromEntries(locations.map((l) => [l.name, l.kind === "repo" ? l.label : l.kind + " " + l.label]));
   const kinds = KINDS.filter((k) => rows.some((r) => r.kinds.includes(k)));
@@ -408,7 +411,8 @@
     return b;
   }
 
-  // Header, summary and the panels that do not change with the filters.
+  // Header, summary and the panels. A scan's summary changes with the
+  // Ecosystem filter later: see renderScanSummary.
   function renderStatic() {
     $("title").textContent = DIFF ? "Diff" : D.title;
     $("details").replaceChildren(...(D.details || []).map((d) => el("span", { text: d })));
@@ -419,7 +423,7 @@
     if (DIFF) {
       renderDiffStatic();
     } else {
-      renderScanStatic();
+      renderScanSummary();
     }
     renderGuide();
 
@@ -449,9 +453,66 @@
     $("summary").replaceChildren(card("fixed", DIFF.fixed, "good"), card("new", DIFF.new, "new"), card("open", DIFF.open, ""));
   }
 
-  // renderScanStatic shows the summary cards and the Where table of a scan.
-  function renderScanStatic() {
-    const c = D.counts;
+  // countsOf counts rs as the summary cards show them, the open rows by
+  // severity and the others by why, as report.Count does.
+  function countsOf(rs) {
+    const c = { open: 0, by_severity: {}, kev: 0, fixable: 0, overdue: 0, not_shipped: 0, not_used: 0, not_present: 0, rejected: 0, locations: 0 };
+    const places = new Set();
+    for (const r of rs) {
+      switch (r.state) {
+        case "open":
+          c.open++;
+          c.by_severity[r.severity] = (c.by_severity[r.severity] || 0) + 1;
+          if (r.kev) c.kev++;
+          if (r.fixable) c.fixable++;
+          if (r.overdue) c.overdue++;
+          for (const l of r.locations) places.add(l);
+          break;
+        case "not-shipped": c.not_shipped++; break;
+        case "not-used": c.not_used++; break;
+        default: if (r.affected === "rejected") c.rejected++; else c.not_present++;
+      }
+    }
+    c.locations = places.size;
+    return c;
+  }
+
+  // locationsOf counts the open rows of rs in each location, the most severe
+  // first, as the Where table shows them; equal ones keep the data's order.
+  function locationsOf(rs) {
+    const by = new Map(locations.map((l) => [l.name, Object.assign({}, l, { open: 0, by_severity: {}, kev: 0 })]));
+    for (const r of rs) {
+      if (r.state !== "open") continue;
+      for (const name of r.locations) {
+        const l = by.get(name);
+        if (!l) continue;
+        l.open++;
+        l.by_severity[r.severity] = (l.by_severity[r.severity] || 0) + 1;
+        if (r.kev) l.kev++;
+      }
+    }
+    const rank = (l) => [l.kev, l.by_severity.critical || 0, l.by_severity.high || 0, l.by_severity.medium || 0, l.open];
+    return [...by.values()].sort((a, b) => {
+      const x = rank(a), y = rank(b);
+      const i = x.findIndex((n, k) => n !== y[k]);
+      return i < 0 ? 0 : y[i] - x[i];
+    });
+  }
+
+  // The ecosystems the summary counts: those the Ecosystem filter shows, as
+  // --ecosystem opens the page with only some.
+  const ecoKey = () => [...state.eco].sort().join(",");
+  let summaryFor = null;
+
+  // renderScanSummary shows the summary cards, the risk map and the Where
+  // table of a scan. They count the rows of the ecosystems the filter shows,
+  // so each number matches the rows a click on it shows.
+  function renderScanSummary() {
+    summaryFor = ecoKey();
+    cards.length = 0;
+    const shown = rows.filter((r) => state.eco.has(r.ecosystem));
+    const c = countsOf(shown);
+    placed = locationsOf(shown);
     const legend = el("div", { class: "legend" });
     for (const s of SEV) {
       const n = c.by_severity[s] || 0;
@@ -472,7 +533,7 @@
       cards.push([b, pressed]);
       return b;
     };
-    const list = [riskMap(), card("Known exploited", c.kev, "in CISA's catalog of exploited vulnerabilities", "kev", () => { state.kev = !state.kev; if (state.kev) state.state = "open"; }, () => state.kev)];
+    const list = [riskMap(shown), card("Known exploited", c.kev, "in CISA's catalog of exploited vulnerabilities", "kev", () => { state.kev = !state.kev; if (state.kev) state.state = "open"; }, () => state.kev)];
     if (hasDeadlines) {
       list.push(card("Overdue", c.overdue, "open past the deadline for their severity", "overdue", () => { state.overdue = !state.overdue; if (state.overdue) state.state = "open"; }, () => state.overdue));
     }
@@ -483,14 +544,14 @@
     $("summary").style.setProperty("--n", list.length - 1);
     $("summary").replaceChildren(main, ...list);
 
-    if (locations.length > 1) {
+    if (placed.length > 1) {
       $("locations-panel").hidden = false;
-      const worst = locations[0];
-      $("locations-hint").textContent = plural(locations.length, "location", "locations") + (worst.open ? " · most severe first: " + worst.label : "");
+      const worst = placed[0];
+      $("locations-hint").textContent = plural(placed.length, "location", "locations") + (worst.open ? " · most severe first: " + worst.label : "");
       const head = el("thead", null, el("tr", null, el("th", { text: "Location" }), el("th", { text: "Exposure" }), el("th", { class: "num", text: "Open" }), el("th", { text: "" }),
         ...["critical", "high", "medium", "low"].map((s) => el("th", { class: "num", text: SEV_LABEL[s] })), el("th", { class: "num", text: "KEV" })));
       const body = el("tbody");
-      for (const l of locations) {
+      for (const l of placed) {
         const lb = el("div", { class: "loc-bar" });
         for (const s of SEV) {
           const n = l.by_severity[s] || 0;
@@ -614,10 +675,10 @@
     return hint;
   }
 
-  // riskMap counts the open rows by severity and probability. A click on a
-  // cell shows its rows; a second click shows all again.
-  function riskMap() {
-    const open = rows.filter((r) => r.state === "open");
+  // riskMap counts the open rows of rs by severity and probability. A click
+  // on a cell shows its rows; a second click shows all again.
+  function riskMap(rs) {
+    const open = rs.filter((r) => r.state === "open");
     const box = el("div", { class: "card riskmap" }, el("span", { class: "label", text: "Risk: severity × probability of exploitation" }));
     const t = el("table", { class: "heat" });
     t.append(el("tr", null, el("th"), ...PROB.map((p) => el("th", { title: PROB_HINT[p], text: PROB_LABEL[p] }))));
@@ -745,9 +806,9 @@
     fix.value = state.fix;
     fix.classList.toggle("active", !!state.fix);
     const sel = $("location");
-    sel.hidden = locations.length < 2;
+    sel.hidden = placed.length < 2;
     sel.replaceChildren(el("option", { value: "", text: "All locations" }),
-      ...locations.map((l) => el("option", { value: l.name, text: locationLabel[l.name] + (l.open ? "  (" + fmt(l.open) + (DIFF ? ")" : " open)") : "") })));
+      ...placed.map((l) => el("option", { value: l.name, text: locationLabel[l.name] + (l.open ? "  (" + fmt(l.open) + (DIFF ? ")" : " open)") : "") })));
     sel.value = state.loc;
     sel.classList.toggle("active", !!state.loc);
     for (const th of document.querySelectorAll("#findings th")) {
@@ -1052,6 +1113,7 @@
 
   function render() {
     holdPlace();
+    if (!DIFF && ecoKey() !== summaryFor) renderScanSummary();
     renderControls();
     renderRows();
   }

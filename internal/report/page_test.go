@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -105,6 +106,74 @@ func TestPageFixCommand(t *testing.T) {
 	for i, c := range cases {
 		if i >= len(got) || got[i] != c.want {
 			t.Errorf("%s: command %q, want %q", c.name, got[i], c.want)
+		}
+	}
+}
+
+// The page's summary counts the rows of the ecosystems its filter shows as
+// the result line counts the findings --ecosystem shows: opened with only
+// rpm, its cards and Where table match "open=1 hidden=2", not every row.
+func TestPageCountsByEcosystem(t *testing.T) {
+	list := append(sample(), findings.Finding{Location: "api", Ecosystem: "npm", Package: "ws", Version: "8.0.0", ID: "GHSA-w", Severity: findings.Medium, Shipped: true, KEV: true})
+	d := pageDataOf(Header{Title: "app v1", Unit: "locations"}, list, Page{})
+	data, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type counts struct {
+		Open       int            `json:"open"`
+		BySeverity map[string]int `json:"by_severity"`
+		KEV        int            `json:"kev"`
+		Fixable    int            `json:"fixable"`
+		NotShipped int            `json:"not_shipped"`
+		NotPresent int            `json:"not_present"`
+		Rejected   int            `json:"rejected"`
+		Locations  int            `json:"locations"`
+	}
+	type location struct {
+		Name string `json:"name"`
+		Open int    `json:"open"`
+		KEV  int    `json:"kev"`
+	}
+	var got struct {
+		All, RPM          counts
+		AllPlaces, Places []location
+	}
+	runNode(t, "const D = "+string(data)+";\nconst rows = D.rows;\nconst locations = D.locations;\n"+pageScript(t, "countsOf", "locationsOf")+
+		`const rpm = rows.filter((r) => r.ecosystem === "rpm");
+console.log(JSON.stringify({ All: countsOf(rows), RPM: countsOf(rpm), AllPlaces: locationsOf(rows), Places: locationsOf(rpm) }));`, &got)
+	want := func(c Counts) counts {
+		by := map[string]int{}
+		for s, n := range c.BySeverity {
+			if n > 0 {
+				by[severityKey(s)] = n
+			}
+		}
+		return counts{c.Open, by, c.KEV, c.Fixable, c.NotShipped, c.NotPresent, c.Rejected, c.Locations}
+	}
+	rpm, hidden := FilterEcosystems(list, []string{"rpm"})
+	for _, c := range []struct {
+		name      string
+		got, want counts
+	}{{"every ecosystem", got.All, want(Count(list))}, {"rpm", got.RPM, want(Count(rpm))}} {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s: page counts %+v, want %+v as Count", c.name, c.got, c.want)
+		}
+	}
+	if got.RPM.Open != 1 || hidden != 2 {
+		t.Errorf("rpm: %d open on the page, %d hidden; want 1 and 2", got.RPM.Open, hidden)
+	}
+	for i, l := range got.AllPlaces {
+		if i >= len(d.Locations) || l.Name != d.Locations[i].Name || l.Open != d.Locations[i].Open || l.KEV != d.Locations[i].KEV {
+			t.Errorf("every ecosystem: location %d is %+v, want %+v as the data", i, l, d.Locations[i])
+		}
+	}
+	if len(got.Places) == 0 || got.Places[0].Name != "web" || got.Places[0].Open != 1 {
+		t.Errorf("rpm: locations %+v; want web first with its one open rpm row", got.Places)
+	}
+	for _, l := range got.Places[1:] {
+		if l.Open != 0 || l.KEV != 0 {
+			t.Errorf("rpm: %s counts %d open, %d known exploited; want none outside rpm", l.Name, l.Open, l.KEV)
 		}
 	}
 }

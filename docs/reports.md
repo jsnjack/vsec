@@ -94,7 +94,9 @@ vsec report shop@v1.4.2 --ecosystem go,python
   summary and the `result=` line (`ecosystems=rpm hidden_open=412`), so a
   filtered report never looks complete.
 - The HTML report holds every row and opens with those ecosystems selected
-  in its Ecosystem filter; Clear filters shows the others.
+  in its Ecosystem filter; Clear filters shows the others. Its cards, risk
+  map and Where table count the ecosystems the filter shows, so they open
+  with the result line's numbers.
 - The names are those of the ecosystem column: `rpm`, `python`, `npm`, `go`,
   `go-stdlib` and the others in [inventory.md](inventory.md), or a Syft
   package type such as `terraform`. `go` includes `go-stdlib`. Several are
@@ -163,7 +165,8 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - Cards for the open vulnerabilities by severity, known exploited, overdue
   (with deadlines), with a released fix, and not affected. Like the tabs,
   chips and risk map they count table rows, as the result line does, so each
-  number matches the rows a click shows.
+  number matches the rows a click shows. They count the ecosystems the
+  Ecosystem filter shows, and change with it.
 - A risk map: the open rows by severity and probability (likely, possible,
   unlikely, not scored; [matching.md](matching.md#risk)). A click on a cell
   shows its rows.
