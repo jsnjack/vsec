@@ -98,7 +98,7 @@ func Nested(ctx context.Context, dir string) ([]string, error) {
 
 // IsIgnored reports whether git ignores path.
 func IsIgnored(ctx context.Context, path string) (bool, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", filepath.Dir(path), "check-ignore", "-q", filepath.Base(path))
+	cmd := exec.CommandContext(ctx, "git", "-C", filepath.Dir(path), "check-ignore", "-q", "--", filepath.Base(path))
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
@@ -216,7 +216,7 @@ var ErrShortCommit = errors.New("a commit fetched from the remote needs its full
 // fetch fetches one refspec without history and never prompts for a password,
 // so a scan in CI fails instead of waiting.
 func fetch(ctx context.Context, dir, url, refspec string) error {
-	args := []string{"-C", dir, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-write-fetch-head", url, refspec}
+	args := []string{"-C", dir, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-write-fetch-head", "--", url, refspec}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var stderr bytes.Buffer

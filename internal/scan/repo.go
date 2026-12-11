@@ -59,9 +59,14 @@ func fetchRepo(ctx context.Context, env *Env, t target.Target) (*fetchedRepo, er
 	task.Status("fetching " + t.Ref + " from " + r.url)
 	commit, kind, err := gitrepo.FetchRef(ctx, r.dir, r.url, t.Ref)
 	if err != nil {
-		if errors.Is(err, gitrepo.ErrShortCommit) {
+		switch {
+		case errors.Is(err, gitrepo.ErrShortCommit):
 			err = datasync.WithFix(err, "give the full 40-character commit")
-		} else if fixOf(err) == "" {
+		case errors.Is(err, gitrepo.ErrInvalidRef):
+			err = datasync.WithFix(err, "give one tag, branch or full commit")
+		case errors.Is(err, gitrepo.ErrOptionAddress):
+			err = datasync.WithFix(err, "give the repository as host/path, an SSH address or a URL")
+		case fixOf(err) == "":
 			err = datasync.WithFix(err, "check that git can read it: git ls-remote "+r.url)
 		}
 		task.Fail(err, fixOf(err))

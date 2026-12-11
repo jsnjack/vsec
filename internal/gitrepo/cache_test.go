@@ -3,6 +3,7 @@ package gitrepo
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,6 +110,43 @@ func TestArchiveKeepsExportAttributes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A target reaches git as an argument: an address git would read as an option,
+// or a ref it would read as a pattern, is refused before git runs, and git is
+// told where its options end.
+func TestFetchRefRefusesOptionsAndPatterns(t *testing.T) {
+	ctx := context.Background()
+	remote := repo(t)
+	git(t, remote, "tag", "v2")
+	marker := filepath.Join(t.TempDir(), "marker")
+	inject := "--upload-pack=touch " + marker + ";x://h/p"
+	cases := []struct{ name, url, ref, want string }{
+		{"an option as the address", inject, "v1", "cannot start with -"},
+		{"a pattern as the ref", "file://" + remote, "v*", `"v*": no valid tag, branch or commit name`},
+		{"a range as the ref", "file://" + remote, "v1..v2", "no valid tag"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			clone := CloneDir(t.TempDir(), "example.com/org/product")
+			if _, _, err := FetchRef(ctx, clone, c.url, c.ref); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("FetchRef error = %v, want %q", err, c.want)
+			}
+			if _, err := os.Stat(clone); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the clone was made: %v", err)
+			}
+		})
+	}
+	t.Run("an option as the address of a fetch", func(t *testing.T) {
+		clone := t.TempDir()
+		git(t, clone, "init", "-q", "--bare")
+		if err := fetch(ctx, clone, inject, "+refs/tags/v1:refs/tags/v1"); err == nil {
+			t.Error("the fetch succeeded")
+		}
+	})
+	if _, err := os.Stat(marker); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("git ran the command in the address: %v", err)
 	}
 }
 

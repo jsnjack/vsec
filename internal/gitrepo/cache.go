@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -48,6 +49,12 @@ func CloneDir(cacheDir, key string) string {
 // neither moves; a branch is fetched on every call. Only the commit is
 // fetched, without history, and git never asks for a password.
 func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, err error) {
+	if strings.HasPrefix(url, "-") {
+		return "", "", fmt.Errorf("%s: %w", url, ErrOptionAddress)
+	}
+	if err := checkRef(ctx, ref); err != nil {
+		return "", "", err
+	}
 	unlock, err := lock(dir, syscall.LOCK_EX)
 	if err != nil {
 		return "", "", err
@@ -100,6 +107,27 @@ func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, e
 	}
 	c, err := revParse(ctx, dir, branch+"^{commit}")
 	return c, RefBranch, err
+}
+
+// Errors of the targets FetchRef refuses before git runs.
+var (
+	ErrOptionAddress = errors.New("a repository address cannot start with -")
+	ErrInvalidRef    = errors.New("no valid tag, branch or commit name")
+)
+
+// checkRef refuses a ref that is no valid git ref name. A fetch would read v*
+// as a pattern and fetch every tag it matches.
+func checkRef(ctx context.Context, ref string) error {
+	err := exec.CommandContext(ctx, "git", "check-ref-format", "refs/tags/"+ref).Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return fmt.Errorf("%q: %w", ref, ErrInvalidRef)
+	default:
+		return fmt.Errorf("git check-ref-format %s: %w", ref, err)
+	}
 }
 
 // exportAttributes turns off export-ignore and export-subst, with which a

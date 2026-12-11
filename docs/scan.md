@@ -145,7 +145,9 @@ vsec https://github.com/acme/shop@v1.4.2  # HTTPS, for a public repository
    scan of a large repository downloads one tree. A tag or commit the clone
    holds is not fetched again, because neither moves; a branch is fetched on
    every scan. A commit must be given in full: a remote cannot resolve an
-   abbreviation.
+   abbreviation. REF must be a valid git ref name (`git check-ref-format`),
+   so `v*` is refused rather than fetched as a pattern, and an address that
+   starts with `-` is refused, so git never reads a target as an option.
 4. **The settings** are the `.vsec.toml` at that commit, on top of the user
    config section whose `remote` is this repository
    ([config.md](config.md)). The product is the name `.vsec.toml` gives, or

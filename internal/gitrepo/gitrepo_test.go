@@ -147,6 +147,25 @@ func TestRepository(t *testing.T) {
 	}
 }
 
+// A directory whose name starts with - is a path to git, not an option.
+func TestIsIgnoredDashName(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t)
+	write(t, filepath.Join(dir, ".git", "info", "exclude"), "-build/\n")
+	for _, c := range []struct {
+		name string
+		want bool
+	}{{"-build", true}, {"-src", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(dir, c.name)
+			write(t, filepath.Join(path, "x.txt"), "x\n")
+			if got, err := IsIgnored(ctx, path); err != nil || got != c.want {
+				t.Errorf("IsIgnored(%s) = %v, %v; want %v", c.name, got, err, c.want)
+			}
+		})
+	}
+}
+
 // The hint after a scan of a clone names the newest release by version, also
 // when it was tagged on a release branch that HEAD does not descend from.
 func TestLatestTag(t *testing.T) {
