@@ -11,6 +11,7 @@ import (
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/registry"
 	"github.com/jsnjack/vsec/internal/store"
 	"github.com/jsnjack/vsec/internal/target"
 )
@@ -75,6 +76,88 @@ func TestSaveAsRefuses(t *testing.T) {
 				t.Fatalf("SaveAs error %v, want %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// What a command names is compared with a saved release before anything is
+// read: the images by digest, from one manifest request each, or from the
+// reference when it names a digest the archive holds.
+func TestSamePlan(t *testing.T) {
+	ctx := context.Background()
+	reg := newTestRegistry(t)
+	web, api := reg.push(t, "shop/web:v1"), reg.push(t, "shop/api:v1")
+	pushed := reg.asked("/blobs/")
+	held := "sha256:" + strings.Repeat("c", 64)
+	env := &Env{Archive: inventory.NewArchive(t.TempDir()), Registry: registry.New(t.TempDir())}
+	if _, err := env.Archive.SaveImage(ctx, inventory.Manifest{Digest: held}, map[string][]byte{inventory.SBOMFile: []byte("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	saved := inventory.ReleaseRecord{Commit: strings.Repeat("a", 40), Images: []inventory.ReleaseImage{{Name: "api", Digest: api}, {Name: "web", Digest: web}}}
+	spec := func(name, ref string) imageSpec { return imageSpec{Name: name, Ref: reg.host + "/" + ref} }
+	both := []imageSpec{spec("web", "shop/web:v1"), spec("api", "shop/api:v1")}
+	cases := []struct {
+		name      string
+		old       inventory.ReleaseRecord
+		source    bool
+		specs     []imageSpec
+		artifacts int
+		want      bool
+		asks      bool
+	}{
+		{"the same images in another order", saved, true, both, 0, true, true},
+		{"another image", inventory.ReleaseRecord{Commit: saved.Commit, Images: []inventory.ReleaseImage{{Digest: web}, {Digest: held}}}, true, both, 0, false, true},
+		{"one image more", inventory.ReleaseRecord{Commit: saved.Commit, Images: saved.Images[:1]}, true, both, 0, false, false},
+		{"no source", saved, false, both, 0, false, false},
+		{"an artifact more", saved, true, both, 1, false, false},
+		{"a saved digest", inventory.ReleaseRecord{Images: []inventory.ReleaseImage{{Digest: held}}}, false, []imageSpec{spec("web", "shop/web@"+held)}, 0, true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			before := reg.asked("/manifests/")
+			got, err := samePlan(ctx, env, c.old, c.source, c.specs, c.artifacts)
+			if err != nil || got != c.want {
+				t.Errorf("samePlan = %v, %v; want %v", got, err, c.want)
+			}
+			if asked := reg.asked("/manifests/") > before; asked != c.asks {
+				t.Errorf("asked the registry for manifests = %v, want %v", asked, c.asks)
+			}
+		})
+	}
+	if n := reg.asked("/blobs/") - pushed; n != 0 {
+		t.Errorf("%d requests for layers or configs, want none", n)
+	}
+}
+
+// --as refuses an image pattern that finds other images than the saved
+// release holds before it downloads any of them.
+func TestSaveAsRefusesOtherImages(t *testing.T) {
+	ctx := context.Background()
+	reg := newTestRegistry(t)
+	web := reg.push(t, "shop/web:v1")
+	reg.push(t, "shop/api:v1") // pushed after the release was saved
+	pushed := reg.asked("/blobs/")
+	dir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(dir, "vsec.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	env := &Env{Config: &config.Config{}, Archive: inventory.NewArchive(filepath.Join(dir, "archive")), Store: st,
+		Registry: registry.New(t.TempDir()), Display: display.New(io.Discard), CacheDir: t.TempDir()}
+	if err := env.Archive.SaveRelease(inventory.ReleaseRecord{Product: "shop", Release: "v1", Images: []inventory.ReleaseImage{{Name: "web", Digest: web}}, Composed: true}); err != nil {
+		t.Fatal(err)
+	}
+	pattern := reg.host + "/shop/*:v1"
+	_, err = SaveAs(ctx, env, nil, []target.Target{{Kind: target.Images, Input: pattern}}, "shop", "v1")
+	if err == nil || !strings.Contains(err.Error(), "is saved already, with other parts") {
+		t.Fatalf("SaveAs error %v, want the release refused", err)
+	}
+	if n := reg.asked("/blobs/") - pushed; n != 0 {
+		t.Errorf("%d requests for layers or configs before the refusal, want none", n)
 	}
 }
 

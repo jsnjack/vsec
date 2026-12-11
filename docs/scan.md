@@ -238,7 +238,10 @@ pattern and prints what the release will hold:
   source's `.vsec.toml` adds `not_shipped`, `vendored` and `[priority]`.
 - A saved release never changes. Running the same command again matches it
   again; a release saved at another commit, or with other parts, is refused
-  before anything is read: give `--as` another version.
+  before anything is read: give `--as` another version. vsec compares the
+  commit, the number of files and each image's digest, which takes one
+  manifest request per image and none for a digest the archive holds; a file
+  whose content changed is refused once it was hashed.
 - An SBOM from another tool lacks vsec's Go binary extracts, so govulncheck
   cannot tell whether vulnerable Go code is reachable in it, and an image from
   a registry gives better results than its SBOM.

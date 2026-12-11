@@ -116,6 +116,22 @@ func archivedImage(env *Env, digest, name string) (*inventory.Manifest, error) {
 	return m, err
 }
 
+// imageDigest returns the digest of the image ref names, as the archive keys
+// it: from the reference when the archive holds that digest, or else from the
+// registry, which reads the image's manifest and no layer.
+func imageDigest(ctx context.Context, env *Env, ref string) (string, error) {
+	if d := refDigest(ref); d != "" {
+		if m, err := env.Archive.Image(d); err != nil || m != nil {
+			return d, err
+		}
+	}
+	img, err := env.Registry.Resolve(ctx, ref, func(int64) {})
+	if err != nil {
+		return "", err
+	}
+	return img.Digest, nil
+}
+
 // imageFiles turns an SBOM and its Go binaries into inventory files: the binaries
 // become govulncheck extracts, which keep the symbols needed later.
 func imageFiles(ctx context.Context, s *engine.SBOM, bins []engine.GoBinary, man *inventory.Manifest, task *display.Task) (map[string][]byte, error) {

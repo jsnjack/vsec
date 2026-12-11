@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -173,6 +174,17 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 		return fail(datasync.WithFix(fmt.Errorf("release %s %s is saved already, at commit %s, not %s", product, version, old.Commit[:min(7, len(old.Commit))], early[:7]),
 			"give --as another version"))
 	}
+	otherParts := datasync.WithFix(fmt.Errorf("release %s %s is saved already, with other parts", product, version), "give --as another version")
+	if old != nil {
+		task.Status("comparing with the saved release")
+		same, err := samePlan(ctx, env, *old, repo != nil || dir != "", specs, len(others))
+		if err != nil {
+			return fail(err)
+		}
+		if !same {
+			return fail(otherParts)
+		}
+	}
 	env.Display.Task("plan", "Plan "+label).Done(strings.Join(plan, " · "), "reads", strings.Join(plan, " · "), "images", len(specs), "files", len(others))
 	task.Progress(0, len(targets), "parts")
 
@@ -256,7 +268,7 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 		}
 	}
 	if old != nil && (old.Commit != commit || !sameParts(*old, rec)) {
-		return fail(datasync.WithFix(fmt.Errorf("release %s %s is saved already, with other parts", product, version), "give --as another version"))
+		return fail(otherParts)
 	}
 	if commit != "" {
 		out.Details = append(out.Details, "commit "+commit[:7])
@@ -300,6 +312,35 @@ func sameParts(a, b inventory.ReleaseRecord) bool {
 		return out
 	}
 	return reflect.DeepEqual(ids(a), ids(b))
+}
+
+// samePlan reports whether what a command names can be a saved release, before
+// anything is read: a source or none, as many artifacts, and the same images
+// by digest. A digest costs one manifest request, or none when the reference
+// names one the archive holds. The parts are compared in full once read.
+func samePlan(ctx context.Context, env *Env, old inventory.ReleaseRecord, source bool, specs []imageSpec, artifacts int) (bool, error) {
+	if source != (old.Commit != "") || artifacts != len(old.Artifacts) || len(specs) != len(old.Images) {
+		return false, nil
+	}
+	digests := make([]string, len(specs))
+	err := parallel(ctx, len(specs), func(i int) error {
+		d, err := imageDigest(ctx, env, specs[i].Ref)
+		if err != nil {
+			return fmt.Errorf("image %s (%s): %w", specs[i].Name, specs[i].Ref, err)
+		}
+		digests[i] = d
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	saved := make([]string, 0, len(old.Images))
+	for _, img := range old.Images {
+		saved = append(saved, img.Digest)
+	}
+	slices.Sort(digests)
+	slices.Sort(saved)
+	return slices.Equal(digests, saved), nil
 }
 
 // sourcePart takes the source inventory of a release named with --as: the top

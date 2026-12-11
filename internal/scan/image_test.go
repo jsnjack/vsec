@@ -10,7 +10,10 @@ import (
 	"sync"
 	"testing"
 
+	ggcrname "github.com/google/go-containerregistry/pkg/name"
 	ggcrregistry "github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/random"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/inventory"
@@ -38,6 +41,27 @@ func newTestRegistry(t *testing.T) *testRegistry {
 	t.Cleanup(srv.Close)
 	r.host = strings.TrimPrefix(srv.URL, "http://")
 	return r
+}
+
+// push writes a random image to repo:tag and returns its digest.
+func (r *testRegistry) push(t *testing.T, repoTag string) string {
+	t.Helper()
+	img, err := random.Image(64, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := ggcrname.ParseReference(r.host + "/" + repoTag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, img); err != nil {
+		t.Fatal(err)
+	}
+	d, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.String()
 }
 
 // asked counts the requests so far whose path contains part.
