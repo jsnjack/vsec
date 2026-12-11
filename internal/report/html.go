@@ -294,12 +294,14 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 					pr.FixDate = fd
 				}
 			}
-			kind := foundKind(f, p.Kinds)
-			if found[kind] == nil {
-				found[kind] = map[string]bool{}
-			}
-			for _, l := range locate(f) {
-				found[kind][l] = true
+			if r.describes(f) {
+				kind := foundKind(f, p.Kinds)
+				if found[kind] == nil {
+					found[kind] = map[string]bool{}
+				}
+				for _, l := range locate(f) {
+					found[kind][l] = true
+				}
 			}
 			for _, id := range ids(f) {
 				idSet[id] = true

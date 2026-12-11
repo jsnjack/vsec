@@ -567,3 +567,78 @@ func TestSBOMSummary(t *testing.T) {
 		}
 	}
 }
+
+// openInOneImage has golang.org/x/net open in b-svc, where its code is
+// linked, but not in a-svc, where govulncheck found it unused, and ws open in
+// c-svc: two open vulnerabilities in two images.
+func openInOneImage() []findings.Finding {
+	net := func(image, reach string) findings.Finding {
+		return findings.Finding{Location: image, Ecosystem: "go", Package: "golang.org/x/net", Version: "v0.1.0", ID: "GO-2026-1", Severity: findings.High,
+			Shipped: true, Reachability: reach, FixedIn: "v0.2.0", FixState: findings.FixAvailable}
+	}
+	return []findings.Finding{
+		net("a-svc", findings.ReachNotPresent),
+		net("b-svc", findings.ReachPresent),
+		{Location: "c-svc", Ecosystem: "npm", Package: "ws", Version: "8.0.0", ID: "GHSA-w", Severity: findings.Medium, Shipped: true},
+	}
+}
+
+// An open row says what its open findings say: their fix, and the places
+// where it is open. A first finding that is not affected must not make an
+// open vulnerability read as not affected, nor count its image.
+func TestOpenRowDescribedByOpenFindings(t *testing.T) {
+	list := openInOneImage()
+	if c := Count(list); c.Open != 2 || c.Locations != 2 || c.Found != 2 {
+		t.Errorf("counts %+v: want 2 open in 2 images, found 2 times", c)
+	}
+	h := Header{Title: "shop v1", Unit: "images"}
+	var term bytes.Buffer
+	if err := Terminal(&term, false, 0, h, list); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"GO-2026-1      fixed in v0.2.0  go · b-svc\n", "2 open vulnerabilities in 2 images"} {
+		if !strings.Contains(term.String(), want) {
+			t.Errorf("terminal lacks %q:\n%s", want, term.String())
+		}
+	}
+	var md bytes.Buffer
+	if err := Markdown(&md, h, list); err != nil {
+		t.Fatal(err)
+	}
+	if want := "| fixed in v0.2.0 | go · b-svc |"; !strings.Contains(md.String(), want) {
+		t.Errorf("summary lacks %q:\n%s", want, md.String())
+	}
+	d := pageDataOf(h, list, Page{})
+	var net pageRow
+	for _, r := range d.Rows {
+		if r.Package == "golang.org/x/net" {
+			net = r
+		}
+	}
+	if net.Status != "fixed in v0.2.0" || strings.Join(net.Locations, ",") != "b-svc" || len(net.Found) != 1 || strings.Join(net.Found[0].Where, ",") != "b-svc" || len(net.Findings) != 2 {
+		t.Errorf("x/net row: status %q, locations %v, found %+v, %d findings; want b-svc's fix and place, and both findings in Where", net.Status, net.Locations, net.Found, len(net.Findings))
+	}
+	for _, l := range d.Locations {
+		if l.Name == "a-svc" && l.Open != 0 {
+			t.Errorf("a-svc counts %d open rows, want 0", l.Open)
+		}
+	}
+	changes := Compare(nil, list, Versions{}, Versions{})
+	for _, c := range changes {
+		if c.Package == "golang.org/x/net" && (c.Fix != "fixed in v0.2.0" || strings.Join(c.Where, ",") != "b-svc") {
+			t.Errorf("diff: x/net fix %q, where %v", c.Fix, c.Where)
+		}
+	}
+}
+
+// An open row takes its advisory from an open finding too.
+func TestOpenRowAdvisory(t *testing.T) {
+	list := []findings.Finding{
+		{Location: "a", Ecosystem: "deb", Package: "curl", Version: "7.0-1", ID: "CVE-2026-9", Severity: findings.High, Advisory: "DSA-1"},
+		{Location: "b", Ecosystem: "deb", Package: "curl", Version: "7.0-1", ID: "CVE-2026-9", Severity: findings.High, Advisory: "DSA-2", Shipped: true, FixedIn: "7.0-2", FixState: findings.FixAvailable},
+	}
+	rs := vulnerabilities(list)
+	if len(rs) != 1 || rs[0].advisory != "DSA-2" || rs[0].fix != "fixed in 7.0-2" {
+		t.Errorf("rows %+v: want one open row with b's advisory and fix", rs)
+	}
+}

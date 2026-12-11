@@ -62,6 +62,10 @@ line.
   NVD data, and the files or images: two by name, or the first and how many
   other files or images. When every finding has the same one, as in a scan of
   one image, it is left out, because the header names it.
+- A vulnerability open in one image and not open in another, such as one
+  whose code govulncheck found unused there, is open: its status, advisory
+  and places are those of its open findings, and only those places count in
+  the result line.
 - On a terminal, rows longer than its width are cut with `…` instead of
   wrapping.
 - Without a terminal or in CI: one TSV row per finding with a header row on
@@ -151,8 +155,8 @@ source package share a row (curl and libcurl4), because one update fixes them.
   "repo src/proxy/go.mod +2" and "image proxy +1". repo is the
   repository's lockfiles and go.mod files at the scanned commit, what the
   code requires; image is a container image, what is shipped, with the
-  distribution's packages; file is one file or SBOM. Left out when the
-  header names the only location.
+  distribution's packages; file is one file or SBOM. An open row names only
+  where it is open. Left out when the header names the only location.
 - With deadlines set ([config.md](config.md#priority)), the deadline of each
   open finding of a saved scan, counted from when the findings history first
   had it, and whether it is overdue.

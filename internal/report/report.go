@@ -200,7 +200,7 @@ type Counts struct {
 	NotPresent int // Go code not present
 	Rejected   int // the CVE was rejected: no vulnerability
 	Locations  int // locations with open vulnerabilities
-	Found      int // the open vulnerabilities counted once in each location they were found in
+	Found      int // the open vulnerabilities counted once in each location they are open in
 	KEV        int
 	Fixable    int // open vulnerabilities with a released fix
 }
@@ -315,8 +315,8 @@ type row struct {
 	unused    string // why a finding of it is on a host but not used
 	fixable   bool   // an open finding of it has a released fix
 	members   []int  // indexes of its findings in the list rows was given
-	// inventories are its findings' locations: "source", an image or the
-	// host, which the HTML report filters by.
+	// inventories are the locations of the findings that describe it:
+	// "source", an image or the host, which the HTML report filters by.
 	inventories []string
 }
 
@@ -335,6 +335,63 @@ func (r row) state() string {
 		return stateNotUsed
 	}
 	return stateNotAffected
+}
+
+// stateOf says whether one finding is open and, if not, why, as state does
+// for a row.
+func stateOf(f findings.Finding) string {
+	switch {
+	case isOpen(f):
+		return stateOpen
+	case rejected(f):
+		return stateNotAffected
+	case !f.Shipped:
+		return stateNotShipped
+	case f.Unused != "":
+		return stateNotUsed
+	}
+	return stateNotAffected
+}
+
+// describes reports whether f is one of the findings that say where r was
+// found: its open ones when r is open, otherwise all. A row open in one
+// image is not open where govulncheck found its code unused, so that image
+// does not count as a place it was found in.
+func (r row) describes(f findings.Finding) bool { return !r.open || isOpen(f) }
+
+// describe sets where r was found, from the findings that describe it, and
+// its status and advisory from the first finding in r's state: an open row
+// whose first finding is not affected still names the fix of an open one.
+func describe(r *row, list []findings.Finding, locate func(findings.Finding) []string, by grouping) {
+	locs, invs := map[string]bool{}, map[string]bool{}
+	first := -1
+	for _, i := range r.members {
+		f := list[i]
+		if first < 0 && stateOf(f) == r.state() {
+			first = i
+		}
+		if !r.describes(f) {
+			continue
+		}
+		for _, l := range locate(f) {
+			locs[l] = true
+		}
+		invs[f.Location] = true
+		if f.Location == "source" {
+			r.inFiles = true
+		} else {
+			r.inImages = true
+		}
+	}
+	r.locations, r.inventories = keys(locs), keys(invs)
+	if first < 0 {
+		first = r.members[0]
+	}
+	f := list[first]
+	r.fix = fixText(f)
+	if !by.noFix || !noFix(f) {
+		r.advisory = f.Advisory
+	}
 }
 
 // noFix reports whether f is open and its vendor has no fix, or will not fix it.
@@ -365,8 +422,6 @@ func groupRows(list []findings.Finding, by grouping) []row {
 	locate := locator(list)
 	index := map[string]int{}
 	ids := map[int]map[string]bool{}
-	locs := map[int]map[string]bool{}
-	invs := map[int]map[string]bool{}
 	wontFix := map[int]int{}
 	var out []row
 	for fi, f := range list {
@@ -386,12 +441,8 @@ func groupRows(list []findings.Finding, by grouping) []row {
 		if !ok {
 			i = len(out)
 			index[key] = i
-			ids[i], locs[i], invs[i] = map[string]bool{}, map[string]bool{}, map[string]bool{}
-			r := row{severity: f.Severity, pkg: f.Package, version: f.Version, id: f.ID, fix: fixText(f), ecosystem: f.Ecosystem}
-			if !by.noFix || !noFix(f) {
-				r.advisory = f.Advisory
-			}
-			out = append(out, r)
+			ids[i] = map[string]bool{}
+			out = append(out, row{severity: f.Severity, pkg: f.Package, version: f.Version, id: f.ID, ecosystem: f.Ecosystem})
 		}
 		r := &out[i]
 		r.members = append(r.members, fi)
@@ -402,15 +453,6 @@ func groupRows(list []findings.Finding, by grouping) []row {
 			wontFix[i]++
 		}
 		ids[i][f.ID] = true
-		for _, l := range locate(f) {
-			locs[i][l] = true
-		}
-		invs[i][f.Location] = true
-		if f.Location == "source" {
-			r.inFiles = true
-		} else {
-			r.inImages = true
-		}
 		r.severity = max(r.severity, f.Severity)
 		r.open = r.open || isOpen(f)
 		r.rejected = r.rejected || rejected(f)
@@ -435,8 +477,7 @@ func groupRows(list []findings.Finding, by grouping) []row {
 			}
 		}
 		r.others = len(all) - 1
-		r.locations = keys(locs[i])
-		r.inventories = keys(invs[i])
+		describe(r, list, locate, by)
 		if strings.HasPrefix(r.fix, "no fix") || r.fix == "won't fix" {
 			switch n := wontFix[i]; {
 			case n == len(all):
