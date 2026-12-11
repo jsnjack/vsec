@@ -48,7 +48,7 @@ func TestPlainOutput(t *testing.T) {
 		"ok task=grype-db built=2026-12-08 changed=false duration=0.0s",
 		`failed task=fedora-44 error="503 from Bodhi" fix="run vsec update again" duration=0.0s`,
 		"cancelled task=fedora-45 duration=0.0s",
-		"warning task=web ref=registry.example.com/web:1 duration=0.0s",
+		`warning task=web msg="not in the registry" ref=registry.example.com/web:1 duration=0.0s`,
 		`warning msg="Fedora 43: no data" fix="run vsec update"`,
 		"result=failed sources=4 failed=1",
 	}

@@ -220,7 +220,12 @@ func (t *Task) finish(mark Mark, text, fix string, fields []any) {
 	}
 	elapsed := d.now().Sub(t.started)
 	if !d.live {
-		kv := append([]any{"task", t.id}, fields...)
+		kv := []any{"task", t.id}
+		// A warning says why only in its text; failures carry theirs as error=.
+		if mark == Warning && text != "" {
+			kv = append(kv, "msg", text)
+		}
+		kv = append(kv, fields...)
 		if fix != "" {
 			kv = append(kv, "fix", fix)
 		}
