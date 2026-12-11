@@ -85,6 +85,12 @@ is in [scan.md](scan.md#repositories-at-a-ref) and
   scan with the module and the reason, and nothing is saved: an inventory is
   never taken again, so one saved without the result would lack for good the
   GO ids only govulncheck finds.
+- A lockfile, manifest or package database that Syft cannot read or parse
+  (merge-conflict markers, a broken rpmdb) fails the target with the file and
+  Syft's reason. Syft skips such a file without an error, so the inventory
+  would read as clean. An SBOM file given as a target fails the same way when
+  the Syft run that wrote it recorded such a file. A file that names no package
+  Syft can version (an empty lockfile, unpinned requirements) is no failure.
 - The vendored entries are read and checked (below).
 
 ## Vendored files

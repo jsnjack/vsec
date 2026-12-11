@@ -471,6 +471,9 @@ func artifactPart(ctx context.Context, env *Env, t target.Target) (*inventory.Ma
 		if err != nil {
 			return fail(err)
 		}
+		if err := s.UnreadFiles(); err != nil {
+			return fail(fmt.Errorf("the SBOM %s lacks files Syft could not read: %w", t.Input, err))
+		}
 		var buf strings.Builder
 		if err := s.Write(&writerAdapter{&buf}); err != nil {
 			return fail(err)

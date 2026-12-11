@@ -493,6 +493,11 @@ func scanSBOM(ctx context.Context, env *Env, d *Data, path string) (*Outcome, er
 		task.Fail(err, "")
 		return nil, err
 	}
+	if err := s.UnreadFiles(); err != nil {
+		err = fmt.Errorf("the SBOM %s lacks files Syft could not read: %w", path, err)
+		task.Fail(err, "")
+		return nil, err
+	}
 	u, err := unitFromSBOM(s, filepath.Base(path))
 	if err != nil {
 		return nil, err
