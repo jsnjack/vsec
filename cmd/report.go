@@ -122,39 +122,20 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 			if h.Roots, h.Files, err = scan.ReleaseScannedOf(ctx, inventory.NewArchive(settings.Archive), r); err != nil {
 				slog.Warn("read the saved inventories for the Scanned section", "error", err)
 			}
-			switch {
-			case format == formatHTML && display.Interactive(stdout):
-				page, err := releasePage(ctx, st, hist, r)
-				if err != nil {
+			page := report.Page{}
+			if format == formatHTML {
+				if page, err = releasePage(ctx, st, hist, r); err != nil {
 					return err
 				}
-				if err := writeHTML(h, list, page, product+"-"+release, false); err != nil {
-					return err
-				}
-			case format == "" && display.Interactive(stdout):
-				if err := report.Terminal(stdout, display.ColorFor(stdout), display.Width(stdout), h, shown); err != nil {
-					return err
-				}
-			default:
-				c := report.Count(shown)
-				fields := append([]any{"product", product, "release", release, "commit", r.Commit, "images", images, "artifacts", artifacts}, countFields(c, h)...)
-				if !oldest.IsZero() {
-					fields = append(fields, "matched", oldest)
-				}
-				if _, err := fmt.Fprintln(stderr, "result=ok "+display.Logfmt(fields...)); err != nil {
-					return fmt.Errorf("write result: %w", err)
-				}
-				if format == formatHTML {
-					page, err := releasePage(ctx, st, hist, r)
-					if err != nil {
-						return err
-					}
-					if err := report.HTML(stdout, h, list, page); err != nil {
-						return err
-					}
-				} else if err := report.TSV(stdout, shown); err != nil {
-					return err
-				}
+			}
+			counts := report.Count(shown)
+			fields := append([]any{"product", product, "release", release, "commit", r.Commit, "images", images, "artifacts", artifacts}, countFields(counts, h)...)
+			if !oldest.IsZero() {
+				fields = append(fields, "matched", oldest)
+			}
+			// As vsec scan prints the same release: result=warning with open findings.
+			if err := printFindings(newDisplay(), h, list, shown, counts, fields, false, format, product+"-"+release, page); err != nil {
+				return err
 			}
 			if err := report.AppendSummary(h, shown); err != nil {
 				slog.Warn("write CI summary", "error", err)
