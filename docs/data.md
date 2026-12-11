@@ -54,6 +54,14 @@ One row per Bodhi update and one row per build in it:
    to one build are attributed to the whole update and labelled as such.
 4. An update with no CVE id at all is reported by its `FEDORA-…` id.
 
+The store records the version of these rules and of the keep rule below
+(`fedora.attributionVersion`). A vsec whose rules are newer computes every
+stored update's builds and ids again from its raw JSON when it first opens
+the store, and removes the updates it no longer keeps; the store's version in
+the next snapshot changes with them, so `rescan` matches again. Updates an
+older rule did not keep were never stored, and arrive only when Bodhi changes
+them.
+
 ### Which updates are kept
 
 All stable updates of type security, plus any stable update of another type

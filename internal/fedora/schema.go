@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/jsnjack/vsec/internal/diagnostics"
@@ -69,8 +70,20 @@ CREATE TABLE IF NOT EXISTS fedora_sync_seen (
 	alias   TEXT NOT NULL,
 	PRIMARY KEY (release, part, alias)
 );
+CREATE TABLE IF NOT EXISTS fedora_meta (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
 DROP TABLE IF EXISTS fedora_sync_pages;
 `
+
+// attributionVersion identifies the rules of attribute: how ids are tied to
+// builds and which updates are kept. Raise it when they change, so Migrate
+// recomputes the stored updates with the new rules.
+const attributionVersion = 1
+
+// attributionKey is attributionVersion's key in fedora_meta.
+const attributionKey = "attribution"
 
 // Migrate creates the Fedora advisory store's tables in the shared database:
 //
@@ -82,7 +95,10 @@ DROP TABLE IF EXISTS fedora_sync_pages;
 //     per release, the time the store is complete through, the pages the run in
 //     progress has read, the updates it still has to fetch and every update its
 //     pages listed, so a cancelled sync resumes and a run can tell that it missed
-//     an update.
+//     an update;
+//   - fedora_meta: the attribution version the stored builds and ids were
+//     computed with. When it differs from attributionVersion, Migrate computes
+//     them again from each update's raw JSON.
 //
 // Version 0.3 kept the pages of a run in fedora_sync_pages and their count in
 // fedora_sync.run_pages; a run it left is resumed from its start.
@@ -99,7 +115,115 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("drop fedora_sync.run_pages: %w", err)
 		}
 	}
+	current, err := storedAttribution(ctx, db)
+	if err != nil || current {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin Fedora attribution transaction: %w", err)
+	}
+	if err := reattribute(ctx, tx); err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil {
+			slog.Debug("roll back Fedora attribution", "error", rbErr)
+		}
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit Fedora attribution: %w", err)
+	}
 	return nil
+}
+
+// queryRower is a *sql.DB or a *sql.Tx.
+type queryRower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// storedAttribution reports whether the stored updates were attributed with
+// attributionVersion.
+func storedAttribution(ctx context.Context, db queryRower) (bool, error) {
+	var v string
+	err := db.QueryRowContext(ctx, `SELECT value FROM fedora_meta WHERE key = ?`, attributionKey).Scan(&v)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("read Fedora attribution version: %w", err)
+	}
+	return v == strconv.Itoa(attributionVersion), nil
+}
+
+// reattribute computes the builds and ids of every stored update again from its
+// raw JSON, removes the updates the keep rule no longer keeps, and records
+// attributionVersion. Updates that an earlier rule did not keep were never
+// stored; they arrive when Bodhi changes them.
+func reattribute(ctx context.Context, tx *sql.Tx) error {
+	// Another vsec may have done it while this one waited for the transaction.
+	current, err := storedAttribution(ctx, tx)
+	if err != nil || current {
+		return err
+	}
+	aliases, err := storedAliases(ctx, tx)
+	if err != nil {
+		return err
+	}
+	changed, dropped := 0, 0
+	for _, alias := range aliases {
+		var release int
+		var raw, digest string
+		if err := tx.QueryRowContext(ctx, `SELECT release, raw, digest FROM fedora_updates WHERE alias = ?`, alias).Scan(&release, &raw, &digest); err != nil {
+			return fmt.Errorf("read update %s: %w", alias, err)
+		}
+		var u bodhiUpdate
+		if err := json.Unmarshal([]byte(raw), &u); err != nil {
+			return fmt.Errorf("decode stored update %s: %w", alias, err)
+		}
+		if u.Alias != alias {
+			slog.Debug("keep Fedora update whose raw JSON is not the update", "update", alias)
+			continue
+		}
+		u.Raw = json.RawMessage(raw)
+		builds, attrs, keep := attribute(u)
+		if !keep {
+			for _, table := range []string{"fedora_cves", "fedora_builds", "fedora_updates"} {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE alias = ?`, alias); err != nil {
+					return fmt.Errorf("remove update %s from %s: %w", alias, table, err)
+				}
+			}
+			dropped++
+			continue
+		}
+		if d := updateDigest(u, builds, attrs); d != digest {
+			if err := writeUpdate(ctx, tx, release, u, builds, attrs, d); err != nil {
+				return err
+			}
+			changed++
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fedora_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		attributionKey, strconv.Itoa(attributionVersion)); err != nil {
+		return fmt.Errorf("record Fedora attribution version: %w", err)
+	}
+	slog.Debug("attributed stored Fedora updates again", "version", attributionVersion, "updates", len(aliases), "changed", changed, "dropped", dropped)
+	return nil
+}
+
+func storedAliases(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT alias FROM fedora_updates ORDER BY alias`)
+	if err != nil {
+		return nil, fmt.Errorf("list stored Fedora updates: %w", err)
+	}
+	defer closeRows(ctx, rows)
+	var out []string
+	for rows.Next() {
+		var alias string
+		if err := rows.Scan(&alias); err != nil {
+			return nil, fmt.Errorf("scan stored Fedora update: %w", err)
+		}
+		out = append(out, alias)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list stored Fedora updates: %w", err)
+	}
+	return out, nil
 }
 
 // syncState is a release's row in fedora_sync.
