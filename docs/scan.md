@@ -230,6 +230,8 @@ pattern and prints what the release will hold:
 | A file, image archive, local image (`podman:`, `docker:`) or SBOM | An artifact inventory, by the SHA-256 of the file, or the image id of a `podman:` or `docker:` image | The file's or image's name |
 
 - A release has at most one source: a directory or `REPO@REF`.
+- Parts with the same name, such as `reg/a/web:v1` and `reg/b/web:v1`, are
+  reported under names of their own: `web` and `web (2)`.
 - An image that cannot be read fails the release, so a saved release always
   holds every part named.
 - An `oci-dir:` image cannot be saved: save it to an archive, or push it and

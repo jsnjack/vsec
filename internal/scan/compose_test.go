@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,37 @@ func TestSaveAsRefusesOtherImages(t *testing.T) {
 	}
 	if n := reg.asked("/blobs/") - pushed; n != 0 {
 		t.Errorf("%d requests for layers or configs before the refusal, want none", n)
+	}
+}
+
+// Two images with the same short name, reg/a/web and reg/b/web, are saved and
+// matched under names of their own, so the findings of the second are not
+// reported under the first.
+func TestAddParts(t *testing.T) {
+	manifest := func(id, location string) *inventory.Manifest {
+		return &inventory.Manifest{ID: id, Location: location}
+	}
+	parts := []part{
+		{name: "source", manifest: manifest("source:shop@c", "source")},
+		{name: "web", manifest: manifest("image:sha256:a", "web"), image: &inventory.ReleaseImage{Name: "web", Ref: "reg/a/web:v1", Digest: "sha256:a"}},
+		{name: "web", manifest: manifest("image:sha256:b", "web"), image: &inventory.ReleaseImage{Name: "web", Ref: "reg/b/web:v1", Digest: "sha256:b"}},
+		{name: "web", manifest: manifest("artifact:sha256:c", "web"), artifact: &inventory.ReleaseArtifact{Name: "web", Input: "dist/web", Inventory: "artifact:sha256:c"}},
+	}
+	var rec inventory.ReleaseRecord
+	inventories := map[string]string{}
+	manifests, images, artifacts := addParts(parts, &rec, inventories)
+	var locations []string
+	for _, m := range manifests {
+		locations = append(locations, m.Location)
+	}
+	if want := []string{"source", "web", "web (2)", "web (3)"}; !reflect.DeepEqual(locations, want) {
+		t.Errorf("manifest locations %q, want %q", locations, want)
+	}
+	if want := map[string]string{"source": "source:shop@c", "web": "image:sha256:a", "web (2)": "image:sha256:b", "web (3)": "artifact:sha256:c"}; !reflect.DeepEqual(inventories, want) {
+		t.Errorf("inventories %v, want %v", inventories, want)
+	}
+	if images != 2 || artifacts != 1 || rec.Source != "source:shop@c" || rec.Images[1].Name != "web (2)" || rec.Artifacts[0].Name != "web (3)" {
+		t.Errorf("record %+v with %d images and %d artifacts", rec, images, artifacts)
 	}
 }
 

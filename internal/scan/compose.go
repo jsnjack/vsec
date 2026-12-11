@@ -241,32 +241,7 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 
 	rec := inventory.ReleaseRecord{Product: product, Release: version, Commit: commit, Scanned: time.Now().UTC(), Composed: true}
 	row := store.Release{Product: product, Release: version, Commit: commit, Scanned: rec.Scanned, Inventories: map[string]string{}}
-	var manifests []*inventory.Manifest
-	seen := map[string]bool{}
-	nImages, nArtifacts := 0, 0
-	for _, p := range parts {
-		name := p.name
-		for n := 2; row.Inventories[name] != ""; n++ {
-			name = fmt.Sprintf("%s (%d)", p.name, n)
-		}
-		row.Inventories[name] = p.manifest.ID
-		switch {
-		case p.image != nil:
-			p.image.Name = name
-			rec.Images = append(rec.Images, *p.image)
-			nImages++
-		case p.artifact != nil:
-			p.artifact.Name = name
-			rec.Artifacts = append(rec.Artifacts, *p.artifact)
-			nArtifacts++
-		default:
-			rec.Source = p.manifest.ID
-		}
-		if !seen[p.manifest.ID] {
-			seen[p.manifest.ID] = true
-			manifests = append(manifests, p.manifest)
-		}
-	}
+	manifests, nImages, nArtifacts := addParts(parts, &rec, row.Inventories)
 	if old != nil && (old.Commit != commit || !sameParts(*old, rec)) {
 		return fail(otherParts)
 	}
@@ -296,6 +271,41 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 	sort.Strings(out.Warnings)
 	out.Warnings = uniq(out.Warnings)
 	return out, nil
+}
+
+// addParts adds the parts of a release to its record and to inventories, the
+// index row's name → inventory id, each under a name of its own: "web (2)"
+// for a second part named web. Each manifest takes its part's name as its
+// location, so the findings of two images with the same short name stay
+// apart. It returns the inventories to match, each once, and how many images
+// and artifacts the release holds.
+func addParts(parts []part, rec *inventory.ReleaseRecord, inventories map[string]string) (manifests []*inventory.Manifest, images, artifacts int) {
+	seen := map[string]bool{}
+	for _, p := range parts {
+		name := p.name
+		for n := 2; inventories[name] != ""; n++ {
+			name = fmt.Sprintf("%s (%d)", p.name, n)
+		}
+		inventories[name] = p.manifest.ID
+		p.manifest.Location = name
+		switch {
+		case p.image != nil:
+			p.image.Name = name
+			rec.Images = append(rec.Images, *p.image)
+			images++
+		case p.artifact != nil:
+			p.artifact.Name = name
+			rec.Artifacts = append(rec.Artifacts, *p.artifact)
+			artifacts++
+		default:
+			rec.Source = p.manifest.ID
+		}
+		if !seen[p.manifest.ID] {
+			seen[p.manifest.ID] = true
+			manifests = append(manifests, p.manifest)
+		}
+	}
+	return manifests, images, artifacts
 }
 
 // sameParts reports whether two records of a release hold the same inventories.
