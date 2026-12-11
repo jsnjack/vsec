@@ -9,7 +9,7 @@ tables:
 |---|---|
 | stderr | One logfmt line per finished task, a `progress` line every 30 s per running task, `warning` lines, and one `result=` line at the end |
 | stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`; the compared vulnerabilities for `diff`) |
-| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended per command: counts by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), and the open critical and high findings with links |
+| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended by `scan`, `rescan` and `report`: counts by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), and the open critical and high findings with links. `update` and `diff` append none |
 | Exit status | 0 on success, also with open findings; 1 on any error, a failed source, an image that could not be read, or stale data |
 
 wakeci runs tasks through pipes, so it always gets this output; a developer's
@@ -71,6 +71,9 @@ result=ok a="registry.example.com/app/*:v1.4.1" b="registry.example.com/app/*:v1
 
 `result=warning` when `new` is above 0. The counts follow
 [diff.md](diff.md#what-it-prints): `new` plus `still_open` is B's `open`.
+The task lines of both sides come first, A's then B's; the line that names
+each side before its tasks is printed on a terminal only, so every line
+starts with its status.
 With `--format html` the same line ends the run and stdout holds the page
 instead of TSV.
 

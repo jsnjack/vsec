@@ -77,7 +77,7 @@ func runDiff(ctx context.Context, inputA, inputB, format string) error {
 	// alike, and their lines would mix.
 	var outs [2]*scan.Outcome
 	for i, t := range targets {
-		d.Println(fmt.Sprintf("  %s  %s", "AB"[i:i+1], t.Input))
+		announceSide(d, "AB"[i:i+1], t.Input)
 		if outs[i], err = scan.Run(ctx, env, data, t); err != nil {
 			return fail(d, "Diff", err)
 		}
@@ -85,6 +85,22 @@ func runDiff(ctx context.Context, inputA, inputB, format string) error {
 	diff := report.Diff{A: outs[0].Header(nil), B: outs[1].Header(nil), Matched: scan.MatchedText(data.Snapshot, outs[1].Matched)}
 	diff.A.Title, diff.B.Title = cmpTitle(outs[0], targets[0]), cmpTitle(outs[1], targets[1])
 	diff.Changes = report.Compare(outs[0].Findings, outs[1].Findings, outs[0].Versions, outs[1].Versions)
+	return printDiff(d, diff, outs, targets, data.Snapshot.Time, format)
+}
+
+// announceSide names the side about to be scanned above its task lines, on
+// a terminal. Without one every stderr line starts with its status, and the
+// result line names both sides.
+func announceSide(d *display.Display, side, input string) {
+	if d.Live() {
+		d.Println(fmt.Sprintf("  %s  %s", side, input))
+	}
+}
+
+// printDiff prints a comparison, with the warnings and failures of both
+// sides: a table on a terminal, TSV otherwise, or the HTML page. It returns
+// ErrReported when a side could not be read completely.
+func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, snapshot time.Time, format string) error {
 	var failures []string
 	for i, out := range outs {
 		for _, w := range out.Warnings {
@@ -131,7 +147,7 @@ func runDiff(ctx context.Context, inputA, inputB, format string) error {
 			}
 		} else {
 			finish(d, mark, text, "a", diff.A.Title, "b", diff.B.Title, "fixed", fixed, "new", added, "still_open", open,
-				"snapshot", data.Snapshot.Time, "failures", len(failures))
+				"snapshot", snapshot, "failures", len(failures))
 			if err := write(stdout); err != nil {
 				return err
 			}
@@ -153,7 +169,7 @@ func runDiff(ctx context.Context, inputA, inputB, format string) error {
 		return nil
 	}
 	finish(d, mark, text, "a", diff.A.Title, "b", diff.B.Title, "fixed", fixed, "new", added, "still_open", open,
-		"snapshot", data.Snapshot.Time, "failures", len(failures))
+		"snapshot", snapshot, "failures", len(failures))
 	if err := report.DiffTSV(stdout, diff); err != nil {
 		return err
 	}
