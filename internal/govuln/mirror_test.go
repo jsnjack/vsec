@@ -122,6 +122,7 @@ func TestMirrorSync(t *testing.T) {
 		wantText  string
 		changed   bool
 		wantDB    time.Time // modified time of the database CurrentDB must point at
+		wantData  time.Time // the result's DataTime, when not modified
 		wantZip   int       // vulndb.zip downloads so far
 		wantDirs  int       // db-* directories on disk
 	}
@@ -136,6 +137,8 @@ func TestMirrorSync(t *testing.T) {
 		{name: "archive without indexes keeps the current database", modified: day(5), zip: zipWith("index/db.json"), wantErr: "modified time", wantDB: day(4), wantZip: 4, wantDirs: 2},
 		{name: "unsafe path is refused", modified: day(5), zip: zipWith("../escape.json"), wantErr: "unsafe path", wantDB: day(4), wantZip: 5, wantDirs: 2},
 		{name: "busy server is retried and only two copies are kept", modified: day(6), entries: newest, failFirst: 2, wantText: "+1 entries", changed: true, wantDB: day(6), wantZip: 6, wantDirs: 2},
+		{name: "an older published index keeps the installed database", modified: day(3), entries: base, wantText: "unchanged", wantDB: day(6), wantData: day(6), wantZip: 6, wantDirs: 2},
+		{name: "an older archive behind a newer index keeps the installed database", modified: day(7), zip: buildZip(day(3), base), wantText: "unchanged", wantDB: day(6), wantData: day(6), wantZip: 7, wantDirs: 2},
 	}
 	srv := &fakeDB{requests: map[string]int{}}
 	ts := httptest.NewServer(srv)
@@ -160,8 +163,12 @@ func TestMirrorSync(t *testing.T) {
 				if res.Text != st.wantText || res.Changed != st.changed {
 					t.Errorf("Sync = %q changed=%v, want %q changed=%v", res.Text, res.Changed, st.wantText, st.changed)
 				}
-				if !res.DataTime.Equal(st.modified) {
-					t.Errorf("DataTime = %v, want %v", res.DataTime, st.modified)
+				wantData := st.modified
+				if !st.wantData.IsZero() {
+					wantData = st.wantData
+				}
+				if !res.DataTime.Equal(wantData) {
+					t.Errorf("DataTime = %v, want %v", res.DataTime, wantData)
 				}
 			}
 			cur, err := CurrentDB(dir)

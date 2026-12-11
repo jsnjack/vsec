@@ -117,8 +117,15 @@ func (m *Mirror) Sync(ctx context.Context, p datasync.Progress) (datasync.Result
 			old = &info
 		}
 	}
-	if old != nil && old.Modified.Equal(remote.Modified) {
-		return result(remote.Modified, 0, false, false), nil
+	var since time.Time
+	if old != nil {
+		since = old.Modified
+	}
+	if old != nil && !remote.Modified.After(old.Modified) {
+		if remote.Modified.Before(old.Modified) {
+			warnOlder("index/db.json", remote.Modified, old.Modified)
+		}
+		return result(old.Modified, 0, false, false), nil
 	}
 	p.Status("downloading")
 	archive, err := m.download(ctx, p)
@@ -127,13 +134,14 @@ func (m *Mirror) Sync(ctx context.Context, p datasync.Progress) (datasync.Result
 	}
 	defer removeFile(archive)
 	p.Status("unpacking")
-	installed, info, err := m.install(archive)
+	installed, info, err := m.install(archive, since)
+	var older *olderError
+	if errors.As(err, &older) {
+		warnOlder("vulndb.zip", older.got, since)
+		return result(since, 0, false, false), nil
+	}
 	if err != nil {
 		return datasync.Result{}, err
-	}
-	var since time.Time
-	if old != nil {
-		since = old.Modified
 	}
 	changed, err := countModified(filepath.Join(installed, "index", "vulns.json"), since)
 	if err != nil {
@@ -183,9 +191,25 @@ func (m *Mirror) download(ctx context.Context, p datasync.Progress) (string, err
 	return path, err
 }
 
+// warnOlder says that the published database is older than the installed one,
+// as a CDN that serves a stale copy can make it, and that vsec keeps the
+// installed one.
+func warnOlder(file string, published, installed time.Time) {
+	slog.Warn("the published Go vulnerability database is older than the installed one; keeping the installed one",
+		"file", file, "published", published, "installed", installed)
+}
+
+// olderError is a downloaded database older than the installed one.
+type olderError struct{ got time.Time }
+
+func (e *olderError) Error() string {
+	return "vulndb.zip is from " + e.got.UTC().Format(time.RFC3339) + ", older than the installed database"
+}
+
 // install unpacks archive into a new database directory, checks it and makes it
-// current. A failed check leaves the current database in place.
-func (m *Mirror) install(archive string) (string, dbInfo, error) {
+// current. A failed check, or a database older than notBefore, leaves the
+// current database in place.
+func (m *Mirror) install(archive string, notBefore time.Time) (string, dbInfo, error) {
 	tmp, err := os.MkdirTemp(m.dir, "unpack-*.tmp")
 	if err != nil {
 		return "", dbInfo{}, fmt.Errorf("create unpack directory: %w", err)
@@ -204,6 +228,9 @@ func (m *Mirror) install(archive string) (string, dbInfo, error) {
 	info, err := validate(tmp)
 	if err != nil {
 		return "", dbInfo{}, err
+	}
+	if info.Modified.Before(notBefore) {
+		return "", dbInfo{}, &olderError{got: info.Modified}
 	}
 	name := dbPrefix + info.Modified.UTC().Format("20060102T150405Z")
 	final := filepath.Join(m.dir, name)
