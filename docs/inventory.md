@@ -46,7 +46,11 @@ is in [scan.md](scan.md#repositories-at-a-ref) and
   later analysis in a small file. The binary itself is not stored.
 - Language packages whose files belong to an RPM are kept in the SBOM and
   marked with the RPM, so the matcher can let Fedora's data decide them (see
-  [matching.md](matching.md#filters)).
+  [matching.md](matching.md#filters)). For those RPMs, the CVE ids their
+  changelogs name are saved in `rpm-changelogs.json`, read from the RPM
+  database Syft read (SQLite, Fedora's format since Fedora 33), because
+  Fedora names some patches only there and Syft does not read changelogs.
+  Inventories taken before vsec read changelogs have no such file.
 
 ## Source inventory
 
@@ -132,7 +136,8 @@ image ([scan.md](scan.md#releases)).
 <archive>/images/<digest>/manifest.json
 <archive>/images/<digest>/syft.json
 <archive>/images/<digest>/go/<binary>.extract
-<archive>/artifacts/<digest>/manifest.json      # and syft.json, go/<binary>.extract
+<archive>/images/<digest>/rpm-changelogs.json   # when an RPM that owns language packages names CVEs in its changelog
+<archive>/artifacts/<digest>/manifest.json      # and syft.json, go/<binary>.extract, rpm-changelogs.json
 <archive>/<product>/commits/<commit>/manifest.json
 <archive>/<product>/commits/<commit>/syft.json
 <archive>/<product>/commits/<commit>/govulncheck.json

@@ -315,8 +315,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
   name every CVE of what an RPM bundles (Fedora 44's nodejs22 update named
   none). `findings.Merge` lets Fedora's data decide the ids it names for the
   RPM (`fedoraNamed`), also those another release names for the same build
-  (`fedora.Matcher.FixedElsewhere`), and the language advisories the rest;
-  ownership goes by path, not name and version.
+  (`fedora.Matcher.FixedElsewhere`) or the RPM's changelog names
+  (`engine.rpmChangelogs`, saved as `rpm-changelogs.json`, as Syft reads no
+  changelogs), and the language advisories the rest; ownership goes by path,
+  not name and version.
 - Grype leaves out Go advisories whose vulnerable package or function is not
   linked, without listing them as ignored. Customers' scanners still report
   them, so govulncheck must record them as "not affected".

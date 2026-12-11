@@ -32,6 +32,9 @@ const (
 	SBOMFile        = "syft.json"
 	GovulncheckFile = "govulncheck.json"
 	ExtractDir      = "go"
+	// ChangelogFile holds the CVE ids that the changelog of each RPM that owns
+	// language packages names, as {"nodejs22-npm": ["CVE-2026-9496"]}.
+	ChangelogFile = "rpm-changelogs.json"
 )
 
 // Archive stores inventories on disk. An inventory, once written, never changes.

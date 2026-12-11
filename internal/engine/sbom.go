@@ -16,7 +16,6 @@ import (
 	"github.com/anchore/stereoscope/pkg/file"
 	"github.com/anchore/stereoscope/pkg/image"
 	"github.com/anchore/syft/syft"
-	"github.com/anchore/syft/syft/artifact"
 	"github.com/anchore/syft/syft/cataloging"
 	"github.com/anchore/syft/syft/cataloging/pkgcataloging"
 	"github.com/anchore/syft/syft/format"
@@ -35,8 +34,13 @@ import (
 
 // SBOM is a Syft SBOM: what one directory, image or file contains.
 type SBOM struct {
-	s *sbom.SBOM
+	s          *sbom.SBOM
+	changelogs map[string][]string // CVE ids each RPM's changelog names, for the RPMs that own language packages
 }
+
+// Changelogs returns the CVE ids that each RPM's changelog names, for the RPMs
+// that own language packages, when the SBOM was taken now; nil for a saved one.
+func (s *SBOM) Changelogs() map[string][]string { return s.changelogs }
 
 // sbomConfig is Syft's default configuration with Grype's choices, except that Go
 // symbols are not captured: without them Grype keeps every Go advisory, and
@@ -236,15 +240,18 @@ func catalogSource(ctx context.Context, src *syftSource, name, binDir, version s
 		return nil, nil, fmt.Errorf("catalogue %s: %w", name, err)
 	}
 	out := &SBOM{s: s}
+	resolver, err := src.FileResolver(source.SquashedScope)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open files of %s: %w", name, err)
+	}
+	if out.changelogs, err = rpmChangelogs(ctx, s, resolverOpener(resolver)); err != nil {
+		return nil, nil, fmt.Errorf("catalogue %s: %w", name, err)
+	}
 	paths := out.GoBinaries()
 	if len(paths) == 0 || binDir == "" {
 		return out, nil, nil
 	}
 	status("copying Go binaries")
-	resolver, err := src.FileResolver(source.SquashedScope)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open files of %s: %w", name, err)
-	}
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		return nil, nil, fmt.Errorf("create Go binary directory: %w", err)
 	}
@@ -376,23 +383,7 @@ func rpmOwner(owner string, t syftpkg.Type) string {
 
 // Packages converts the SBOM into vsec's package list.
 func (s *SBOM) Packages() []inventory.Package {
-	// owned names the RPM that owns each package's files; of several, the
-	// first by name, so that a report does not change between runs.
-	owned := map[artifact.ID]string{}
-	for _, rel := range s.s.Relationships {
-		if rel.Type != artifact.OwnershipByFileOverlapRelationship {
-			continue
-		}
-		parent, ok := rel.From.(syftpkg.Package)
-		if !ok || parent.Type != syftpkg.RpmPkg {
-			continue
-		}
-		if child, ok := rel.To.(syftpkg.Package); ok {
-			if name := owned[child.ID()]; name == "" || parent.Name < name {
-				owned[child.ID()] = parent.Name
-			}
-		}
-	}
+	owned := rpmOwners(s.s)
 	var out []inventory.Package
 	for _, p := range s.s.Artifacts.Packages.Sorted() {
 		ip := inventory.Package{

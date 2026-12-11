@@ -153,7 +153,8 @@ type unit struct {
 	Vendored   []inventory.Package
 	NotShipped []string
 	TestOnly   []inventory.ModuleRef
-	From       string // where its SBOM came from when not saved: report.SBOMUnsaved, or report.SBOMFile for an SBOM given as the target
+	Changelogs map[string][]string // CVE ids that the changelog of each RPM that owns language packages names
+	From       string              // where its SBOM came from when not saved: report.SBOMUnsaved, or report.SBOMFile for an SBOM given as the target
 }
 
 // matched is the result of matching one unit.
@@ -196,6 +197,7 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 				return out, err
 			}
 			in.FedoraFixed = append(in.FedoraFixed, elsewhere...)
+			in.FedoraFixed = append(in.FedoraFixed, changelogFixes(u.Changelogs)...)
 			if age := d.stale[release]; age != "" {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("Fedora %d data is %s: the last vsec update could not sync it, so the newest fixes may be missing", release, age))
 			}
@@ -349,6 +351,19 @@ func (d *Data) fedoraMissing(ctx context.Context, release int) string {
 	return fmt.Sprintf("Fedora %d: no data yet, Grype's Fedora data used instead; the next vsec update syncs it, and vsec rescan then matches saved inventories again", release)
 }
 
+// changelogFixes turns the CVE ids RPM changelogs name into fixes of those
+// RPMs, for the language packages they own: Fedora names some patches only
+// there (python3-pillow 12.3.0-6 "Backport fix for CVE-2026-112403").
+func changelogFixes(changelogs map[string][]string) []findings.Finding {
+	var out []findings.Finding
+	for rpm, ids := range changelogs {
+		for _, id := range ids {
+			out = append(out, findings.Finding{Ecosystem: inventory.RPM, Package: rpm, ID: id, Matchers: []string{findings.MatcherFedora}, Data: findings.DataFedora})
+		}
+	}
+	return out
+}
+
 // unitFromManifest reads a saved inventory for matching.
 func unitFromManifest(m *inventory.Manifest) (unit, error) {
 	u := unit{ID: m.ID, Kind: m.Kind, Location: m.Location, Distro: m.Distro, Vendored: m.Vendored, NotShipped: m.NotShipped, TestOnly: m.TestOnly}
@@ -368,6 +383,15 @@ func unitFromManifest(m *inventory.Manifest) (unit, error) {
 			return u, err
 		}
 		u.GoFiles = append(u.GoFiles, goFile{File: filepath.Join(m.Dir, filepath.FromSlash(name)), Path: m.Binaries[name]})
+	}
+	if m.Has(inventory.ChangelogFile) {
+		data, err := m.File(inventory.ChangelogFile)
+		if err != nil {
+			return u, err
+		}
+		if err := json.Unmarshal(data, &u.Changelogs); err != nil {
+			return u, fmt.Errorf("read RPM changelogs of %s: %w", m.ID, err)
+		}
 	}
 	if m.Has(inventory.GovulncheckFile) {
 		data, err := m.File(inventory.GovulncheckFile)

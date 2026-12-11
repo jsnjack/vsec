@@ -3,6 +3,7 @@ package scan
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -140,6 +141,13 @@ func imageFiles(ctx context.Context, s *engine.SBOM, bins []engine.GoBinary, man
 		return nil, err
 	}
 	files := map[string][]byte{inventory.SBOMFile: sbom.Bytes()}
+	if cl := s.Changelogs(); len(cl) > 0 {
+		data, err := json.Marshal(cl)
+		if err != nil {
+			return nil, err
+		}
+		files[inventory.ChangelogFile] = data
+	}
 	if len(bins) > 0 {
 		task.Status("extracting Go binaries")
 		man.Binaries = map[string]string{}

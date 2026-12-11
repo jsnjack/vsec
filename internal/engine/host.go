@@ -61,6 +61,13 @@ func CatalogHost(ctx context.Context, root string, exclude []string, version str
 		return nil, fmt.Errorf("catalogue %s: %w", root, err)
 	}
 	h := &Host{SBOM: &SBOM{s: s}}
+	resolver, err := src.FileResolver(source.SquashedScope)
+	if err != nil {
+		return nil, fmt.Errorf("open files of %s: %w", root, err)
+	}
+	if h.SBOM.changelogs, err = rpmChangelogs(ctx, s, resolverOpener(resolver)); err != nil {
+		return nil, fmt.Errorf("catalogue %s: %w", root, err)
+	}
 	var owned map[string]bool
 	owned, h.Duplicates, h.Kernels = slimHost(s, realDirs(root))
 	for _, p := range h.SBOM.GoBinaries() {

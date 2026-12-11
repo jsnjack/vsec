@@ -543,7 +543,7 @@ func unitFromSBOM(s *engine.SBOM, location string) (unit, error) {
 	if s.IsImage() {
 		kind = inventory.KindImage
 	}
-	return unit{Kind: kind, Location: location, SBOM: []byte(buf.String()), Packages: s.Packages(), Distro: s.Distro()}, nil
+	return unit{Kind: kind, Location: location, SBOM: []byte(buf.String()), Packages: s.Packages(), Distro: s.Distro(), Changelogs: s.Changelogs()}, nil
 }
 
 type writerAdapter struct{ b *strings.Builder }
