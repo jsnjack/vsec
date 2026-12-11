@@ -346,6 +346,7 @@ func DiffText(d Diff) string {
 // matched against, then the fixed, new and still open vulnerabilities by
 // severity, and the result line. Lines longer than width columns are cut.
 func DiffTerminal(w io.Writer, color bool, width int, d Diff) error {
+	d = cleanDiff(d)
 	p := painter(color)
 	var b strings.Builder
 	b.WriteString("\n  " + p.paint(ansiBold, "Diff") + p.paint(ansiDim, " · both "+d.Matched) + "\n")
@@ -406,6 +407,19 @@ func DiffTerminal(w io.Writer, color bool, width int, d Diff) error {
 		return fmt.Errorf("write diff: %w", err)
 	}
 	return nil
+}
+
+// cleanDiff returns a copy of d whose text is cleaned for printing.
+func cleanDiff(d Diff) Diff {
+	d.A, d.B, d.Matched = cleanHeader(d.A), cleanHeader(d.B), clean(d.Matched)
+	changes := make([]Change, len(d.Changes))
+	for i, c := range d.Changes {
+		c.Kind, c.Ecosystem, c.Package, c.ID, c.Advisory, c.Note, c.Fix = clean(c.Kind), clean(c.Ecosystem), clean(c.Package), clean(c.ID), clean(c.Advisory), clean(c.Note), clean(c.Fix)
+		c.A, c.B, c.Where = cleanAll(c.A), cleanAll(c.B), cleanAll(c.Where)
+		changes[i] = c
+	}
+	d.Changes = changes
+	return d
 }
 
 // DiffTSVHeader names the columns of a comparison's TSV output.

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jsnjack/vsec/internal/findings"
@@ -656,5 +658,74 @@ func TestTSVOpen(t *testing.T) {
 	row := strings.Split(strings.Split(b.String(), "\n")[1], "\t")
 	if open := row[slices.Index(TSVHeader, "open")]; open != "false" || Count([]findings.Finding{f}).Open != 0 {
 		t.Errorf("open column %q for a rejected CVE; want false, as the count", open)
+	}
+}
+
+// poison puts an escape sequence that writes to the terminal's clipboard
+// (OSC 52), a tab and a C1 control into every exported string of v, so a
+// field the printers print and do not clean shows in their output.
+func poison(v reflect.Value) {
+	const evil = "a\x1b]52;c;ZXZpbA==\x07\tb\u009bc"
+	switch v.Kind() {
+	case reflect.Pointer:
+		poison(v.Elem())
+	case reflect.String:
+		if v.CanSet() {
+			v.SetString(v.String() + evil)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				poison(v.Field(i))
+			}
+		}
+	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.String && v.Len() == 0 && v.CanSet() {
+			v.Set(reflect.Append(v, reflect.ValueOf("")))
+		}
+		for i := range v.Len() {
+			poison(v.Index(i))
+		}
+	}
+}
+
+// The terminal table, the diff and the CI summary print names and paths
+// from scanned files: a control character in them is replaced, so an escape
+// sequence cannot act on the terminal or a reader of the log.
+func TestPrintersCleanControlCharacters(t *testing.T) {
+	h := Header{Roots: []Root{{}}, Files: []File{{Packages: 1}}, ListFiles: true}
+	poison(reflect.ValueOf(&h))
+	list := sample()
+	for i := range list {
+		poison(reflect.ValueOf(&list[i]))
+	}
+	d := Diff{A: h, B: h, Changes: Compare(nil, list, Versions{}, Versions{})}
+	poison(reflect.ValueOf(&d))
+	for _, color := range []bool{false, true} {
+		var term, diff, md bytes.Buffer
+		if err := Terminal(&term, color, 0, h, list); err != nil {
+			t.Fatal(err)
+		}
+		if err := DiffTerminal(&diff, color, 0, d); err != nil {
+			t.Fatal(err)
+		}
+		if err := Markdown(&md, h, list); err != nil {
+			t.Fatal(err)
+		}
+		for name, out := range map[string]string{"terminal": term.String(), "diff": diff.String(), "summary": md.String()} {
+			if strings.Contains(out, "\x1b]52") || strings.ContainsAny(out, "\x07\t\u009b") {
+				t.Errorf("%s (colour %v) prints a control character from the data:\n%q", name, color, out)
+			}
+			if !color && strings.ContainsFunc(out, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) {
+				t.Errorf("%s prints a control character:\n%q", name, out)
+			}
+		}
+	}
+	var tsv bytes.Buffer
+	if err := TSV(&tsv, list); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(tsv.String(), "\x1b\x07\u009b") || strings.Count(tsv.String(), "\t") != (len(list)+1)*(len(TSVHeader)-1) {
+		t.Errorf("TSV holds control characters from the data:\n%q", tsv.String())
 	}
 }

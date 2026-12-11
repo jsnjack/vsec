@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jsnjack/vsec/internal/display"
@@ -716,6 +717,7 @@ func severityColor(s findings.Severity) string {
 // findings grouped by severity, the upgrades that fix the most, and the result
 // line last. Lines longer than width columns are cut; 0 cuts none.
 func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Finding) error {
+	h, list = cleanHeader(h), cleanFindings(list)
 	p := painter(color)
 	var b strings.Builder
 	b.WriteString("\n  " + p.paint(ansiBold, h.Title))
@@ -1144,7 +1146,8 @@ func pad(s string, n int) string {
 var TSVHeader = []string{"severity", "id", "aliases", "ecosystem", "package", "version", "fixed_in", "fix_state", "advisory", "reachability", "shipped", "open", "kev", "epss", "data", "matchers", "location", "paths", "inventory", "url"}
 
 // TSV prints one tab-separated row per finding, with a header row, for CI logs
-// and pipes. Lists are comma-separated; fields never contain tabs or newlines.
+// and pipes. Lists are comma-separated; fields never contain
+// control characters, tabs and newlines among them.
 func TSV(w io.Writer, list []findings.Finding) error {
 	var b strings.Builder
 	b.WriteString(strings.Join(TSVHeader, "\t") + "\n")
@@ -1179,8 +1182,62 @@ func reach(f findings.Finding) string {
 	return strings.ReplaceAll(f.Reachability, " ", "-")
 }
 
+// clean replaces each control character in s with a space: the C0 and C1
+// controls and DEL, so tab, newline and ESC among them, and the bytes of
+// invalid UTF-8 with U+FFFD. Package names and paths come from scanned
+// files, and an escape sequence in one would act on the terminal that
+// prints it, such as writing to its clipboard; a tab or newline would split
+// a TSV row.
 func clean(s string) string {
-	return strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s)
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func cleanAll(list []string) []string {
+	if list == nil {
+		return nil
+	}
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = clean(s)
+	}
+	return out
+}
+
+// cleanFindings returns a copy of list whose names, versions, ids and paths
+// are cleaned for printing.
+func cleanFindings(list []findings.Finding) []findings.Finding {
+	out := make([]findings.Finding, len(list))
+	for i, f := range list {
+		f.Inventory, f.Location, f.Ecosystem, f.Package, f.Version = clean(f.Inventory), clean(f.Location), clean(f.Ecosystem), clean(f.Package), clean(f.Version)
+		f.SourcePackage, f.ID, f.FixedIn, f.Advisory, f.Unused = clean(f.SourcePackage), clean(f.ID), clean(f.FixedIn), clean(f.Advisory), clean(f.Unused)
+		f.Aliases, f.Paths = cleanAll(f.Aliases), cleanAll(f.Paths)
+		out[i] = f
+	}
+	return out
+}
+
+// cleanHeader returns a copy of h whose text is cleaned for printing.
+func cleanHeader(h Header) Header {
+	h.Title, h.Unit = clean(h.Title), clean(h.Unit)
+	h.Details, h.Notes, h.Ecosystems = cleanAll(h.Details), cleanAll(h.Notes), cleanAll(h.Ecosystems)
+	roots := make([]Root, len(h.Roots))
+	for i, r := range h.Roots {
+		r.Location, r.Kind, r.Read, r.SBOM, r.Saved, r.Key, r.Archive = clean(r.Location), clean(r.Kind), clean(r.Read), clean(r.SBOM), clean(r.Saved), clean(r.Key), clean(r.Archive)
+		r.Skipped = cleanAll(r.Skipped)
+		roots[i] = r
+	}
+	files := make([]File, len(h.Files))
+	for i, f := range h.Files {
+		f.Location, f.Dir, f.Path, f.Ecosystem, f.Note = clean(f.Location), clean(f.Dir), clean(f.Path), clean(f.Ecosystem), clean(f.Note)
+		files[i] = f
+	}
+	h.Roots, h.Files = roots, files
+	return h
 }
 
 // maxSummaryRows keeps the Markdown summary well under CI limits (wakeci keeps
@@ -1190,6 +1247,7 @@ const maxSummaryRows = 150
 // Markdown writes a short summary: open vulnerabilities by severity and the
 // open critical and high ones.
 func Markdown(w io.Writer, h Header, list []findings.Finding) error {
+	h, list = cleanHeader(h), cleanFindings(list)
 	c := Count(list)
 	var b strings.Builder
 	fmt.Fprintf(&b, "### vsec: %s\n\n", mdEscape(h.Title))

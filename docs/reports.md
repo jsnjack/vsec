@@ -68,6 +68,9 @@ line.
   the result line.
 - On a terminal, rows longer than its width are cut with `…` instead of
   wrapping.
+- Names, versions and paths come from the scanned files, so every report
+  prints a control character in them, such as the escape that starts a
+  terminal sequence, as a space.
 - Without a terminal or in CI: one TSV row per finding with a header row on
   stdout, a `result=` logfmt line on stderr, and a Markdown summary appended to
   `$WAKE_SUMMARY` and `$GITHUB_STEP_SUMMARY` ([ci.md](ci.md)). TSV
