@@ -57,9 +57,13 @@ checked against the release tags of its RPMs (`.fc44` in `8.18.0-6.fc44`).
 Checked on 2026-12-08 with fedora 42, 43, 45 and rawhide, fedora-minimal
 rawhide, fedora-toolbox 44, fedora-bootc 44, fedora-coreos stable and ELN.
 
-1. Group the RPMs of an inventory by source package (`SOURCERPM`). The
-   installed epoch comes from the binary package's EPOCH tag, because source RPM
-   file names carry no epoch.
+1. Group the RPMs of an inventory by source package (`SOURCERPM`). Source RPM
+   file names carry no epoch, and a subpackage can have an epoch of its own
+   (perl-IO has none while perl has 4; nodejs22-npm has 2 while nodejs22 has
+   1). So the installed source package's epoch is the EPOCH tag of a binary
+   with the source package's version, else the epoch of Bodhi's build of that
+   version, else the highest epoch Bodhi gives the source package; never a
+   subpackage's own.
 2. For every build in the advisory store with the same source package and
    Fedora release, compare versions with RPM's rules (epoch, version, release,
    tilde, caret), using Grype's RPM version comparison.

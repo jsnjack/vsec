@@ -34,6 +34,10 @@ func seedMatcher(t *testing.T, db *sql.DB) {
 			[]bodhiBuild{rpmBuild("zlib-1.3.1-5.fc44", 0)}),
 		storedUpdate("FEDORA-5", "security", "high", "2026-11-20 01:00:00", "",
 			[]bodhiBuild{rpmBuild("openssl-3.5.4-4.fc44", 1)}, secBug("CVE-2026-3000 openssl: x")),
+		storedUpdate("FEDORA-6", "security", "high", "2026-11-21 01:00:00", "",
+			[]bodhiBuild{rpmBuild("perl-5.42.3-525.fc44", 4)}, secBug("CVE-2026-57432 perl: overflow")),
+		storedUpdate("FEDORA-7", "security", "high", "2026-11-22 01:00:00", "",
+			[]bodhiBuild{rpmBuild("nodejs22-22.13.0-1.fc44", 1)}, secBug("CVE-2026-6000 nodejs22: y")),
 	}
 	f45 := []bodhiUpdate{
 		storedUpdate("FEDORA-45", "security", "high", "2026-11-20 01:00:00", "",
@@ -71,7 +75,7 @@ func describe(ms []Match) []string {
 }
 
 func TestMatcher(t *testing.T) {
-	one := 1
+	one, two, four := 1, 2, 4
 	cases := []struct {
 		name      string
 		pkgs      []inventory.Package
@@ -122,6 +126,38 @@ func TestMatcher(t *testing.T) {
 				"openssl-libs 3.5.4-9.fc44 CVE-2026-3000 1:3.5.4-2.fc44 FEDORA-3 High",
 				"openssl-libs 3.5.4-9.fc44 CVE-2026-4000 1:3.5.4-2.fc44 FEDORA-3 Unknown whole",
 			},
+		},
+		{
+			name: "a subpackage without an epoch takes its source package's",
+			pkgs: []inventory.Package{
+				pkg("perl-IO", "1.55-525.fc44", "perl-5.42.3-525.fc44.src.rpm", nil),
+				pkg("perl-libs", "5.42.3-525.fc44", "perl-5.42.3-525.fc44.src.rpm", &four),
+			},
+			wantFixed: []string{
+				"perl-IO 1.55-525.fc44 CVE-2026-57432 4:5.42.3-525.fc44 FEDORA-6 High",
+				"perl-libs 4:5.42.3-525.fc44 CVE-2026-57432 4:5.42.3-525.fc44 FEDORA-6 High",
+			},
+		},
+		{
+			name:      "without a binary of the source's version, the epoch of Bodhi's build",
+			pkgs:      []inventory.Package{pkg("perl-IO", "1.55-525.fc44", "perl-5.42.3-525.fc44.src.rpm", nil)},
+			wantFixed: []string{"perl-IO 1.55-525.fc44 CVE-2026-57432 4:5.42.3-525.fc44 FEDORA-6 High"},
+		},
+		{
+			name: "a subpackage with a higher epoch of its own is not taken as fixed",
+			pkgs: []inventory.Package{
+				pkg("nodejs22-npm", "10.9.2-1.22.12.0.1.fc44", "nodejs22-22.12.0-1.fc44.src.rpm", &two),
+				pkg("nodejs22", "22.12.0-1.fc44", "nodejs22-22.12.0-1.fc44.src.rpm", &one),
+			},
+			wantMiss: []string{
+				"nodejs22 1:22.12.0-1.fc44 CVE-2026-6000 1:22.13.0-1.fc44 FEDORA-7 High",
+				"nodejs22-npm 2:10.9.2-1.22.12.0.1.fc44 CVE-2026-6000 1:22.13.0-1.fc44 FEDORA-7 High",
+			},
+		},
+		{
+			name:     "a subpackage alone takes the highest epoch Bodhi gives its source package",
+			pkgs:     []inventory.Package{pkg("nodejs22-npm", "10.9.2-1.22.12.0.1.fc44", "nodejs22-22.12.0-1.fc44.src.rpm", &two)},
+			wantMiss: []string{"nodejs22-npm 2:10.9.2-1.22.12.0.1.fc44 CVE-2026-6000 1:22.13.0-1.fc44 FEDORA-7 High"},
 		},
 		{
 			name:     "an update without a CVE is reported by its id",

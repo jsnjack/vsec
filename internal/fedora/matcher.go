@@ -91,36 +91,87 @@ func (m *Matcher) MatchDetailed(ctx context.Context, release int, pkgs []invento
 		return MatchResult{}, err
 	}
 	var res MatchResult
-	for _, p := range pkgs {
-		if p.Ecosystem != inventory.RPM || p.SourceRPM == "" {
-			continue
-		}
-		name, src, err := ParseSourceRPM(p.SourceRPM)
+	for _, g := range bySource(pkgs) {
+		name, src, err := ParseSourceRPM(g.srpm)
 		if err != nil {
-			slog.Debug("skip RPM with unreadable source package", "package", p.Name, "error", err)
+			slog.Debug("skip RPMs with unreadable source package", "source", g.srpm, "error", err)
 			continue
 		}
 		fixes := index[name]
 		if len(fixes) == 0 {
 			continue
 		}
-		// Source RPM file names carry no epoch; the binary's EPOCH tag gives it.
 		installed := src
-		if p.Epoch != nil {
-			installed.Epoch = *p.Epoch
-		}
+		installed.Epoch = sourceEpoch(g.pkgs, src, fixes)
 		for _, f := range earliestFixes(fixes) {
-			finding := Match{Finding: m.finding(p, name, location, f), WholeUpdate: f.WholeUpdate}
-			if CompareEVR(installed, f.EVR) < 0 {
-				res.Missing = append(res.Missing, finding)
-			} else {
-				res.FixedInInstalled = append(res.FixedInInstalled, finding)
+			missing := CompareEVR(installed, f.EVR) < 0
+			for _, p := range g.pkgs {
+				finding := Match{Finding: m.finding(p, name, location, f), WholeUpdate: f.WholeUpdate}
+				if missing {
+					res.Missing = append(res.Missing, finding)
+				} else {
+					res.FixedInInstalled = append(res.FixedInInstalled, finding)
+				}
 			}
 		}
 	}
 	sortMatches(res.Missing)
 	sortMatches(res.FixedInInstalled)
 	return res, nil
+}
+
+// sourceGroup is the binary RPMs of an inventory built from one source RPM.
+type sourceGroup struct {
+	srpm string
+	pkgs []inventory.Package
+}
+
+// bySource groups the RPMs of pkgs by their source RPM, in the order they come.
+func bySource(pkgs []inventory.Package) []sourceGroup {
+	var groups []sourceGroup
+	at := map[string]int{}
+	for _, p := range pkgs {
+		if p.Ecosystem != inventory.RPM || p.SourceRPM == "" {
+			continue
+		}
+		i, ok := at[p.SourceRPM]
+		if !ok {
+			i = len(groups)
+			at[p.SourceRPM] = i
+			groups = append(groups, sourceGroup{srpm: p.SourceRPM})
+		}
+		groups[i].pkgs = append(groups[i].pkgs, p)
+	}
+	return groups
+}
+
+// sourceEpoch returns the epoch of the source package that pkgs were built from.
+// Source RPM file names carry none, and a subpackage can have an epoch of its own
+// (perl-IO has none while perl has 4, nodejs22-npm has 2 while nodejs22 has 1).
+// So it is the epoch of a binary with the source's version, else the epoch of
+// Bodhi's build of that version, else the highest epoch Bodhi gives the source
+// package.
+func sourceEpoch(pkgs []inventory.Package, src EVR, fixes []fix) int {
+	found, epoch := false, 0
+	for _, p := range pkgs {
+		if p.Version != src.Version+"-"+src.Release {
+			continue
+		}
+		found = true
+		if p.Epoch != nil {
+			epoch = max(epoch, *p.Epoch)
+		}
+	}
+	if found {
+		return epoch
+	}
+	for _, f := range fixes {
+		if f.EVR.Version == src.Version && f.EVR.Release == src.Release {
+			return f.EVR.Epoch
+		}
+		epoch = max(epoch, f.EVR.Epoch)
+	}
+	return epoch
 }
 
 func (m *Matcher) finding(p inventory.Package, source, location string, f fix) findings.Finding {
