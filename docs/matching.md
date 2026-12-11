@@ -66,7 +66,13 @@ rawhide, fedora-toolbox 44, fedora-bootc 44, fedora-coreos stable and ELN.
    subpackage's own.
 2. For every build in the advisory store with the same source package and
    Fedora release, compare versions with RPM's rules (epoch, version, release,
-   tilde, caret), using Grype's RPM version comparison.
+   tilde, caret), using vsec's port of rpm's `rpmvercmp` (`fedora.CompareEVR`).
+   Bodhi gives epoch 0 for some builds of packages that have an epoch
+   (`cups-2.4.20-1.fc46` of epoch 1, `bind-9.18.51-12.fc46` of epoch 32). So a
+   build with epoch 0 whose package has an epoch in another stored build, of
+   any release, counts as having the installed epoch and is compared by version
+   and release alone, as Grype's `MissingEpochStrategyAuto` compares a version
+   without an epoch.
 3. Every build newer than the installed one is a missed update. Its attributed
    CVE ids become findings; an update without CVE ids becomes one finding with
    its `FEDORA-…` id.

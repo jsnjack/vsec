@@ -38,10 +38,23 @@ func seedMatcher(t *testing.T, db *sql.DB) {
 			[]bodhiBuild{rpmBuild("perl-5.42.3-525.fc44", 4)}, secBug("CVE-2026-57432 perl: overflow")),
 		storedUpdate("FEDORA-7", "security", "high", "2026-11-22 01:00:00", "",
 			[]bodhiBuild{rpmBuild("nodejs22-22.13.0-1.fc44", 1)}, secBug("CVE-2026-6000 nodejs22: y")),
+		// Bodhi gives epoch 0 for some builds of packages that have one.
+		storedUpdate("FEDORA-8", "security", "high", "2026-11-01 01:00:00", "",
+			[]bodhiBuild{rpmBuild("cups-2.4.18-1.fc44", 1)}, secBug("CVE-2026-8100 cups: a")),
+		storedUpdate("FEDORA-9", "security", "high", "2026-11-23 01:00:00", "Fixes CVE-2026-8000 and CVE-2026-8100.",
+			[]bodhiBuild{rpmBuild("cups-2.4.20-1.fc44", 0)}),
+		storedUpdate("FEDORA-11", "security", "high", "2026-11-01 01:00:00", "",
+			[]bodhiBuild{rpmBuild("vim-9.1.1-1.fc44", 2)}, secBug("CVE-2026-7100 vim: a")),
+		storedUpdate("FEDORA-12", "security", "high", "2026-11-24 01:00:00", "",
+			[]bodhiBuild{rpmBuild("vim-9.1.2-1.fc44", 0)}, secBug("CVE-2026-7200 vim: b")),
+		storedUpdate("FEDORA-13", "security", "high", "2026-11-24 01:00:00", "",
+			[]bodhiBuild{rpmBuild("bind-9.18.51-12.fc44", 0)}, secBug("CVE-2026-9100 bind: a")),
 	}
 	f45 := []bodhiUpdate{
 		storedUpdate("FEDORA-45", "security", "high", "2026-11-20 01:00:00", "",
 			[]bodhiBuild{rpmBuild("curl-8.19.0-1.fc45", 0)}, secBug("CVE-2026-9999 curl: c")),
+		storedUpdate("FEDORA-46", "security", "high", "2026-11-20 01:00:00", "",
+			[]bodhiBuild{rpmBuild("bind-9.18.50-1.fc45", 32)}, secBug("CVE-2026-9000 bind: b")),
 	}
 	for release, updates := range map[int][]bodhiUpdate{44: f44, 45: f45} {
 		tx, err := db.BeginTx(ctx, nil)
@@ -75,7 +88,7 @@ func describe(ms []Match) []string {
 }
 
 func TestMatcher(t *testing.T) {
-	one, two, four := 1, 2, 4
+	one, two, four, thirtyTwo := 1, 2, 4, 32
 	cases := []struct {
 		name      string
 		pkgs      []inventory.Package
@@ -158,6 +171,29 @@ func TestMatcher(t *testing.T) {
 			name:     "a subpackage alone takes the highest epoch Bodhi gives its source package",
 			pkgs:     []inventory.Package{pkg("nodejs22-npm", "10.9.2-1.22.12.0.1.fc44", "nodejs22-22.12.0-1.fc44.src.rpm", &two)},
 			wantMiss: []string{"nodejs22-npm 2:10.9.2-1.22.12.0.1.fc44 CVE-2026-6000 1:22.13.0-1.fc44 FEDORA-7 High"},
+		},
+		{
+			name: "Bodhi's epoch 0 for a package with an epoch is unknown, and never the earliest fix",
+			pkgs: []inventory.Package{pkg("cups-libs", "2.4.19-1.fc44", "cups-2.4.19-1.fc44.src.rpm", &one)},
+			wantMiss: []string{
+				"cups-libs 1:2.4.19-1.fc44 CVE-2026-8000 1:2.4.20-1.fc44 FEDORA-9 High",
+			},
+			wantFixed: []string{
+				"cups-libs 1:2.4.19-1.fc44 CVE-2026-8100 1:2.4.18-1.fc44 FEDORA-8 High",
+			},
+		},
+		{
+			name: "an unknown epoch is not taken as the source package's",
+			pkgs: []inventory.Package{pkg("vim-plugin", "1.0-1.fc44", "vim-9.1.2-1.fc44.src.rpm", nil)},
+			wantFixed: []string{
+				"vim-plugin 1.0-1.fc44 CVE-2026-7100 2:9.1.1-1.fc44 FEDORA-11 High",
+				"vim-plugin 1.0-1.fc44 CVE-2026-7200 2:9.1.2-1.fc44 FEDORA-12 High",
+			},
+		},
+		{
+			name:     "builds of another release show that a package has an epoch",
+			pkgs:     []inventory.Package{pkg("bind-libs", "9.18.49-1.fc44", "bind-9.18.49-1.fc44.src.rpm", &thirtyTwo)},
+			wantMiss: []string{"bind-libs 32:9.18.49-1.fc44 CVE-2026-9100 32:9.18.51-12.fc44 FEDORA-13 High"},
 		},
 		{
 			name:     "an update without a CVE is reported by its id",

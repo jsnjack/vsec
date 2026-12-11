@@ -31,6 +31,10 @@ type fix struct {
 	EVR         EVR
 	ID          string // CVE id, or the update alias when the update names none
 	WholeUpdate bool   // attributed to the whole update, not tied to this build
+	// EpochUnknown is set when Bodhi gives the build epoch 0 while other builds
+	// of its package have an epoch: Bodhi gives 0 for some builds of such
+	// packages (cups-2.4.20-1.fc46 of epoch 1, bind-9.18.51-12.fc46 of 32).
+	EpochUnknown bool
 }
 
 // Match is a finding with how its id was attributed.
@@ -103,7 +107,7 @@ func (m *Matcher) MatchDetailed(ctx context.Context, release int, pkgs []invento
 		}
 		installed := src
 		installed.Epoch = sourceEpoch(g.pkgs, src, fixes)
-		for _, f := range earliestFixes(fixes) {
+		for _, f := range earliestFixes(withEpoch(fixes, installed.Epoch)) {
 			missing := CompareEVR(installed, f.EVR) < 0
 			for _, p := range g.pkgs {
 				finding := Match{Finding: m.finding(p, name, location, f), WholeUpdate: f.WholeUpdate}
@@ -166,12 +170,29 @@ func sourceEpoch(pkgs []inventory.Package, src EVR, fixes []fix) int {
 		return epoch
 	}
 	for _, f := range fixes {
+		if f.EpochUnknown {
+			continue
+		}
 		if f.EVR.Version == src.Version && f.EVR.Release == src.Release {
 			return f.EVR.Epoch
 		}
 		epoch = max(epoch, f.EVR.Epoch)
 	}
 	return epoch
+}
+
+// withEpoch returns fixes with every unknown epoch set to epoch, the installed
+// one, so those builds compare by version and release alone, as Grype's
+// MissingEpochStrategyAuto compares a version without an epoch.
+func withEpoch(fixes []fix, epoch int) []fix {
+	out := make([]fix, len(fixes))
+	for i, f := range fixes {
+		if f.EpochUnknown {
+			f.EVR.Epoch = epoch
+		}
+		out[i] = f
+	}
+	return out
 }
 
 func (m *Matcher) finding(p inventory.Package, source, location string, f fix) findings.Finding {
@@ -270,7 +291,8 @@ func (m *Matcher) load(ctx context.Context, release int) (map[string][]fix, erro
 		return idx, nil
 	}
 	rows, err := m.db.QueryContext(ctx, `
-		SELECT u.alias, u.severity, u.date_pushed, b.nvr, b.name, b.epoch, b.version, b.rel, c.build, c.cve
+		SELECT u.alias, u.severity, u.date_pushed, b.nvr, b.name, b.epoch, b.version, b.rel, c.build, c.cve,
+			b.epoch = 0 AND b.name IN (SELECT name FROM fedora_builds WHERE epoch > 0)
 		FROM fedora_updates u
 		JOIN fedora_builds b ON b.alias = u.alias
 		LEFT JOIN fedora_cves c ON c.alias = u.alias AND (c.build = b.nvr OR c.build = '')
@@ -286,7 +308,7 @@ func (m *Matcher) load(ctx context.Context, release int) (map[string][]fix, erro
 		var f fix
 		var name, pushed string
 		var attributed, cve sql.NullString
-		if err := rows.Scan(&f.Alias, &f.Severity, &pushed, &f.NVR, &name, &f.EVR.Epoch, &f.EVR.Version, &f.EVR.Release, &attributed, &cve); err != nil {
+		if err := rows.Scan(&f.Alias, &f.Severity, &pushed, &f.NVR, &name, &f.EVR.Epoch, &f.EVR.Version, &f.EVR.Release, &attributed, &cve, &f.EpochUnknown); err != nil {
 			return nil, fmt.Errorf("scan Fedora %d build: %w", release, err)
 		}
 		f.Pushed = parseStored(pushed)
