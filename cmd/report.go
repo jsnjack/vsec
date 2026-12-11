@@ -85,7 +85,7 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 				}
 			}
 			sort.Strings(ids)
-			hist, err := st.OpenFindings(ctx, ids)
+			hist, err := st.ReleaseFindings(ctx, r)
 			if err != nil {
 				return err
 			}
@@ -119,12 +119,12 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations", Ecosystems: eco, HiddenOpen: hidden}
 			// What the release read comes from its saved inventories; without
 			// them the report still lists the findings.
-			if h.Roots, h.Files, err = scan.ReleaseScanned(ctx, inventory.NewArchive(settings.Archive), ids); err != nil {
+			if h.Roots, h.Files, err = scan.ReleaseScannedOf(ctx, inventory.NewArchive(settings.Archive), r); err != nil {
 				slog.Warn("read the saved inventories for the Scanned section", "error", err)
 			}
 			switch {
 			case format == formatHTML && display.Interactive(stdout):
-				page, err := releasePage(ctx, st, hist, product, r.Commit)
+				page, err := releasePage(ctx, st, hist, r)
 				if err != nil {
 					return err
 				}
@@ -145,7 +145,7 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 					return fmt.Errorf("write result: %w", err)
 				}
 				if format == formatHTML {
-					page, err := releasePage(ctx, st, hist, product, r.Commit)
+					page, err := releasePage(ctx, st, hist, r)
 					if err != nil {
 						return err
 					}
@@ -180,8 +180,8 @@ func releaseArgs(args []string) (product, release string, err error) {
 }
 
 // releasePage gives the HTML report of a saved release, with the [priority]
-// settings the release scan would read.
-func releasePage(ctx context.Context, st *store.Store, hist []store.History, product, commit string) (report.Page, error) {
+// settings the release scan used.
+func releasePage(ctx context.Context, st *store.Store, hist []store.History, r *store.Release) (report.Page, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return report.Page{}, fmt.Errorf("find current directory: %w", err)
@@ -190,7 +190,7 @@ func releasePage(ctx context.Context, st *store.Store, hist []store.History, pro
 	if err != nil {
 		return report.Page{}, err
 	}
-	policy, err := scan.ReleasePolicy(ctx, settings, cache, cwd, product, commit)
+	policy, err := scan.ReleasePolicyOf(ctx, settings, cache, cwd, r)
 	if err != nil {
 		return report.Page{}, err
 	}

@@ -227,13 +227,6 @@ func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package) {
 	}
 }
 
-// ReleaseScanned returns what the saved inventories ids read, for the
-// Scanned section of a saved release's report, each under the name its
-// manifest keeps. ReleaseScannedOf names them as the release does.
-func ReleaseScanned(ctx context.Context, archive *inventory.Archive, ids []string) ([]report.Root, []report.File, error) {
-	return releaseScanned(ctx, archive, ids, nil)
-}
-
 // ReleaseScannedOf returns what the inventories of the saved release r read,
 // for the Scanned section of its report, each under the name r gives it, as
 // its findings are (store.ReleaseFindings): the manifest keeps the name of
