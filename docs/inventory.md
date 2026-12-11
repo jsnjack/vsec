@@ -80,7 +80,11 @@ is in [scan.md](scan.md#repositories-at-a-ref) and
   build-only.
 - govulncheck runs in source mode on each Go module and its result is stored
   with the inventory. It needs the module's dependencies, so it runs with
-  network access at inventory time only.
+  network access at inventory time only. A module it cannot check (no `go`
+  command, a dependency that cannot be downloaded, a cancelled scan) fails the
+  scan with the module and the reason, and nothing is saved: an inventory is
+  never taken again, so one saved without the result would lack for good the
+  GO ids only govulncheck finds.
 - The vendored entries are read and checked (below).
 
 ## Vendored files

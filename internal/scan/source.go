@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/jsnjack/vsec/internal/config"
+	"github.com/jsnjack/vsec/internal/datasync"
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/engine"
 	"github.com/jsnjack/vsec/internal/findings"
@@ -66,8 +68,10 @@ func takeSource(ctx context.Context, env *Env, d *Data, root string, t tree, pro
 		return nil, err
 	}
 	src.warnings = append(src.warnings, res.Warnings...)
-	goFindings, warnings := sourceGovuln(ctx, d, root, modules, task)
-	src.warnings = append(src.warnings, warnings...)
+	goFindings, err := sourceGovuln(ctx, d, root, modules, task)
+	if err != nil {
+		return nil, err
+	}
 	data, err := json.Marshal(goFindings)
 	if err != nil {
 		return nil, fmt.Errorf("encode govulncheck results: %w", err)
@@ -168,17 +172,20 @@ func markTestOnly(pkgs []inventory.Package, refs []inventory.ModuleRef) {
 }
 
 // sourceGovuln runs govulncheck on each Go module, two at a time. It needs the go
-// command and the modules' dependencies; a module it cannot check is a warning.
-func sourceGovuln(ctx context.Context, d *Data, root string, modules []string, task *display.Task) ([]findings.Finding, []string) {
+// command and the modules' dependencies. A module it cannot check fails the
+// inventory: saved without its results, the commit would lack for good the GO
+// ids only govulncheck finds and every "not affected" label.
+func sourceGovuln(ctx context.Context, d *Data, root string, modules []string, task *display.Task) ([]findings.Finding, error) {
 	if len(modules) == 0 {
 		return nil, nil
 	}
 	if _, err := exec.LookPath("go"); err != nil {
-		return nil, []string{display.Plural(len(modules), "Go modules") + " not checked by govulncheck: no go command"}
+		return nil, datasync.WithFix(fmt.Errorf("govulncheck cannot check %s (%s): no go command", display.Plural(len(modules), "Go modules"), strings.Join(modules, ", ")),
+			"install Go and put the go command on PATH")
 	}
 	var mu sync.Mutex
 	var out []findings.Finding
-	var warnings []string
+	var errs []error
 	done := 0
 	task.Progress(0, len(modules), "Go modules")
 	sem := make(chan struct{}, 2)
@@ -196,7 +203,7 @@ func sourceGovuln(ctx context.Context, d *Data, root string, modules []string, t
 			done++
 			task.Progress(done, len(modules), "Go modules")
 			if err != nil {
-				warnings = append(warnings, fmt.Sprintf("govulncheck %s: %v", m, err))
+				errs = append(errs, fmt.Errorf("govulncheck %s: %w", m, err))
 				return
 			}
 			for i := range fs {
@@ -206,8 +213,14 @@ func sourceGovuln(ctx context.Context, d *Data, root string, modules []string, t
 		}()
 	}
 	wg.Wait()
-	sort.Strings(warnings)
-	return out, warnings
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(errs) > 0 {
+		sort.Slice(errs, func(i, j int) bool { return errs[i].Error() < errs[j].Error() })
+		return nil, errors.Join(errs...)
+	}
+	return out, nil
 }
 
 func uniq(list []string) []string {
