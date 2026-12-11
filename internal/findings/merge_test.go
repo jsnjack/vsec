@@ -14,17 +14,21 @@ func TestMerge(t *testing.T) {
 	notesOnly := Finding{Ecosystem: inventory.RPM, Package: "curl", Version: "8.18.0-6.fc44", ID: "CVE-2026-2", Matchers: []string{MatcherFedora}}
 	noSeverity := Finding{Ecosystem: inventory.RPM, Package: "curl", Version: "8.18.0-6.fc44", ID: "CVE-2026-7", Matchers: []string{MatcherFedora}}
 	noSeverityGrype := Finding{Ecosystem: inventory.RPM, Package: "curl", Version: "8.18.0-6.fc44", ID: "CVE-2026-7", Matchers: []string{MatcherGrype}, Severity: Critical, KEV: true, EPSS: 0.5}
-	pipOwned := Finding{Ecosystem: inventory.Python, Package: "pip", Version: "25.0", ID: "CVE-2026-3", Matchers: []string{MatcherGrype}}
+	pipOwned := Finding{Ecosystem: inventory.Python, Package: "pip", Version: "25.0", ID: "CVE-2026-3", Matchers: []string{MatcherGrype}, Paths: []string{"/usr/lib/python3.14/site-packages/pip-25.0.dist-info/METADATA"}}
+	pipVenv := Finding{Ecosystem: inventory.Python, Package: "pip", Version: "25.0", ID: "CVE-2026-3", Matchers: []string{MatcherGrype}, Paths: []string{"/venv/lib/python3.14/site-packages/pip-25.0.dist-info/METADATA"}}
 	netGrype := Finding{Ecosystem: inventory.Go, Package: "golang.org/x/net", Version: "v0.59.0", ID: "GHSA-aaaa", Aliases: []string{"CVE-2026-4"}, Matchers: []string{MatcherGrype}, Severity: High, Paths: []string{"/usr/bin/gateway"}}
 	netGovuln := Finding{Ecosystem: inventory.Go, Package: "golang.org/x/net", Version: "v0.59.0", ID: "CVE-2026-4", Aliases: []string{"GO-2026-6603"}, Matchers: []string{MatcherGovulncheck}, Reachability: ReachNotPresent, FixState: FixAvailable, FixedIn: "v0.60.0"}
 	testOnly := Finding{Ecosystem: inventory.Python, Package: "pytest", Version: "7.0", ID: "CVE-2026-5", Matchers: []string{MatcherGrype}, Paths: []string{"/requirements_test.txt"}}
 	both := Finding{Ecosystem: inventory.Python, Package: "requests", Version: "2.19.0", ID: "CVE-2026-6", Matchers: []string{MatcherGrype}, Paths: []string{"/requirements_test.txt", "/requirements.txt"}}
 
 	res := Merge(Input{
-		Inventory:  "image:sha256:x",
-		Location:   "worker",
-		Packages:   []inventory.Package{{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", RPM: "python3-pip"}},
-		Grype:      []Finding{curlGrype, pipOwned, netGrype, testOnly, both, noSeverityGrype},
+		Inventory: "image:sha256:x",
+		Location:  "worker",
+		Packages: []inventory.Package{
+			{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", RPM: "python3-pip", Paths: []string{"/usr/lib/python3.14/site-packages/pip-25.0.dist-info/METADATA"}},
+			{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", Paths: []string{"/venv/lib/python3.14/site-packages/pip-25.0.dist-info/METADATA"}},
+		},
+		Grype:      []Finding{curlGrype, pipOwned, pipVenv, netGrype, testOnly, both, noSeverityGrype},
 		Fedora:     []Finding{curlFedora, notesOnly, noSeverity},
 		Govuln:     []Finding{netGovuln},
 		FedoraData: true,
@@ -35,10 +39,25 @@ func TestMerge(t *testing.T) {
 		if res.OwnedByRPM != 1 {
 			t.Errorf("OwnedByRPM = %d", res.OwnedByRPM)
 		}
+		var kept []string
 		for _, f := range res.Findings {
 			if f.Package == "pip" {
-				t.Errorf("pip finding kept: %+v", f)
+				kept = append(kept, f.Paths...)
 			}
+		}
+		// The same pip version in a virtual environment is another copy that no
+		// RPM owns, and was dropped with Fedora's when ownership went by name.
+		if want := pipVenv.Paths; !reflect.DeepEqual(kept, want) {
+			t.Errorf("pip findings kept at %v, want %v", kept, want)
+		}
+	})
+	t.Run("ownership without paths goes by name", func(t *testing.T) {
+		res := Merge(Input{
+			Packages: []inventory.Package{{Ecosystem: inventory.Python, Name: "pip", Version: "25.0", RPM: "python3-pip"}},
+			Grype:    []Finding{{Ecosystem: inventory.Python, Package: "pip", Version: "25.0", ID: "CVE-2026-3", Matchers: []string{MatcherGrype}}},
+		})
+		if res.OwnedByRPM != 1 || len(res.Findings) != 0 {
+			t.Errorf("OwnedByRPM = %d, findings %+v", res.OwnedByRPM, res.Findings)
 		}
 	})
 	t.Run("Grype RPM findings only cross-check", func(t *testing.T) {

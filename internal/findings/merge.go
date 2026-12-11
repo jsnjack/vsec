@@ -44,16 +44,11 @@ type Result struct {
 // Merge filters, deduplicates and labels the findings of one inventory.
 func Merge(in Input) Result {
 	var res Result
-	owned := map[string]bool{}
-	for _, p := range in.Packages {
-		if p.RPM != "" {
-			owned[pkgKey(p.Ecosystem, p.Name, p.Version)] = true
-		}
-	}
+	owned := ownedByRPM(in.Packages)
 	var all []Finding
 	var grypeRPM []Finding
 	for _, f := range in.Grype {
-		if owned[pkgKey(f.Ecosystem, f.Package, f.Version)] {
+		if owned(f) {
 			res.OwnedByRPM++
 			continue
 		}
@@ -80,6 +75,37 @@ func Merge(in Input) Result {
 	}
 	res.Findings = dedupe(all)
 	return res
+}
+
+// ownedByRPM reports whether an RPM owns a finding's package: a package of
+// the same name and version at one of the finding's paths. The same name and
+// version elsewhere is another copy, such as pip in a virtual environment
+// next to Fedora's python3-pip, and stays. A finding without paths, from an
+// SBOM without locations, goes by name and version alone.
+func ownedByRPM(pkgs []inventory.Package) func(Finding) bool {
+	byPath, byName := map[string]bool{}, map[string]bool{}
+	for _, p := range pkgs {
+		if p.RPM == "" {
+			continue
+		}
+		key := pkgKey(p.Ecosystem, p.Name, p.Version)
+		byName[key] = true
+		for _, path := range p.Paths {
+			byPath[key+"\x00"+path] = true
+		}
+	}
+	return func(f Finding) bool {
+		key := pkgKey(f.Ecosystem, f.Package, f.Version)
+		if len(f.Paths) == 0 {
+			return byName[key]
+		}
+		for _, path := range f.Paths {
+			if byPath[key+"\x00"+path] {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 func pkgKey(eco, name, version string) string {
