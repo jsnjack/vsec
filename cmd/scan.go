@@ -40,7 +40,8 @@ rules, in order, without config and without asking git or a registry:
   7. anything else               an error
 
 REPO is github.com/org/repo (fetched over SSH), git@host:org/repo.git, or an
-https:// URL. vsec never reads or changes other clones of it.
+https:// or ssh:// URL; only a URL names a port. vsec never reads or changes
+other clones of it.
 
 Saved: a clean clone and REPO@REF as the repository's commit, images by
 digest. A directory with changes, local images, files and the host (/) are

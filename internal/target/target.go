@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -127,6 +128,10 @@ func Detect(input, cwd string) (Target, error) {
 		switch {
 		case looksLikePath:
 			return Target{}, fmt.Errorf("%s: vsec reads repositories from their remote, never from a clone; give its address, such as github.com/org/repo@%s", input, ref)
+		case scpPort.MatchString(repo):
+			m := scpPort.FindStringSubmatch(repo)
+			return Target{}, fmt.Errorf("%s: git reads %s as part of the path, not as a port; give the port in a URL: ssh://%s@%s:%s/%s@%s",
+				input, m[3], cmp.Or(m[1], "git"), m[2], m[3], m[4], ref)
 		case !repoAddress(repo):
 			return Target{}, fmt.Errorf("%s: name the repository with its host, such as github.com/<org>/%s@%s", input, repo, ref)
 		}
@@ -153,6 +158,11 @@ func Detect(input, cwd string) (Target, error) {
 
 // portPath is a port and a path after a host's colon, as in registry:5000/app.
 var portPath = regexp.MustCompile(`^[0-9]+/`)
+
+// scpPort is a repository address written host:port/path, with or without
+// user@. git reads it as SSH's scp form, the path port/path on host at port
+// 22; only a URL names a port.
+var scpPort = regexp.MustCompile(`^(?:([^@/:]+)@)?([^@/:]+):([0-9]+)/(.+)$`)
 
 // hasPrefix reports whether input starts with prefix and is not a host and
 // port of the same name: registry:5000/app:v1 is an image on the host

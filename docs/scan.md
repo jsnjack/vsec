@@ -52,7 +52,9 @@ means the same in every directory and on every machine.
   image. REPO must name its host: `shop@v1.4.2` is refused with
   `name the repository with its host, such as github.com/<org>/shop@v1.4.2`.
   A path at a ref (`~/workspace/shop@v1.4.2`) is refused too, because vsec
-  never reads a clone.
+  never reads a clone. So is a port without a URL
+  (`git.example.com:2222/acme/shop@v1.4.2`), because git reads `2222` as part
+  of the path: write `ssh://git@git.example.com:2222/acme/shop@v1.4.2`.
 - A bare word such as `v1.4.2` is rule 7, with the list of forms: earlier
   versions read it as a tag of the clone around the current directory.
 - The prefixes `dir:`, `file:`, `sbom:`, `registry:`, `release:`,
