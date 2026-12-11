@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"sync"
@@ -124,6 +125,16 @@ func (r *fetchedRepo) settings(ctx context.Context, env *Env, product string) (c
 // github.com/acme/shop.
 func repoName(address string) string {
 	return path.Base(config.NormalizeRemote(address))
+}
+
+// fetchAddress is how a REPO@REF target names the clone's origin: host/path,
+// or the origin as written when it names a port, which host/path would drop
+// so that the fetch went to the default port.
+func fetchAddress(origin string) string {
+	if u, err := url.Parse(origin); err == nil && u.Port() != "" {
+		return origin
+	}
+	return config.NormalizeRemote(origin)
 }
 
 // inventory returns the source inventory of the fetched commit under the

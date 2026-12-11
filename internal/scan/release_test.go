@@ -114,6 +114,21 @@ func TestRepoName(t *testing.T) {
 	}
 }
 
+// The release command a working-copy scan suggests fetches from the origin's
+// port, which the short host/path form cannot carry.
+func TestFetchAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"git@github.com:acme/shop.git":             "github.com/acme/shop",
+		"https://github.com/acme/shop.git":         "github.com/acme/shop",
+		"ssh://git@git.example.com:2222/org/repo.git": "ssh://git@git.example.com:2222/org/repo.git",
+		"https://git.example.com:8443/org/repo":       "https://git.example.com:8443/org/repo",
+	} {
+		if got := fetchAddress(in); got != want {
+			t.Errorf("fetchAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // A release's report uses the priority settings its scan used: those saved
 // with it, or for a release saved before vsec saved them, the user config with
 // the .vsec.toml at its commit on top, which applies with or without a
