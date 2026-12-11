@@ -85,7 +85,9 @@ func TestParseCVSS(t *testing.T) {
 }
 
 func TestPercent(t *testing.T) {
-	cases := map[float64]string{0.97: "97%", 0.29: "29%", 0.99979: "99%", 0.128: "12%", 0.123: "12%", 0.034: "3.4%", 0.01: "1%", 0.0012: "0.12%", 0.00004: "<0.01%"}
+	cases := map[float64]string{0.97: "97%", 0.29: "29%", 0.99979: "99%", 0.128: "12%", 0.123: "12%", 0.034: "3.4%", 0.01: "1%", 0.0012: "0.12%", 0.00004: "<0.01%",
+		// Rounded down within a band, never up into the next one.
+		0.0999: "9.9%", 0.0156: "1.5%", 0.029: "2.9%", 0.00999: "0.99%", 0.00129: "0.12%"}
 	for p, want := range cases {
 		if got := Percent(p); got != want {
 			t.Errorf("Percent(%v) = %q, want %q", p, got, want)

@@ -120,12 +120,14 @@
   const fmt = (n) => n.toLocaleString("en-US");
   const plural = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
   const sevColor = (s) => "var(" + SEV_VAR[s] + ")";
+  // percent rounds down, as findings.Percent does: 9.99% is 9.9%, never the
+  // next band's 10%.
   function percent(p) {
     const v = 100 * p + 1e-9; // 0.29 is 28.999… in floating point
-    if (v >= 10) return Math.floor(v) + "%"; // rounded down: 0.9998 is not 100%
-    if (v >= 1) return v.toFixed(1).replace(/\.0$/, "") + "%";
+    if (v >= 10) return Math.floor(v) + "%";
+    if (v >= 1) return (Math.floor(10 * v) / 10).toFixed(1).replace(/\.0$/, "") + "%";
     if (v < 0.01) return "<0.01%";
-    return v.toFixed(2) + "%";
+    return (Math.floor(100 * v) / 100).toFixed(2) + "%";
   }
   function ordinal(n) {
     const s = ["th", "st", "nd", "rd"], v = n % 100;

@@ -50,19 +50,21 @@ func (p Policy) ExposureOf(location string) string {
 	return p.Exposure["*"]
 }
 
-// Percent formats a probability for people: 12%, 3.4%, 0.12%, <0.01%. From
-// 10% it rounds down, so a near-certain 99.98% does not read as 100%.
+// Percent formats a probability for people: 12%, 3.4%, 0.12%, <0.01%. It
+// rounds down, so a value never reads as the next band: 9.99% is 9.9%, not
+// the 10% from which exploitation counts as likely, and a near-certain
+// 99.98% does not read as 100%.
 func Percent(p float64) string {
 	v := 100*p + 1e-9 // 0.29 is 28.999… in floating point
 	switch {
 	case v >= 10:
-		return fmt.Sprintf("%.0f%%", math.Floor(v)) // rounded down: 0.9998 is not 100%
+		return fmt.Sprintf("%.0f%%", math.Floor(v))
 	case v >= 1:
-		return strings.TrimSuffix(fmt.Sprintf("%.1f", v), ".0") + "%"
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", math.Floor(10*v)/10), ".0") + "%"
 	case v < 0.01:
 		return "<0.01%"
 	default:
-		return fmt.Sprintf("%.2f%%", v)
+		return fmt.Sprintf("%.2f%%", math.Floor(100*v)/100)
 	}
 }
 
