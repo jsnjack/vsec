@@ -81,8 +81,12 @@ which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
   a cancelled first sync resumes from the missing pages. Bodhi lists the newest
   submissions first, so updates pushed in between shift older ones to later
   pages: a resumed run keeps only the pages read without a gap, and every run
-  counts the pages again at its end and reads the ones added. The sync date
-  moves forward only when every page of the run is in.
+  counts the pages again at its end and reads the ones added. Pages are read
+  in parallel, so a page read before a push and the page before it read after
+  the push both miss the update between them. The run records every update its
+  pages list, and a query whose pages listed fewer updates than Bodhi counts
+  is read again whole, up to three times; after that the sync fails. The sync
+  date moves forward only when every page of the run is in.
 - The Grype database is installed into a new directory and switched in only
   after its checksum, schema version, providers (fedora, github, govulndb, nvd)
   and probe lookups pass. The previous database is kept until the next

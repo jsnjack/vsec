@@ -437,29 +437,30 @@ type rssFeed struct {
 }
 
 // fetchFeedPage reads one page of feedRows stable updates of release from Bodhi's
-// RSS feed and returns the aliases of those whose title or notes name a CVE.
-func (p *Pool) fetchFeedPage(ctx context.Context, release, page int) ([]string, error) {
+// RSS feed and returns the aliases of all of them and of those whose title or
+// notes name a CVE.
+func (p *Pool) fetchFeedPage(ctx context.Context, release, page int) (all, named []string, err error) {
 	q := updatesQuery(release, "", time.Time{})
 	q.Set("rows_per_page", strconv.Itoa(feedRows))
 	q.Set("page", strconv.Itoa(page))
 	var feed rssFeed
-	err := p.get(ctx, "/rss/updates/", q, "application/rss+xml", func(r io.Reader) error {
+	err = p.get(ctx, "/rss/updates/", q, "application/rss+xml", func(r io.Reader) error {
 		return xml.NewDecoder(r).Decode(&feed)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("feed page %d of Fedora %d: %w", page, release, err)
+		return nil, nil, fmt.Errorf("feed page %d of Fedora %d: %w", page, release, err)
 	}
-	var aliases []string
 	for _, it := range feed.Items {
 		alias := path.Base(strings.TrimRight(strings.TrimSpace(it.Link), "/"))
 		if !strings.HasPrefix(alias, "FEDORA-") {
-			return nil, fmt.Errorf("feed page %d of Fedora %d: no update alias in link %q", page, release, it.Link)
+			return nil, nil, fmt.Errorf("feed page %d of Fedora %d: no update alias in link %q", page, release, it.Link)
 		}
+		all = append(all, alias)
 		if cveRE.MatchString(it.Title) || cveRE.MatchString(it.Description) {
-			aliases = append(aliases, alias)
+			named = append(named, alias)
 		}
 	}
-	return aliases, nil
+	return all, named, nil
 }
 
 // parseBodhiTime reads Bodhi's "2026-12-08 01:30:50", which is UTC.

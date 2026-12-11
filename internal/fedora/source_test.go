@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"sort"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ type seed struct {
 	security int // security updates, each naming a CVE in its notes
 	named    int // other updates naming a CVE in their notes
 	bugAfter int // other updates naming a CVE only in a bug title, pushed since fullFromTest
+	bug      int // all updates naming a CVE only in a bug title
 
 	namedBefore      int // of named, those pushed before fullFromTest
 	enhancementAfter int // enhancements pushed since fullFromTest
@@ -60,6 +63,7 @@ func seedFake(f *fakeBodhi) seed {
 			}
 			f.add(fakeUpdate(alias, "enhancement", "unspecified", pushed, []string{nvr}, "Update to 1.0, which fixes "+cve))
 		case 2:
+			s.bug++
 			if !pushedAt.Before(fullFromTest) {
 				s.bugAfter++
 			}
@@ -239,6 +243,14 @@ func TestSourceResumesCancelledFirstSync(t *testing.T) {
 							}
 						}
 					}
+					// The security pages read listed every security update.
+					for _, u := range fake.updates {
+						if u["type"] == "security" {
+							if _, err := tx.Exec(`INSERT INTO fedora_sync_seen(release, part, alias) VALUES (44, 'security', ?)`, u["alias"]); err != nil {
+								return err
+							}
+						}
+					}
 					return nil
 				}); err != nil {
 					t.Fatal(err)
@@ -309,11 +321,86 @@ func TestSourceReadsPagesAddedDuringRun(t *testing.T) {
 		return 0, ""
 	}
 	src, _ := newTestSource(t, fake)
+	// One worker, so the feed pages are read in order, all after the push.
+	src.pool, _ = testPool(&httptest.Server{URL: src.pool.base}, 1)
 	if _, err := src.Sync(context.Background(), &progressRecorder{}); err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
 	if got := sorted(fake.pagesRequested("/rss/updates/", "", "")); !reflect.DeepEqual(got, []int{1, 2, 3, 3, 4}) {
 		t.Errorf("feed pages = %v, want [1 2 3] and then the last page again and the new fourth", got)
+	}
+}
+
+func TestSourceRereadsPartThatMissedAnUpdate(t *testing.T) {
+	fake := &fakeBodhi{}
+	s := seedFake(fake)
+	// Rawhide, which has no feed to find the missed update by its CVE again.
+	fake.releases[0]["state"], fake.releases[0]["released_on"] = "pending", nil
+	// Bodhi pushes a security update after the second security page was read and
+	// before the first was, so the last update of the first page moves to the
+	// second, which was read already.
+	secondRead := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		security := r.URL.Path == "/updates/" && q.Get("type") == "security" && q.Get("rows_per_page") != "1"
+		if security && q.Get("page") == "1" {
+			select {
+			case <-secondRead:
+			case <-time.After(10 * time.Second):
+				t.Error("the second security page was not read while the first waited")
+			}
+		}
+		fake.ServeHTTP(w, r)
+		if security && q.Get("page") == "2" {
+			once.Do(func() {
+				fake.add(fakeUpdate("FEDORA-2026-pushed", "security", "high", syncNow.Add(-time.Hour).Format(bodhiLayout), []string{"curl-8.18.0-9.fc44"}, "Fixes CVE-2026-99999"))
+				close(secondRead)
+			})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	src, count := newTestSource(t, fake)
+	src.pool, _ = testPool(srv, 4)
+	if _, err := src.Sync(context.Background(), &progressRecorder{}); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if got, want := count(), s.security+s.named+s.bug+1; got != want {
+		t.Errorf("stored updates = %d, want %d", got, want)
+	}
+	if got := sorted(fake.pagesRequested("/updates/", "security", "")); !reflect.DeepEqual(got, []int{1, 1, 2, 2, 3, 3}) {
+		t.Errorf("security pages = %v, want them read twice", got)
+	}
+}
+
+func TestSourceFailsWhenPartsKeepMissingUpdates(t *testing.T) {
+	fake := &fakeBodhi{}
+	seedFake(fake)
+	// Bodhi counts one security update more than its pages list.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path == "/updates/" && q.Get("type") == "security" && q.Get("rows_per_page") == "1" {
+			writeJSON(w, map[string]any{"updates": []any{}, "page": 1, "pages": 251, "total": 251})
+			return
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	src, _ := newTestSource(t, fake)
+	src.pool, _ = testPool(srv, 4)
+	_, err := src.Sync(context.Background(), &progressRecorder{})
+	if err == nil || !strings.Contains(err.Error(), "security (250 of 251)") {
+		t.Fatalf("Sync error = %v, want the security part named as incomplete", err)
+	}
+	st, _, err := loadState(context.Background(), src.db, 44)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.SyncedThrough.IsZero() {
+		t.Errorf("synced through %v after an incomplete sync", st.SyncedThrough)
+	}
+	if got, want := len(fake.pagesRequested("/updates/", "security", "")), 3*(maxRereads+1); got != want {
+		t.Errorf("security pages read %d times, want %d", got, want)
 	}
 }
 

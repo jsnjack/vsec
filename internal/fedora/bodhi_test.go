@@ -115,12 +115,15 @@ func TestFetchFeedPage(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 	pool, _ := testPool(srv, 1)
-	got, err := pool.fetchFeedPage(context.Background(), 44, 1)
+	all, named, err := pool.fetchFeedPage(context.Background(), 44, 1)
 	if err != nil {
 		t.Fatalf("fetchFeedPage: %v", err)
 	}
-	if want := []string{"FEDORA-2026-c", "FEDORA-2026-a"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("fetchFeedPage = %v, want %v", got, want)
+	if want := []string{"FEDORA-2026-c", "FEDORA-2026-a"}; !reflect.DeepEqual(named, want) {
+		t.Errorf("fetchFeedPage named = %v, want %v", named, want)
+	}
+	if want := []string{"FEDORA-2026-c", "FEDORA-2026-b", "FEDORA-2026-a"}; !reflect.DeepEqual(all, want) {
+		t.Errorf("fetchFeedPage all = %v, want %v", all, want)
 	}
 	r := fake.requests[0]
 	if r.path != "/rss/updates/" || r.q.Get("rows_per_page") != "1000" || r.q.Get("releases") != "F44" || r.q.Get("status") != "stable" {

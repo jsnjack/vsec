@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS fedora_sync_candidates (
 	alias   TEXT NOT NULL,
 	PRIMARY KEY (release, alias)
 );
+CREATE TABLE IF NOT EXISTS fedora_sync_seen (
+	release INTEGER NOT NULL,
+	part    TEXT NOT NULL,
+	alias   TEXT NOT NULL,
+	PRIMARY KEY (release, part, alias)
+);
 DROP TABLE IF EXISTS fedora_sync_pages;
 `
 
@@ -72,9 +78,11 @@ DROP TABLE IF EXISTS fedora_sync_pages;
 //   - fedora_builds: the builds of each update;
 //   - fedora_cves: the vulnerability ids attributed to each build, or to the whole
 //     update when build is empty;
-//   - fedora_sync, fedora_sync_done and fedora_sync_candidates: per release, the
-//     time the store is complete through, the pages the run in progress has read
-//     and the updates it still has to fetch, so a cancelled sync resumes.
+//   - fedora_sync, fedora_sync_done, fedora_sync_candidates and fedora_sync_seen:
+//     per release, the time the store is complete through, the pages the run in
+//     progress has read, the updates it still has to fetch and every update its
+//     pages listed, so a cancelled sync resumes and a run can tell that it missed
+//     an update.
 //
 // Version 0.3 kept the pages of a run in fedora_sync_pages and their count in
 // fedora_sync.run_pages; a run it left is resumed from its start.
@@ -147,15 +155,38 @@ func saveState(ctx context.Context, tx *sql.Tx, release int, st syncState) error
 	return nil
 }
 
-// clearRun removes what a run in progress has recorded: the pages it read and the
-// updates it still had to fetch.
+// clearRun removes what a run in progress has recorded: the pages it read, the
+// updates it still had to fetch and the updates its pages listed.
 func clearRun(ctx context.Context, tx *sql.Tx, release int) error {
-	for _, table := range []string{"fedora_sync_done", "fedora_sync_candidates"} {
+	for _, table := range []string{"fedora_sync_done", "fedora_sync_candidates", "fedora_sync_seen"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE release = ?`, release); err != nil {
 			return fmt.Errorf("clear %s of Fedora %d: %w", table, release, err)
 		}
 	}
 	return nil
+}
+
+// seenCounts returns how many updates the pages of the run in progress listed, by
+// part name.
+func seenCounts(ctx context.Context, db *sql.DB, release int) (map[string]int, error) {
+	rows, err := db.QueryContext(ctx, `SELECT part, COUNT(*) FROM fedora_sync_seen WHERE release = ? GROUP BY part`, release)
+	if err != nil {
+		return nil, fmt.Errorf("count Fedora %d updates read: %w", release, err)
+	}
+	defer closeRows(ctx, rows)
+	out := map[string]int{}
+	for rows.Next() {
+		var part string
+		var n int
+		if err := rows.Scan(&part, &n); err != nil {
+			return nil, fmt.Errorf("scan Fedora %d updates read: %w", release, err)
+		}
+		out[part] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("count Fedora %d updates read: %w", release, err)
+	}
+	return out, nil
 }
 
 // candidates returns the updates the feed found that are not stored yet.

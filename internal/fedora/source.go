@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -100,11 +101,13 @@ type part struct {
 	feed  bool      // read the RSS feed, for the aliases of updates that name a CVE
 }
 
-func (pt part) rows() int {
+// pages returns the number of pages that total updates of the part fill.
+func (pt part) pages(total int) int {
+	rows := jsonRows
 	if pt.feed {
-		return feedRows
+		rows = feedRows
 	}
-	return jsonRows
+	return (total + rows - 1) / rows
 }
 
 // otherTypes are Bodhi's update types besides security.
@@ -186,7 +189,7 @@ func (s *Source) runPass(ctx context.Context, p datasync.Progress, stats *pageSt
 	}
 	parts := partsOf(st, from)
 	p.Status("counting updates")
-	counts, err := s.pageCounts(ctx, parts)
+	totals, err := s.totals(ctx, parts)
 	if err != nil {
 		return err
 	}
@@ -194,7 +197,7 @@ func (s *Source) runPass(ctx context.Context, p datasync.Progress, stats *pageSt
 	var jobs []job
 	prog := &counter{}
 	for i, pt := range parts {
-		n := counts[i]
+		n := pt.pages(totals[i])
 		pages[pt.name] = n
 		// Bodhi lists the newest submissions first, so the pages of a resumed run
 		// have shifted towards the end: keep only the pages read without a gap.
@@ -213,29 +216,8 @@ func (s *Source) runPass(ctx context.Context, p datasync.Progress, stats *pageSt
 	if err := s.runJobs(ctx, p, jobs, stats, prog); err != nil {
 		return err
 	}
-	// Updates pushed while the run read the pages moved older ones past the last
-	// page counted: read the pages added since.
-	for range 3 {
-		counts, err := s.pageCounts(ctx, parts)
-		if err != nil {
-			return err
-		}
-		var more []job
-		for i, pt := range parts {
-			if n := counts[i]; n > pages[pt.name] {
-				for page := max(pages[pt.name], 1); page <= n; page++ {
-					more = append(more, job{part: pt, page: page})
-				}
-				pages[pt.name] = n
-			}
-		}
-		if len(more) == 0 {
-			break
-		}
-		prog.total += len(more)
-		if err := s.runJobs(ctx, p, more, stats, prog); err != nil {
-			return err
-		}
+	if err := s.readMissed(ctx, p, parts, pages, stats, prog); err != nil {
+		return err
 	}
 	if !from.IsZero() {
 		aliases, err := candidates(ctx, s.db, s.release)
@@ -260,15 +242,71 @@ func (s *Source) runPass(ctx context.Context, p datasync.Progress, stats *pageSt
 	})
 }
 
-// pageCounts returns the number of pages of each part, asking Bodhi in parallel.
-func (s *Source) pageCounts(ctx context.Context, parts []part) ([]int, error) {
+// maxRereads bounds how often a run reads the parts again that changed while it
+// read them.
+const maxRereads = 3
+
+// readMissed reads again what updates pushed during the run moved out of the
+// pages read. Bodhi lists the newest submissions first, so an update pushed while
+// the pages are read moves every older one a place towards the end: the pages
+// added at the end are read. Pages are read in parallel, so when one is read
+// before the push and the page before it after the push, the update between them
+// is on neither: a part whose pages listed fewer updates than Bodhi counts is
+// read again whole. pages holds each part's page count and is updated.
+func (s *Source) readMissed(ctx context.Context, p datasync.Progress, parts []part, pages map[string]int, stats *pageStats, prog *counter) error {
+	for round := 0; ; round++ {
+		totals, err := s.totals(ctx, parts)
+		if err != nil {
+			return err
+		}
+		seen, err := seenCounts(ctx, s.db, s.release)
+		if err != nil {
+			return err
+		}
+		var more []job
+		var short []string
+		for i, pt := range parts {
+			n := pt.pages(totals[i])
+			first := 0
+			switch {
+			case n > pages[pt.name]:
+				first = max(pages[pt.name], 1)
+			case seen[pt.name] < totals[i]:
+				first = 1
+				short = append(short, fmt.Sprintf("%s (%d of %d)", pt.name, seen[pt.name], totals[i]))
+			default:
+				continue
+			}
+			for page := first; page <= n; page++ {
+				more = append(more, job{part: pt, page: page})
+			}
+			pages[pt.name] = n
+		}
+		if len(more) == 0 {
+			return nil
+		}
+		if round == maxRereads {
+			return fmt.Errorf("updates of Fedora %d kept moving between Bodhi's pages during %d readings; read fewer than Bodhi lists: %s",
+				s.release, maxRereads+1, strings.Join(short, ", "))
+		}
+		if len(short) > 0 {
+			slog.Debug("read Fedora parts again that missed updates", "release", s.release, "parts", short)
+		}
+		prog.total += len(more)
+		if err := s.runJobs(ctx, p, more, stats, prog); err != nil {
+			return err
+		}
+	}
+}
+
+// totals returns the number of updates of each part, asking Bodhi in parallel.
+func (s *Source) totals(ctx context.Context, parts []part) ([]int, error) {
 	counts := make([]int, len(parts))
 	errs := make([]error, len(parts))
 	var wg sync.WaitGroup
 	for i, pt := range parts {
 		wg.Go(func() {
-			n, err := s.pool.countUpdates(ctx, s.release, pt.typ, pt.since)
-			counts[i], errs[i] = (n+pt.rows()-1)/pt.rows(), err
+			counts[i], errs[i] = s.pool.countUpdates(ctx, s.release, pt.typ, pt.since)
 		})
 	}
 	wg.Wait()
@@ -341,15 +379,18 @@ func (s *Source) runJobs(ctx context.Context, p datasync.Progress, jobs []job, s
 // one transaction.
 func (s *Source) runJob(ctx context.Context, j job) (pageStats, error) {
 	var updates []bodhiUpdate
-	var found []string
+	var listed, found []string
 	var err error
 	switch {
 	case j.aliases != nil:
 		updates, err = s.pool.fetchAliases(ctx, j.aliases)
 	case j.part.feed:
-		found, err = s.pool.fetchFeedPage(ctx, s.release, j.page)
+		listed, found, err = s.pool.fetchFeedPage(ctx, s.release, j.page)
 	default:
 		updates, err = s.pool.fetchPage(ctx, s.release, j.part.typ, j.page, j.part.since)
+		for _, u := range updates {
+			listed = append(listed, u.Alias)
+		}
 	}
 	if err != nil {
 		return pageStats{}, err
@@ -373,6 +414,11 @@ func (s *Source) runJob(ctx context.Context, j job) (pageStats, error) {
 		if j.aliases == nil {
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO fedora_sync_done(release, part, page) VALUES (?, ?, ?)`, s.release, j.part.name, j.page); err != nil {
 				return fmt.Errorf("mark Fedora %d page %d of %s: %w", s.release, j.page, j.part.name, err)
+			}
+		}
+		for _, alias := range listed {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO fedora_sync_seen(release, part, alias) VALUES (?, ?, ?)`, s.release, j.part.name, alias); err != nil {
+				return fmt.Errorf("record Fedora %d update %s of %s: %w", s.release, alias, j.part.name, err)
 			}
 		}
 		return nil
