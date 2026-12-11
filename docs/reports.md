@@ -195,6 +195,10 @@ source package share a row (curl and libcurl4), because one update fixes them.
   - Fix: what fixes it and when that fix was released, with the command that
     installs it (`go get`, `npm install`, `dnf upgrade -y --advisory=…`,
     `apt-get update && apt-get install -y --only-upgrade`) and a copy button.
+    The command is left out when a package name, version or advisory in it
+    holds anything but letters, digits and `. _ + : @ / ~ -`, or starts with
+    another character than a letter, a digit or `@`: names come from the
+    scanned images, and a crafted one must not add a shell command.
     Distribution commands run unattended in a Containerfile: dnf without a
     terminal answers no unless given `-y`, and container images ship without
     apt's package lists. For a distribution package, where to run it: in the
