@@ -185,3 +185,31 @@ func closeTestFile(t *testing.T, f *os.File) {
 		t.Errorf("close %s: %v", f.Name(), err)
 	}
 }
+
+// govulncheck 1.10 names the module of a package in a binary by the first
+// matching prefix it meets, so a package of a nested module can come under
+// its parent module. The finding belongs to the module that owns the package,
+// whichever govulncheck named.
+func TestParseNestedModule(t *testing.T) {
+	const stream = `{"config":{"scan_mode":"binary","scan_level":"symbol"}}
+{"SBOM":{"modules":[{"path":"go.opentelemetry.io/otel","version":"v1.38.0"},{"path":"go.opentelemetry.io/otel/sdk","version":"v1.37.0"},{"path":"stdlib","version":"v1.27.0"}]}}
+{"osv":{"id":"GO-2026-4394","aliases":["CVE-2026-24051","GHSA-9h8m-3fm2-qjrq"]}}
+{"finding":{"osv":"GO-2026-4394","fixed_version":"v1.40.0","trace":[{"module":"go.opentelemetry.io/otel/sdk","version":"v1.37.0"}]}}
+{"finding":{"osv":"GO-2026-4394","fixed_version":"v1.40.0","trace":[{"module":"go.opentelemetry.io/otel","version":"v1.38.0","package":"go.opentelemetry.io/otel/sdk/resource"}]}}
+{"finding":{"osv":"GO-2026-4394","fixed_version":"v1.40.0","trace":[{"module":"go.opentelemetry.io/otel","version":"v1.38.0","package":"go.opentelemetry.io/otel/sdk/resource","function":"Default"}]}}
+`
+	got, err := Parse(strings.NewReader(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []findings.Finding{{
+		Ecosystem: inventory.Go, Package: "go.opentelemetry.io/otel/sdk", Version: "v1.37.0",
+		ID: "CVE-2026-24051", Aliases: []string{"GO-2026-4394", "GHSA-9h8m-3fm2-qjrq"},
+		Severity: findings.Unknown, FixState: findings.FixAvailable, FixedIn: "v1.40.0",
+		Matchers: []string{findings.MatcherGovulncheck}, Data: findings.DataAdvisory,
+		Reachability: findings.ReachPresent, Shipped: true,
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Parse =\n%+v\nwant\n%+v", got, want)
+	}
+}

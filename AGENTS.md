@@ -415,6 +415,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
   `TestMatcherConfigIsGrypeCLIDefault` reads the CLI source to catch drift.
 - Grype's `curator.Update` deletes the installed database before renaming the
   new one into place; vsec imports into a staging directory instead.
+- govulncheck 1.10 names the module of a binary's package by the first
+  matching prefix in a map, so for nested modules (`go.opentelemetry.io/otel`
+  and `…/otel/sdk`) it names either at random. `govuln.Parse` gives each
+  frame the longest module path from govulncheck's own module list.
 - Syft, Grype and stereoscope log through their own loggers; `engine` points
   them at `slog.Default()` once in `init`: warnings at debug, the rest at trace.
 - `git archive` applies `export-ignore` and `export-subst`, which leave files

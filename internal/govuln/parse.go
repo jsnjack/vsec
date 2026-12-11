@@ -20,6 +20,12 @@ type message struct {
 		ScanMode  string `json:"scan_mode"`
 		ScanLevel string `json:"scan_level"`
 	} `json:"config"`
+	SBOM *struct {
+		Modules []struct {
+			Path    string `json:"path"`
+			Version string `json:"version"`
+		} `json:"modules"`
+	} `json:"SBOM"`
 	OSV *struct {
 		ID      string   `json:"id"`
 		Aliases []string `json:"aliases"`
@@ -72,7 +78,8 @@ func Parse(r io.Reader) ([]findings.Finding, error) {
 	dec := json.NewDecoder(r)
 	mode := ""
 	aliases := map[string][]string{}
-	found := map[key]*agg{}
+	modules := map[string]string{}
+	var frames []finding
 	for {
 		var m message
 		err := dec.Decode(&m)
@@ -85,30 +92,38 @@ func Parse(r io.Reader) ([]findings.Finding, error) {
 		switch {
 		case m.Config != nil:
 			mode = m.Config.ScanMode
+		case m.SBOM != nil:
+			for _, mod := range m.SBOM.Modules {
+				modules[mod.Path] = mod.Version
+			}
 		case m.OSV != nil:
 			aliases[m.OSV.ID] = m.OSV.Aliases
 		case m.Finding != nil:
 			if len(m.Finding.Trace) == 0 {
 				return nil, fmt.Errorf("govulncheck finding for %s has no trace", m.Finding.OSV)
 			}
-			top := m.Finding.Trace[0]
-			k := key{m.Finding.OSV, top.Module, top.Version}
-			level := levelModule
-			switch {
-			case top.Function != "":
-				level = levelSymbol
-			case top.Package != "":
-				level = levelPackage
-			}
-			a := found[k]
-			if a == nil {
-				a = &agg{level: -1}
-				found[k] = a
-			}
-			a.level = max(a.level, level)
-			if m.Finding.FixedVersion != "" {
-				a.fixed = m.Finding.FixedVersion
-			}
+			frames = append(frames, finding{m.Finding.OSV, m.Finding.FixedVersion, m.Finding.Trace[0]})
+		}
+	}
+	found := map[key]*agg{}
+	for _, fr := range frames {
+		top := ownModule(fr.top, modules)
+		k := key{fr.osv, top.Module, top.Version}
+		level := levelModule
+		switch {
+		case top.Function != "":
+			level = levelSymbol
+		case top.Package != "":
+			level = levelPackage
+		}
+		a := found[k]
+		if a == nil {
+			a = &agg{level: -1}
+			found[k] = a
+		}
+		a.level = max(a.level, level)
+		if fr.fixed != "" {
+			a.fixed = fr.fixed
 		}
 	}
 	keys := make([]key, 0, len(found))
@@ -130,6 +145,35 @@ func Parse(r io.Reader) ([]findings.Finding, error) {
 		out = append(out, toFinding(k, found[k], aliases[k.osv], mode))
 	}
 	return out, nil
+}
+
+// finding is the part of a govulncheck finding message Parse reads.
+type finding struct {
+	osv, fixed string
+	top        frame
+}
+
+// ownModule gives a frame of a package the module that package belongs to:
+// of the modules the scan listed, the one with the longest path that is the
+// package path or a prefix of it. govulncheck 1.10 takes the first prefix it
+// meets in a map instead, so for nested modules such as
+// go.opentelemetry.io/otel and go.opentelemetry.io/otel/sdk it names either,
+// at random, and a finding moved between them from one scan to the next.
+func ownModule(f frame, modules map[string]string) frame {
+	if f.Package == "" || isStdlib(f.Module) {
+		return f
+	}
+	best := ""
+	for path := range modules {
+		if (f.Package == path || strings.HasPrefix(f.Package, path+"/")) && len(path) > len(best) {
+			best = path
+		}
+	}
+	if best == "" || best == f.Module {
+		return f
+	}
+	f.Module, f.Version = best, modules[best]
+	return f
 }
 
 func toFinding(k key, a *agg, aliases []string, mode string) findings.Finding {
