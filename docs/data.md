@@ -133,8 +133,11 @@ before this is promised in reports.
 
 govulncheck runs in-process against a local copy of vuln.go.dev
 (`-db file://…`), so results are reproducible for a snapshot and scans need no
-network. How to mirror it (zip or file tree) is to be decided during
-implementation.
+network. `update` downloads `vulndb.zip` and unpacks it into
+`govulndb/db-<modified>/`; the file `current` names the directory in use and is
+replaced by rename, and the previous directory is kept until the next update.
+A published database older than the installed one is refused with a warning,
+and the installed one stays in use.
 
 ## Freshness
 

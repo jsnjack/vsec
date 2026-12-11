@@ -120,7 +120,9 @@ it will hold, such as `github.com/acme/app at 86001d6 · 12 images`.
 `vsec` alone scans the current directory and prints the findings: a table on
 a terminal, TSV otherwise. `--format html` on `scan` and `report` writes the
 HTML report instead, and `--format tsv` prints TSV on a terminal too. The root
-command also takes `--config`/`-c`, `--debug`/`-d`, `--trace` and `--version`.
+command also takes `--config`/`-c`, `--debug`/`-d`, `--trace` and `--version`;
+`--debug` also shows the warnings of Syft, Grype and stereoscope, and `--trace`
+records all their messages.
 
 ## Set Up a Product
 
