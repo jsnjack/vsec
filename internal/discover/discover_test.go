@@ -63,7 +63,12 @@ func TestContainerfileImages(t *testing.T) {
 }
 
 func TestComposeImages(t *testing.T) {
-	text := `services:
+	cases := []struct {
+		name string
+		text string
+		want []Image
+	}{
+		{"tagged images; a service that builds is left out", `services:
   db:
     image: docker.io/library/postgres:17
   web:
@@ -71,10 +76,31 @@ func TestComposeImages(t *testing.T) {
     image: app-web:latest
   cache:
     image: valkey/valkey:${VALKEY_TAG:-8}
-`
-	want := []Image{{Ref: "docker.io/library/postgres:17"}, {Ref: "valkey/valkey:8"}}
-	if got := composeImages([]byte(text)); !reflect.DeepEqual(got, want) {
-		t.Errorf("composeImages = %+v, want %+v", got, want)
+`, []Image{{Ref: "docker.io/library/postgres:17"}, {Ref: "valkey/valkey:8"}}},
+		{"untagged images are pulled as Docker Hub's latest", `services:
+  db:
+    image: postgres
+  cache:
+    image: bitnami/redis
+  queue:
+    image: quay.io/acme/queue
+`, []Image{{Ref: "docker.io/bitnami/redis:latest"}, {Ref: "docker.io/library/postgres:latest"}, {Ref: "quay.io/acme/queue:latest"}}},
+		{"an image another service builds", `services:
+  web:
+    build: .
+    image: app
+  worker:
+    image: app
+  jobs:
+    image: app:latest
+`, []Image{{Ref: "app", Skip: SkipLocal}, {Ref: "app:latest", Skip: SkipLocal}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := composeImages([]byte(c.text)); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("composeImages = %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 

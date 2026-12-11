@@ -285,7 +285,10 @@ func classify(ref string) string {
 }
 
 // composeImages returns the images of a compose file's services; a service that
-// builds its image is left out.
+// builds its image is left out. A service without a build section pulls its
+// image, so a name without a registry or tag is Docker Hub's latest, as
+// docker and podman read it, unless another service of the file builds an
+// image of that name.
 func composeImages(data []byte) []Image {
 	var c struct {
 		Services map[string]struct {
@@ -296,6 +299,13 @@ func composeImages(data []byte) []Image {
 	if yaml.Unmarshal(data, &c) != nil {
 		return nil
 	}
+	built := map[string]bool{}
+	for _, s := range c.Services {
+		if s.Image != "" && s.Build != nil {
+			ref, _ := expand(s.Image, nil)
+			built[pullRef(ref)] = true
+		}
+	}
 	var out []Image
 	seen := map[string]bool{}
 	for _, s := range c.Services {
@@ -303,16 +313,45 @@ func composeImages(data []byte) []Image {
 			continue
 		}
 		ref, missing := expand(s.Image, nil)
-		if seen[ref] {
+		img := Image{Ref: ref}
+		switch {
+		case missing != "":
+			img.Skip = SkipUnresolved + " " + missing
+		case built[pullRef(ref)]:
+			img.Skip = SkipLocal
+		default:
+			if last := ref[strings.LastIndex(ref, "/")+1:]; !strings.ContainsAny(last, ":@") {
+				img.Ref = pullRef(ref)
+			}
+			img.Skip = classify(img.Ref)
+		}
+		if seen[img.Ref] {
 			continue
 		}
-		seen[ref] = true
-		img := Image{Ref: ref, Skip: classify(ref)}
-		if missing != "" {
-			img.Skip = SkipUnresolved + " " + missing
-		}
+		seen[img.Ref] = true
 		out = append(out, img)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Ref < out[j].Ref })
 	return out
+}
+
+// pullRef names the image docker and podman pull for ref: one without a
+// registry is on Docker Hub, docker.io/library/postgres for postgres and
+// docker.io/bitnami/redis for bitnami/redis, and one without a tag or
+// digest is its latest. An image id is kept.
+func pullRef(ref string) string {
+	if strings.HasPrefix(ref, "sha256:") {
+		return ref
+	}
+	first, _, ok := strings.Cut(ref, "/")
+	switch {
+	case !ok:
+		ref = "docker.io/library/" + ref
+	case !strings.ContainsAny(first, ".:") && first != "localhost":
+		ref = "docker.io/" + ref
+	}
+	if last := ref[strings.LastIndex(ref, "/")+1:]; !strings.ContainsAny(last, ":@") {
+		ref += ":latest"
+	}
+	return ref
 }
