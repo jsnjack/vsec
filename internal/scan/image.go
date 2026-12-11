@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 
@@ -45,17 +46,19 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 			task.Progress(int(v>>20), int(total>>20), "MB")
 		}
 	}
+	// A digest names one image for good, so the archive answers without the
+	// registry, which may have deleted the image since.
+	if digest := refDigest(ref); digest != "" {
+		if m, err := archivedImage(env, digest, name); err != nil || m != nil {
+			return m, m != nil, err
+		}
+	}
 	task.Status("resolving")
 	img, err := env.Registry.Resolve(ctx, ref, progress)
 	if err != nil {
 		return nil, false, err
 	}
-	if m, err := env.Archive.Image(img.Digest); err != nil || m != nil {
-		if m != nil {
-			// The manifest keeps the name of the scan that saved it, such as
-			// shop-frontend of the pattern */…; this scan's own name wins.
-			m.Location = name
-		}
+	if m, err := archivedImage(env, img.Digest, name); err != nil || m != nil {
 		return m, m != nil, err
 	}
 	if total, err = registry.Size(img.Image); err != nil {
@@ -87,6 +90,30 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 		return nil, false, err
 	}
 	return m, false, nil
+}
+
+// digestPart matches the digest at the end of an image reference.
+var digestPart = regexp.MustCompile(`@(sha256:[0-9a-f]{64})$`)
+
+// refDigest returns the digest an image reference names, such as
+// alpine@sha256:…, or "" for a reference by tag.
+func refDigest(ref string) string {
+	if m := digestPart.FindStringSubmatch(ref); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// archivedImage returns the saved inventory of the image with digest, under
+// this scan's name, or nil when the archive does not hold it.
+func archivedImage(env *Env, digest, name string) (*inventory.Manifest, error) {
+	m, err := env.Archive.Image(digest)
+	if m != nil {
+		// The manifest keeps the name of the scan that saved it, such as
+		// shop-frontend of the pattern */…; this scan's own name wins.
+		m.Location = name
+	}
+	return m, err
 }
 
 // imageFiles turns an SBOM and its Go binaries into inventory files: the binaries
