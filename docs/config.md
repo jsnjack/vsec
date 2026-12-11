@@ -142,6 +142,8 @@ the value before it, and `deadlines` and `exposure` each replace the whole
 table. Deadlines are company policy, so they usually belong at the top of the
 user config; exposure belongs to the product.
 
-`vsec report` reads the settings from the user config and, when it runs in
-a clone of the product, from `.vsec.toml` at the release's commit, as the
-scan did.
+`vsec report` uses the settings the release's scan used, which are saved
+with the release: changed settings apply to a release when the same `--as`
+command runs again. For a release saved before vsec saved them, it reads the
+user config and, when it runs in a clone of the product, `.vsec.toml` at the
+release's commit, as the scan did.

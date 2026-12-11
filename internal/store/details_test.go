@@ -93,3 +93,45 @@ func TestOpenAddsColumns(t *testing.T) {
 		}
 	}
 }
+
+// A store created before releases kept their priority settings opens, reads
+// its releases without them, and saves new ones with them.
+func TestOpenOldReleases(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "vsec.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE releases (product TEXT NOT NULL, release TEXT NOT NULL, commit_id TEXT NOT NULL, scanned_at TEXT NOT NULL, PRIMARY KEY (product, release))`,
+		`INSERT INTO releases VALUES ('app', 'v1.0', 'abc', '2026-12-01T00:00:00Z')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	old, err := st.Release(ctx, "app", "v1.0")
+	if err != nil || old == nil || old.Commit != "abc" || old.Policy != nil {
+		t.Fatalf("old release = %+v, %v; want commit abc without settings", old, err)
+	}
+	policy := &findings.Policy{EPSS: 0.5}
+	if err := st.SaveRelease(ctx, Release{Product: "app", Release: "v2.0", Commit: "def", Policy: policy}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := st.Release(ctx, "app", "v2.0"); err != nil || !reflect.DeepEqual(r.Policy, policy) {
+		t.Errorf("new release = %+v, %v; want its settings", r, err)
+	}
+}

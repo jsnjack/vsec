@@ -136,7 +136,7 @@ that can be fetched again (Grype database, Go database mirror) lives under
 |---|---|
 | `snapshots` | id, time, Grype database build time and checksum, Go database time, Bodhi sync time, vsec version |
 | `inventories` | id, kind (image or source), image digest and the references it was fetched by, or product and commit; Fedora release, archive paths and SHA-256 of each file, tool versions, time taken |
-| `releases` | product, release tag, commit, time of the scan, and per image name the image inventory; the source inventory |
+| `releases` | product, release tag, commit, time of the scan, the priority settings the scan used ([config.md](config.md#priority)), and per image name the image inventory; the source inventory |
 | `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version and the date it was released, matcher(s), data source label, reachability, shipped flag, KEV, EPSS, first-seen snapshot, last-seen snapshot, the snapshot it was marked gone in and the one it last came back in ([matching.md](matching.md#findings-history)) |
 | `vulnerabilities` | per vulnerability id: description, CVSS vector, score and source, CWEs, EPSS percentile, KEV dates and ransomware use, CVE record state ([matching.md](matching.md#vulnerability-details)) |
 | `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |

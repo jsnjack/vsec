@@ -375,3 +375,34 @@ func TestLocation(t *testing.T) {
 		t.Errorf("location = %q, %v; want shop-frontend", got, err)
 	}
 }
+
+// A release keeps the priority settings its scan used, so its report rates
+// findings as the scan did.
+func TestReleasePolicy(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	policy := &findings.Policy{EPSS: 0.5, Deadlines: map[findings.Severity]int{findings.Critical: 15, findings.Unknown: 365}, Exposure: map[string]string{"gateway": findings.ExposureInternet}}
+	tests := []struct {
+		name   string
+		policy *findings.Policy
+		want   *findings.Policy
+	}{
+		{"saved with the release", policy, policy},
+		{"saved again without settings keeps them", nil, policy},
+		{"EPSS 0 counts only known exploited ones", &findings.Policy{}, &findings.Policy{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := st.SaveRelease(ctx, Release{Product: "app", Release: "v1.0", Policy: tt.policy}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := st.Release(ctx, "app", "v1.0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Policy, tt.want) {
+				t.Errorf("policy %+v, want %+v", got.Policy, tt.want)
+			}
+		})
+	}
+}

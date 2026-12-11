@@ -12,6 +12,8 @@ import (
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/datasync"
 	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/store"
 	"github.com/jsnjack/vsec/internal/target"
 )
 
@@ -109,5 +111,49 @@ func TestRepoName(t *testing.T) {
 		if got := repoName(in); got != want {
 			t.Errorf("repoName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A release's report uses the priority settings its scan used: those saved
+// with it, or for a release saved before vsec saved them, the user config with
+// the .vsec.toml at its commit on top, which applies with or without a
+// product key because the scan named the product itself.
+func TestReleasePolicyOf(t *testing.T) {
+	ctx := context.Background()
+	clone := func(productFile string) (string, string) {
+		dir := t.TempDir()
+		git(t, dir, "init", "-q", "-b", "main")
+		writeFile(t, filepath.Join(dir, config.RepoFile), productFile)
+		git(t, dir, "add", ".")
+		git(t, dir, "commit", "-q", "-m", "first")
+		return dir, git(t, dir, "rev-parse", "HEAD")
+	}
+	unnamed, unnamedCommit := clone("[priority]\nepss = 0.3\n")
+	named, namedCommit := clone("product = \"shop\"\n[priority]\nepss = 0.3\n")
+	other, otherCommit := clone("product = \"other\"\n[priority]\nepss = 0.3\n")
+	cfg := &config.Config{}
+	tests := []struct {
+		name        string
+		dir, commit string
+		saved       *findings.Policy
+		want        float64
+	}{
+		{"saved with the release", t.TempDir(), "aaa2dfb", &findings.Policy{EPSS: 0.5}, 0.5},
+		{"a .vsec.toml without a product key", unnamed, unnamedCommit, nil, 0.3},
+		{"a .vsec.toml that names the product", named, namedCommit, nil, 0.3},
+		{"a clone of another product", other, otherCommit, nil, findings.DefaultEPSS},
+		{"a release of images only", t.TempDir(), "", nil, findings.DefaultEPSS},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &store.Release{Product: "shop", Release: "v1", Commit: tt.commit, Policy: tt.saved}
+			got, err := ReleasePolicyOf(ctx, cfg, "", tt.dir, r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.EPSS != tt.want {
+				t.Errorf("EPSS %v, want %v", got.EPSS, tt.want)
+			}
+		})
 	}
 }

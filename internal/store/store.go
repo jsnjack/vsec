@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS releases (
 	release    TEXT NOT NULL,
 	commit_id  TEXT NOT NULL,
 	scanned_at TEXT NOT NULL,
+	policy     TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (product, release)
 );
 CREATE TABLE IF NOT EXISTS release_inventories (
@@ -184,6 +185,7 @@ var addedColumns = []struct{ table, column, definition string }{
 	{"findings", "fix_date", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "severity_from", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "reopened_at", "INTEGER REFERENCES snapshots(id)"},
+	{"releases", "policy", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // addColumns adds the columns an older store lacks, in one transaction, so two

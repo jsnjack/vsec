@@ -78,13 +78,67 @@ type Release struct {
 	Commit      string
 	Scanned     time.Time
 	Inventories map[string]string // image name, or "source", → inventory id
+	// Policy is the priority settings the release's last scan used, for its
+	// report; nil for a release saved before vsec saved them.
+	Policy *findings.Policy
 }
 
-// SaveRelease adds or refreshes a release in the index.
+// storedPolicy is a findings.Policy as the releases table keeps it, with
+// severities by name.
+type storedPolicy struct {
+	EPSS      float64           `json:"epss"`
+	Deadlines map[string]int    `json:"deadlines,omitempty"`
+	Exposure  map[string]string `json:"exposure,omitempty"`
+}
+
+func encodePolicy(p *findings.Policy) (string, error) {
+	if p == nil {
+		return "", nil
+	}
+	sp := storedPolicy{EPSS: p.EPSS, Exposure: p.Exposure}
+	for sev, days := range p.Deadlines {
+		if sp.Deadlines == nil {
+			sp.Deadlines = map[string]int{}
+		}
+		sp.Deadlines[sev.String()] = days
+	}
+	data, err := json.Marshal(sp)
+	if err != nil {
+		return "", fmt.Errorf("encode priority settings: %w", err)
+	}
+	return string(data), nil
+}
+
+func decodePolicy(raw string) (*findings.Policy, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var sp storedPolicy
+	if err := json.Unmarshal([]byte(raw), &sp); err != nil {
+		return nil, fmt.Errorf("parse priority settings: %w", err)
+	}
+	p := &findings.Policy{EPSS: sp.EPSS, Exposure: sp.Exposure}
+	for name, days := range sp.Deadlines {
+		if p.Deadlines == nil {
+			p.Deadlines = map[findings.Severity]int{}
+		}
+		p.Deadlines[findings.ParseSeverity(name)] = days
+	}
+	return p, nil
+}
+
+// SaveRelease adds or refreshes a release in the index. A release saved
+// again gets the time and priority settings of the new scan.
 func (s *Store) SaveRelease(ctx context.Context, r Release) error {
+	policy, err := encodePolicy(r.Policy)
+	if err != nil {
+		return err
+	}
 	return s.Tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO releases(product, release, commit_id, scanned_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT(product, release) DO UPDATE SET scanned_at = excluded.scanned_at`, r.Product, r.Release, r.Commit, formatTime(r.Scanned)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO releases(product, release, commit_id, scanned_at, policy) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(product, release) DO UPDATE SET scanned_at = excluded.scanned_at,
+				policy = CASE WHEN excluded.policy = '' THEN releases.policy ELSE excluded.policy END`,
+			r.Product, r.Release, r.Commit, formatTime(r.Scanned), policy); err != nil {
 			return fmt.Errorf("save release %s %s: %w", r.Product, r.Release, err)
 		}
 		for name, id := range r.Inventories {
@@ -99,8 +153,8 @@ func (s *Store) SaveRelease(ctx context.Context, r Release) error {
 // Release reads a saved release, or nil.
 func (s *Store) Release(ctx context.Context, product, release string) (*Release, error) {
 	r := &Release{Product: product, Release: release, Inventories: map[string]string{}}
-	var scanned string
-	err := s.db.QueryRowContext(ctx, `SELECT commit_id, scanned_at FROM releases WHERE product = ? AND release = ?`, product, release).Scan(&r.Commit, &scanned)
+	var scanned, policy string
+	err := s.db.QueryRowContext(ctx, `SELECT commit_id, scanned_at, policy FROM releases WHERE product = ? AND release = ?`, product, release).Scan(&r.Commit, &scanned, &policy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -109,6 +163,9 @@ func (s *Store) Release(ctx context.Context, product, release string) (*Release,
 	}
 	if r.Scanned, err = parseTime(scanned); err != nil {
 		return nil, err
+	}
+	if r.Policy, err = decodePolicy(policy); err != nil {
+		return nil, fmt.Errorf("read release %s %s: %w", product, release, err)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT name, inventory_id FROM release_inventories WHERE product = ? AND release = ?`, product, release)
 	if err != nil {

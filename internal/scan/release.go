@@ -10,6 +10,7 @@ import (
 	"github.com/jsnjack/vsec/internal/gitrepo"
 	"github.com/jsnjack/vsec/internal/inventory"
 	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // readImage is one image read for a scan: its record, and its inventory when
@@ -56,7 +57,17 @@ func readOne(ctx context.Context, env *Env, spec imageSpec) readImage {
 	return out
 }
 
-// ReleasePolicy returns the priority settings of a saved release without
+// ReleasePolicyOf returns the priority settings of the saved release r: those
+// its scan used, saved with it, or for a release saved before vsec saved
+// them, those ReleasePolicy rebuilds.
+func ReleasePolicyOf(ctx context.Context, cfg *config.Config, cacheDir, dir string, r *store.Release) (findings.Policy, error) {
+	if r.Policy != nil {
+		return *r.Policy, nil
+	}
+	return ReleasePolicy(ctx, cfg, cacheDir, dir, r.Product, r.Commit)
+}
+
+// ReleasePolicy rebuilds the priority settings of a saved release without
 // scanning it: the user config's for the product, with the product's
 // .vsec.toml at the release commit on top, as the scan read them. The file is
 // read from vsec's cache clone of the product's remote when it holds the
@@ -88,8 +99,11 @@ func ReleasePolicy(ctx context.Context, cfg *config.Config, cacheDir, dir, produ
 	if err != nil {
 		return policy, err
 	}
-	if p := cfg.Resolve(pf, origin); p.Name == product {
-		return p.Policy, nil
+	if pf.Product != "" && pf.Product != product {
+		return policy, nil // a clone of another product
 	}
-	return policy, nil // a clone of another product
+	// The release scan named the product itself, so a .vsec.toml without a
+	// product key applied too.
+	pf.Product = product
+	return cfg.Resolve(pf, origin).Policy, nil
 }

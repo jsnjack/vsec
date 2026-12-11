@@ -240,7 +240,7 @@ func SaveAs(ctx context.Context, env *Env, d *Data, targets []target.Target, pro
 	parts = append(parts, artifacts...)
 
 	rec := inventory.ReleaseRecord{Product: product, Release: version, Commit: commit, Scanned: time.Now().UTC(), Composed: true}
-	row := store.Release{Product: product, Release: version, Commit: commit, Scanned: rec.Scanned, Inventories: map[string]string{}}
+	row := store.Release{Product: product, Release: version, Commit: commit, Scanned: rec.Scanned, Inventories: map[string]string{}, Policy: &settings.Policy}
 	manifests, nImages, nArtifacts := addParts(parts, &rec, row.Inventories)
 	if old != nil && (old.Commit != commit || !sameParts(*old, rec)) {
 		return fail(otherParts)
