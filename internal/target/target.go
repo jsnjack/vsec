@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -92,7 +93,8 @@ const Forms = "a path (., ~/Downloads/sbom.json), a repository at a tag, branch 
 //  7. anything else: an error.
 //
 // A path that does not exist is an error, never an image, when it starts
-// with /, . or ~, or when its first part exists, as dist for dist/app.
+// with /, . or ~, or when its first part exists, as dist for dist/app. So is
+// a repository on a known git host without @REF.
 func Detect(input, cwd string) (Target, error) {
 	if input == "" || input == "." {
 		return directory(cwd), nil
@@ -139,6 +141,9 @@ func Detect(input, cwd string) (Target, error) {
 	}
 	if looksLikePath {
 		return Target{}, fmt.Errorf("%s: no such file or directory", input)
+	}
+	if gitHost(input) {
+		return Target{}, fmt.Errorf("%s: a repository is scanned at a tag, branch or commit; add @REF, such as %s@v1.4.2", input, input)
 	}
 	// A file the build did not produce, such as dist/app, would otherwise be
 	// looked up as docker.io/dist/app, which anyone can publish.
@@ -208,6 +213,24 @@ func repoAddress(s string) bool {
 	}
 	host, path, ok := strings.Cut(s, "/")
 	return ok && path != "" && (strings.Contains(host, ".") || host == "localhost")
+}
+
+// gitHosts serve git repositories and no images.
+var gitHosts = []string{"github.com", "gitlab.com", "bitbucket.org"}
+
+// gitHost reports whether input names a repository on a known git host, as
+// github.com/org/repo, https://github.com/org/repo or
+// git@github.com:org/repo.git do: without @REF, it is no image either.
+func gitHost(input string) bool {
+	s := input
+	if _, rest, ok := strings.Cut(s, "://"); ok {
+		s = rest
+	}
+	if at := strings.Index(s, "@"); at >= 0 && at < strings.Index(s+"/", "/") {
+		s = s[at+1:]
+	}
+	i := strings.IndexAny(s, "/:")
+	return i > 0 && i < len(s)-1 && slices.Contains(gitHosts, strings.ToLower(s[:i]))
 }
 
 // wildcard checks a reference with * in its repository.

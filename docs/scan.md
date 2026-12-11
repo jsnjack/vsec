@@ -55,6 +55,10 @@ means the same in every directory and on every machine.
   never reads a clone. So is a port without a URL
   (`git.example.com:2222/acme/shop@v1.4.2`), because git reads `2222` as part
   of the path: write `ssh://git@git.example.com:2222/acme/shop@v1.4.2`.
+- A repository on `github.com`, `gitlab.com` or `bitbucket.org` without
+  `@REF`, such as `github.com/acme/shop`, is refused with the advice to add
+  one. Those hosts serve no images, so it would otherwise end in a registry
+  error.
 - A bare word such as `v1.4.2` is rule 7, with the list of forms: earlier
   versions read it as a tag of the clone around the current directory.
 - The prefixes `dir:`, `file:`, `sbom:`, `registry:`, `release:`,
