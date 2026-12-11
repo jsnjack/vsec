@@ -59,6 +59,7 @@ internal/scan/        `scan` and `rescan`: release plans, inventories, matching,
 internal/registry/    Registry credentials, digest lookups, the shared layer cache.
 internal/inventory/   Image and source inventories, their manifests and the archive.
 internal/vendored/    Checks the [[vendored]] entries against Containerfiles.
+internal/discover/    Base images, manifests without lockfiles and unpinned requirements.
 internal/engine/      The only package that imports Grype, Syft and stereoscope.
 internal/govuln/      govulncheck in-process: binary extracts, source mode, the Go database mirror.
 internal/fedora/      Bodhi sync, Fedora advisory store, Fedora RPM matcher.
@@ -120,8 +121,8 @@ Flags: the standard ones on the root command, `--config`/`-c`,
 command is `vsec scan`, with the same targets and flags.
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
-stale data, a data source that failed to update and an image that could not be
-read. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
+stale data, a data source that failed to update, an image that could not be
+read and an inventory that could not be taken whole. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
 and a Markdown summary in `$WAKE_SUMMARY` ([docs/ci.md](docs/ci.md)).
 
 ---
@@ -147,7 +148,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
   and in CI. Earlier versions guessed from the clone and the config
   (`product@version`, a bare tag, `images` templates, kind prefixes), and
   users could not tell which of several ways a scan had taken. A bare word is
-  an error that lists the forms, never a guess.
+  an error that lists the forms, never a guess. Ambiguous forms are refused
+  with the form to use: an image pattern without a tag (it would read
+  `latest`), github.com, gitlab.com or bitbucket.org without `@REF`,
+  `host:port/path@REF` (git reads the port as part of the path), and a missing
+  relative path whose first part exists (it would be looked up on Docker Hub,
+  where anyone can publish). A prefix followed by a port is a registry host.
 - `vsec /` scans the running system with Syft's catalogers for images,
   because a host ships installed packages, not lockfiles
   ([docs/scan.md](docs/scan.md#the-host)). It skips home directories, so
@@ -162,8 +168,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - `vsec` without a command is `vsec scan`, built from the same code
   (`cmd.addScan`), because scanning is the common use. A first argument that
   is no existing path and is one or two letters off a command name, such as
-  `scna`, is refused as a typo; otherwise vsec would look for it as an image
-  on Docker Hub. A target named like a command needs a path prefix
+  `scna`, is refused as an unknown command that names the command meant. A
+  target named like a command needs a path prefix
   (`./update`).
 - Only `--as product@version` makes a release, from the targets on the same
   command line. Config files label findings (`not_shipped`, `vendored`,
@@ -182,7 +188,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - `REPO@REF` is fetched into vsec's own bare, shallow clone
   (`~/.cache/vsec/git/<host>/<path>.git`), never from or into a user's clone.
   One clone per repository is shared by processes, as in gdiff: a fetch takes
-  an exclusive `flock`, reading takes it shared, and each scan exports the
+  an exclusive `flock`, the `.vsec.toml` read and the export take it shared
+  for those reads only, never for a whole scan, and each scan exports the
   commit with `git archive` into its own temporary directory. Tags and commits
   are fetched once (they do not move), branches every time; a branch is saved
   as the commit it pointed to. Clones unused for 14 days are deleted.
@@ -220,7 +227,9 @@ vsec reads the logins `podman login` and `docker login` already saved.
   two stored lists counted CVEs published between the scans as new in the
   later release. Result files per scan were designed and dropped for that
   reason; the findings history keeps first and last seen.
-- `diff` matches a vulnerability by package and id whatever the version, and
+- `diff` matches a vulnerability by package and any id the two sides share
+  (aliases, the golang/vulndb issue; for distribution packages the CVEs, not
+  the per-release advisory), whatever the version, and
   counts as the report's rows do: fixed by A's rows, new and still open by
   B's, so they add up to what `vsec B` reports as open.
 - Downloaded layers are cached by digest and shared by all images, because
@@ -238,7 +247,23 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - Go findings are the union of Grype and govulncheck; govulncheck decides
   whether vulnerable code is present.
 - The findings history stores first-seen and last-seen snapshots per finding,
-  not daily copies.
+  not daily copies. First seen never moves later: a finding that gains an id
+  or comes back after it was gone keeps it, as ISO 27001 evidence needs.
+- An inventory that cannot be taken whole fails the target and is never
+  saved: a lockfile or package database Syft cannot read, a Go module or
+  binary govulncheck cannot check, a cancel. The archive never takes an
+  inventory again, so a gap saved once stayed for good and read as clean.
+- A release saves the priority settings its scan used (`releases.policy`);
+  `vsec report` uses them and rebuilds them only for releases saved before.
+- The rescan data key holds the version of every source and of the vsec that
+  matches (`Snapshot.MatchedBy`), so an upgrade matches every inventory again.
+- `update` installs a Grype database into `grype/staging/`, checks its
+  providers and a few probe lookups, then moves the installed one to
+  `grype/previous/6` and the new one into place; a failed check keeps the
+  installed one and fails `update`. `grype/update.lock` allows one at a time.
+- The `--trace` log is `~/.cache/vsec/vsec.log`, not the standards'
+  `/tmp/vsec.log`: a fixed name in the shared /tmp let one user's log refuse
+  every other user's `--trace`.
 - Every count is of vulnerabilities, the rows of the HTML report: one package
   version and one vulnerability wherever it was found (`report.Count`). The
   result line, the `result=` fields, the CI summary and every card, tab, chip
@@ -367,3 +392,46 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - RPMs list files through usrmerge symlinks (`/lib/modules/…/vmlinuz`), and
   Syft reports the real path (`/usr/lib/modules/…`). Compare RPM file paths
   only after resolving their directories (`engine.realDirs`).
+- Bodhi gives epoch 0 for some builds of packages that have an epoch
+  (cups-2.4.20-1.fc46, epoch 1). When any stored build of the name has an
+  epoch, the Fedora matcher treats 0 as unknown and compares version and
+  release only (`fix.EpochUnknown`), as Grype's MissingEpochStrategyAuto does.
+- RPM subpackages can have an epoch of their own (perl-IO none, perl 4). The
+  Fedora matcher groups RPMs by SOURCERPM and takes the source epoch from a
+  binary with the source's version (`fedora.sourceEpoch`), never a subpackage.
+- Bodhi's pages shift while a sync reads them in parallel, so an update can be
+  on no page read. A run records every update its pages list
+  (`fedora_sync_seen`) and reads a query again when Bodhi counts more.
+- Raise `fedora.attributionVersion` whenever `attribute` or its keep rule
+  changes; `Migrate` then recomputes the stored updates from their raw JSON.
+- Syft records a lockfile or package database it cannot read or parse as an
+  unknown and returns no error, so its packages are silently missing.
+  `engine.unreadFiles` turns those into errors (`manifestCatalogers`,
+  `noPackageReasons`); `TestCatalogersClassified` fails when a Syft upgrade
+  adds a cataloger.
+- Grype's library defaults differ from its CLI: the CLI matches binaries and
+  JDKs by CPE and drops kernel CVEs on kernel-header packages. vsec copies the
+  CLI (`engine.matcherConfig`, `ignoreKernelHeaders`), and
+  `TestMatcherConfigIsGrypeCLIDefault` reads the CLI source to catch drift.
+- Grype's `curator.Update` deletes the installed database before renaming the
+  new one into place; vsec imports into a staging directory instead.
+- Syft, Grype and stereoscope log through their own loggers; `engine` points
+  them at `slog.Default()` once in `init`: warnings at debug, the rest at trace.
+- `git archive` applies `export-ignore` and `export-subst`, which leave files
+  out of a `REPO@REF` export; the cache clone's `info/attributes`
+  (`* -export-ignore -export-subst`) turns them off.
+- `git status` shows no change to skip-worktree or assume-unchanged files, nor
+  the files a sparse checkout leaves out: a tree is clean only when
+  `gitrepo.Hidden` is 0 as well.
+- Targets reach git as arguments: put `--` before addresses and paths, and
+  refuse an address starting with `-` and a ref `git check-ref-format` rejects
+  (`v*` would fetch every matching tag).
+- Never delete a flock lock file another process may wait for: the waiter
+  locks the deleted file while the next process locks a new one.
+- A finding's key (`findings.Finding.Key`) includes its primary id, which
+  changes when a GHSA gains a CVE id. `store.RecordFindings` treats a stored
+  row of the same package version that shares any id as the same finding.
+- The findings history keeps one location per inventory, that of the scan
+  that last recorded it. A release's report names its parts from
+  `release_inventories.name` (`store.ReleaseFindings`), never from the history
+  or the manifest.
