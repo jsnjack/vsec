@@ -46,6 +46,24 @@ func matcherConfig() matcher.Config {
 	}
 }
 
+// ignoreKernelHeaders are the ignore rules the Grype CLI adds unless asked to
+// match kernel headers (ignoreLinuxKernelHeaders in
+// cmd/grype/cli/commands/root.go): packages built from the kernel's source
+// package, such as linux-libc-dev, carry the kernel's CVEs through it but
+// none of the kernel's code.
+var ignoreKernelHeaders = []match.IgnoreRule{
+	{Package: match.IgnoreRulePackage{Name: "kernel-headers", UpstreamName: "kernel", Type: string(syftpkg.RpmPkg)}, MatchType: match.ExactIndirectMatch},
+	{Package: match.IgnoreRulePackage{Name: "linux(-.*)?-headers-.*", UpstreamName: "linux.*", Type: string(syftpkg.DebPkg)}, MatchType: match.ExactIndirectMatch},
+	{Package: match.IgnoreRulePackage{Name: "linux-libc-dev", UpstreamName: "linux", Type: string(syftpkg.DebPkg)}, MatchType: match.ExactIndirectMatch},
+	{Package: match.IgnoreRulePackage{Name: "linux-kbuild-.*", UpstreamName: "linux.*", Type: string(syftpkg.DebPkg)}, MatchType: match.ExactIndirectMatch},
+}
+
+// vulnerabilityMatcher is Grype's matcher with the Grype CLI's default
+// matchers and ignore rules.
+func (d *DB) vulnerabilityMatcher() grype.VulnerabilityMatcher {
+	return grype.VulnerabilityMatcher{VulnerabilityProvider: d.provider, Matchers: matchers(), IgnoreRules: ignoreKernelHeaders}
+}
+
 // Match runs Grype's matchers on the SBOM. The SBOM goes through Syft JSON so a
 // scan and a later rescan of the stored inventory take the same path.
 func (d *DB) Match(ctx context.Context, s *SBOM, location string) ([]findings.Finding, error) {
@@ -68,7 +86,7 @@ func (d *DB) MatchJSON(ctx context.Context, sbomData []byte, location string) ([
 			pkgs[i].Version = GoReleaseVersion(pkgs[i].Version)
 		}
 	}
-	vm := grype.VulnerabilityMatcher{VulnerabilityProvider: d.provider, Matchers: matchers()}
+	vm := d.vulnerabilityMatcher()
 	matches, _, err := vm.FindMatchesContext(ctx, pkgs, pkgCtx)
 	if err != nil {
 		return nil, fmt.Errorf("match packages: %w", err)

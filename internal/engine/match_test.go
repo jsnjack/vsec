@@ -143,3 +143,39 @@ func TestRaterOf(t *testing.T) {
 		}
 	}
 }
+
+// Kernel CVEs reach packages built from the kernel's source package through
+// it; as the Grype CLI does, vsec reports them on the kernel, not on its
+// headers.
+func TestKernelHeadersIgnored(t *testing.T) {
+	cases := []struct {
+		name     string
+		pkg      string
+		typ      syftpkg.Type
+		upstream string
+		via      match.Type
+		ignored  bool
+	}{
+		{"linux-libc-dev through the linux source package", "linux-libc-dev", syftpkg.DebPkg, "linux", match.ExactIndirectMatch, true},
+		{"Debian kernel headers", "linux-headers-6.1.0-18-amd64", syftpkg.DebPkg, "linux", match.ExactIndirectMatch, true},
+		{"Debian kbuild", "linux-kbuild-6.1", syftpkg.DebPkg, "linux", match.ExactIndirectMatch, true},
+		{"RPM kernel-headers", "kernel-headers", syftpkg.RpmPkg, "kernel", match.ExactIndirectMatch, true},
+		{"the kernel image itself", "linux-image-6.1.0-18-amd64", syftpkg.DebPkg, "linux", match.ExactIndirectMatch, false},
+		{"linux-libc-dev's own record", "linux-libc-dev", syftpkg.DebPkg, "linux", match.ExactDirectMatch, false},
+		{"another package through its source", "libssl3", syftpkg.DebPkg, "openssl", match.ExactIndirectMatch, false},
+	}
+	rules := (&DB{}).vulnerabilityMatcher().IgnoreRules
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := match.Match{
+				Vulnerability: vulnerability.Vulnerability{Reference: vulnerability.Reference{ID: "CVE-2024-26581", Namespace: "debian:distro:debian:12"}},
+				Package:       pkg.Package{ID: pkg.ID(c.pkg), Name: c.pkg, Version: "6.1.76-1", Type: c.typ, Upstreams: []pkg.UpstreamPackage{{Name: c.upstream}}},
+				Details:       match.Details{{Type: c.via, Matcher: match.DpkgMatcher}},
+			}
+			_, ignored := match.ApplyIgnoreRules(match.NewMatches(m), rules)
+			if got := len(ignored) == 1; got != c.ignored {
+				t.Errorf("ignored = %v, want %v", got, c.ignored)
+			}
+		})
+	}
+}

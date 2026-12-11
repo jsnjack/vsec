@@ -21,6 +21,10 @@ history; an unsaved scan only prints its findings.
   in the database, such as binaries Syft's classifier recognises (Node.js,
   OpenSSL) and JDKs. `TestMatcherConfigIsGrypeCLIDefault` reads the CLI's
   defaults from the Grype module and fails when an upgrade changes them.
+- The CLI's default ignore rules apply too: a kernel CVE found through the
+  kernel's source package is not reported on kernel-headers (RPM) or on
+  linux-libc-dev, linux-headers-* and linux-kbuild-* (Debian, Ubuntu), which
+  ship none of the kernel's code.
 - Measured with Grype 0.122.1: 1 to 4 seconds per image, binary or repository,
   including cataloguing.
 - Grype asks its database the same questions for every copy of a package,
