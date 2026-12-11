@@ -411,7 +411,7 @@ func sourceUnit(ctx context.Context, env *Env, d *Data, dir string, t tree, prod
 }
 
 func saveSource(ctx context.Context, env *Env, product config.Product, commit string, src *sourceInventory) (*inventory.Manifest, error) {
-	m, err := env.Archive.SaveSource(inventory.Manifest{
+	m, err := env.Archive.SaveSource(ctx, inventory.Manifest{
 		Product: product.Name, Commit: commit, Location: "source", Tools: toolVersions(env.Version),
 		NotShipped: product.NotShipped, Vendored: src.unit.Vendored, TestOnly: src.unit.TestOnly,
 	}, src.files)

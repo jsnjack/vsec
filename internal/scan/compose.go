@@ -451,7 +451,7 @@ func artifactPart(ctx context.Context, env *Env, t target.Target) (*inventory.Ma
 		}
 	}
 	man.Distro = s.Distro()
-	if m, err = env.Archive.SaveArtifact(man, files); err != nil {
+	if m, err = env.Archive.SaveArtifact(ctx, man, files); err != nil {
 		return fail(err)
 	}
 	if err := env.Store.SaveInventory(ctx, indexRow(m, env.Archive)); err != nil {

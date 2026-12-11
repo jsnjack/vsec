@@ -79,7 +79,7 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 	if err != nil {
 		return nil, false, err
 	}
-	m, err = env.Archive.SaveImage(man, files)
+	m, err = env.Archive.SaveImage(ctx, man, files)
 	if err != nil {
 		return nil, false, err
 	}

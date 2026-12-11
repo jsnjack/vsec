@@ -161,7 +161,7 @@ func TestIndexManifests(t *testing.T) {
 		}
 	}()
 	env := &Env{Archive: inventory.NewArchive(filepath.Join(dir, "archive")), Store: st}
-	m, err := env.Archive.SaveImage(inventory.Manifest{Digest: "sha256:" + strings.Repeat("c", 64), Location: "web"}, map[string][]byte{inventory.SBOMFile: []byte("{}")})
+	m, err := env.Archive.SaveImage(ctx, inventory.Manifest{Digest: "sha256:" + strings.Repeat("c", 64), Location: "web"}, map[string][]byte{inventory.SBOMFile: []byte("{}")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,8 @@
 package inventory
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,10 +10,11 @@ import (
 )
 
 func TestArchive(t *testing.T) {
+	ctx := context.Background()
 	a := NewArchive(t.TempDir())
 	digest := "sha256:" + strings.Repeat("a", 64)
 	files := map[string][]byte{SBOMFile: []byte(`{"artifacts":[]}`), "go/00-worker.extract": []byte("x")}
-	m, err := a.SaveImage(Manifest{Digest: digest, Refs: []string{"r/worker:c"}, Distro: Distro{ID: "fedora", Version: "44"}}, files)
+	m, err := a.SaveImage(ctx, Manifest{Digest: digest, Refs: []string{"r/worker:c"}, Distro: Distro{ID: "fedora", Version: "44"}}, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,7 +22,7 @@ func TestArchive(t *testing.T) {
 		t.Fatalf("manifest = %+v", m)
 	}
 	t.Run("saved inventory is never overwritten", func(t *testing.T) {
-		again, err := a.SaveImage(Manifest{Digest: digest, Refs: []string{"other"}}, map[string][]byte{SBOMFile: []byte("{}")})
+		again, err := a.SaveImage(ctx, Manifest{Digest: digest, Refs: []string{"other"}}, map[string][]byte{SBOMFile: []byte("{}")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +52,7 @@ func TestArchive(t *testing.T) {
 	t.Run("test-only entries without an ecosystem are Go", func(t *testing.T) {
 		ref := ModuleRef{File: "/app/go.mod", Module: "github.com/stretchr/testify", Version: "v1.8.4"}
 		npm := ModuleRef{File: "/package-lock.json", Ecosystem: NPM, Module: "glob", Version: "13.0.6"}
-		if _, err := a.SaveSource(Manifest{Product: "product-b", Commit: "abc", TestOnly: []ModuleRef{ref, npm}}, map[string][]byte{SBOMFile: []byte("{}")}); err != nil {
+		if _, err := a.SaveSource(ctx, Manifest{Product: "product-b", Commit: "abc", TestOnly: []ModuleRef{ref, npm}}, map[string][]byte{SBOMFile: []byte("{}")}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := a.Source("product-b", "abc")
@@ -59,6 +62,16 @@ func TestArchive(t *testing.T) {
 		ref.Ecosystem = Go
 		if len(got.TestOnly) != 2 || got.TestOnly[0] != ref || got.TestOnly[1] != npm {
 			t.Errorf("TestOnly = %+v, want %+v and %+v", got.TestOnly, ref, npm)
+		}
+	})
+	t.Run("a cancelled scan saves nothing", func(t *testing.T) {
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err := a.SaveSource(cancelled, Manifest{Product: "product-c", Commit: "abc"}, map[string][]byte{SBOMFile: []byte("{}")}); !errors.Is(err, context.Canceled) {
+			t.Errorf("SaveSource error = %v, want context.Canceled", err)
+		}
+		if _, err := os.Stat(filepath.Join(a.Dir(), "product-c")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the archive holds product-c: %v", err)
 		}
 	})
 	t.Run("missing inventory is nil", func(t *testing.T) {

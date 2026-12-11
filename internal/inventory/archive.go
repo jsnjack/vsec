@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -204,26 +205,30 @@ func (m *Manifest) Extracts() []string {
 // SaveImage stores an image inventory. files maps names such as syft.json or
 // go/<n>.extract to their content. An existing inventory is kept as it is and
 // returned.
-func (a *Archive) SaveImage(m Manifest, files map[string][]byte) (*Manifest, error) {
+func (a *Archive) SaveImage(ctx context.Context, m Manifest, files map[string][]byte) (*Manifest, error) {
 	m.Kind, m.ID = KindImage, ImageID(m.Digest)
-	return a.save(a.imageDir(m.Digest), m, files)
+	return a.save(ctx, a.imageDir(m.Digest), m, files)
 }
 
 // SaveArtifact stores the inventory of an artifact by its digest.
-func (a *Archive) SaveArtifact(m Manifest, files map[string][]byte) (*Manifest, error) {
+func (a *Archive) SaveArtifact(ctx context.Context, m Manifest, files map[string][]byte) (*Manifest, error) {
 	m.Kind, m.ID = KindArtifact, ArtifactID(m.Digest)
-	return a.save(a.artifactDir(m.Digest), m, files)
+	return a.save(ctx, a.artifactDir(m.Digest), m, files)
 }
 
 // SaveSource stores the source inventory of a product commit.
-func (a *Archive) SaveSource(m Manifest, files map[string][]byte) (*Manifest, error) {
+func (a *Archive) SaveSource(ctx context.Context, m Manifest, files map[string][]byte) (*Manifest, error) {
 	m.Kind, m.ID = KindSource, SourceID(m.Product, m.Commit)
-	return a.save(a.sourceDir(m.Product, m.Commit), m, files)
+	return a.save(ctx, a.sourceDir(m.Product, m.Commit), m, files)
 }
 
 // save writes into a temporary directory and renames it into place, so a reader
-// never sees half an inventory.
-func (a *Archive) save(dir string, m Manifest, files map[string][]byte) (*Manifest, error) {
+// never sees half an inventory. It saves nothing once ctx is done: files taken
+// by a cancelled scan may be cut short, and an inventory is never taken again.
+func (a *Archive) save(ctx context.Context, dir string, m Manifest, files map[string][]byte) (*Manifest, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("save inventory %s: %w", m.ID, err)
+	}
 	if existing, err := readManifest(dir); err != nil || existing != nil {
 		return existing, err
 	}
