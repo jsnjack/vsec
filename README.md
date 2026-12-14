@@ -267,3 +267,10 @@ make check   # format, vet, build, test, lint
 `make integration` runs the tests that need the network and an installed
 Grype database, such as `~/.cache/vsec/grype` after `vsec update`.
 [Build and run](AGENTS.md#build--run)
+
+## License
+
+vsec is licensed under the [Apache License 2.0](LICENSE). The CWE names
+in `internal/report/cwe_list.go` are copied from MITRE's CWE list under
+[its terms of use](https://cwe.mitre.org/about/termsofuse.html), quoted in
+that file.
