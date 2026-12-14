@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func TestPrintDiff(t *testing.T) {
 			diff := report.Diff{A: report.Header{Title: targets[0].Input}, B: report.Header{Title: targets[1].Input}}
 			diff.Changes = report.Compare(c.a, c.b, nil, nil)
 			var errOut bytes.Buffer
-			err := printDiff(display.New(&errOut), diff, outs, targets, time.Date(2026, 12, 8, 12, 40, 0, 0, time.UTC), c.format)
+			err := printDiff(display.New(&errOut), diff, outs, targets, time.Date(2026, 12, 8, 12, 40, 0, 0, time.UTC), output{format: c.format})
 			if !errors.Is(err, c.wantErr) {
 				t.Errorf("printDiff = %v, want %v", err, c.wantErr)
 			}
@@ -63,6 +64,54 @@ func TestPrintDiff(t *testing.T) {
 				t.Errorf("stdout %q, want it to hold %q", got, c.wantOut)
 			}
 		})
+	}
+}
+
+// The files of --output hold the comparison in the format of their names, each
+// a task line before the result line. One that cannot be written fails the
+// comparison after it is printed.
+func TestPrintDiffWritesOutputFiles(t *testing.T) {
+	curl := findings.Finding{Location: "web", Ecosystem: "rpm", Package: "curl", Version: "8.18.0-6.fc44", ID: "CVE-2026-11352", Severity: findings.High, Shipped: true}
+	dir := t.TempDir()
+	page, tsv, missing := dir+"/diff.html", dir+"/diff.tsv", dir+"/missing/diff.tsv"
+	for _, c := range []struct {
+		name       string
+		files      []outputFile
+		wantResult string
+		wantErr    error
+	}{
+		{"written", []outputFile{{page, formatHTML}, {tsv, formatTSV}}, "result=ok ", nil},
+		{"not written", []outputFile{{missing, formatTSV}}, "result=failed ", ErrReported},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := useStdout(t)
+			outs := [2]*scan.Outcome{{Title: "a", Findings: []findings.Finding{curl}}, {Title: "b"}}
+			targets := [2]target.Target{{Kind: target.Image, Input: "registry.example.com/shop/web:v1"}, {Kind: target.Image, Input: "registry.example.com/shop/web:v2"}}
+			diff := report.Diff{A: report.Header{Title: targets[0].Input}, B: report.Header{Title: targets[1].Input}}
+			diff.Changes = report.Compare(outs[0].Findings, nil, nil, nil)
+			var errOut bytes.Buffer
+			err := printDiff(display.New(&errOut), diff, outs, targets, time.Date(2026, 12, 8, 12, 40, 0, 0, time.UTC), output{files: c.files})
+			if !errors.Is(err, c.wantErr) {
+				t.Errorf("printDiff = %v, want %v", err, c.wantErr)
+			}
+			lines := strings.Split(strings.TrimSuffix(errOut.String(), "\n"), "\n")
+			if last := lines[len(lines)-1]; !strings.HasPrefix(last, c.wantResult) {
+				t.Errorf("result line %q, want %q", last, c.wantResult)
+			}
+			for _, f := range c.files {
+				if !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, " task=output:"+f.path+" ") }) {
+					t.Errorf("stderr %q, want a task line for %s", errOut.String(), f.path)
+				}
+			}
+			if got := out(); !strings.Contains(got, "fixed\thigh\tCVE-2026-11352") {
+				t.Errorf("stdout %q, want the TSV", got)
+			}
+		})
+	}
+	for path, want := range map[string]string{page: "<html", tsv: "fixed\thigh\tCVE-2026-11352"} {
+		if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), want) {
+			t.Errorf("%s = %.80q, %v; want it to hold %q", path, data, err, want)
+		}
 	}
 }
 

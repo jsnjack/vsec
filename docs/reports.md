@@ -106,17 +106,46 @@ vsec report shop@v1.4.2 --ecosystem go,python
   separated by commas or given in several flags; an unknown name is an error
   that lists them.
 
+### Writing the findings to files
+
+`--output FILE` (`-o`) on `scan` (or `vsec` without a command), `report` and
+`diff` also writes the findings to FILE, whatever stdout gets: the table or
+the TSV is printed as before. The name gives the format: `FILE.html` the HTML
+page, `FILE.tsv` the TSV. The flag can be repeated.
+
+```
+vsec registry.example.com/shop/web:v1.4.2 -o web.html            # the table, and the page in web.html
+vsec report shop@v1.4.2 -o shop-v1.4.2.html -o shop-v1.4.2.tsv  # both files
+```
+
+- Each file holds what its format holds on stdout: a TSV file the
+  ecosystems `--ecosystem` shows, a page every row with those preselected.
+- The names are checked before anything is read: a name that ends in neither
+  `.html` nor `.tsv`, a directory or a missing directory is an error. A format
+  name such as `html` or `json` is refused as well, because Grype and Syft
+  take `-o` for the format; `--html` or `--format` chooses what stdout gets.
+- Each file is written to a temporary file beside it and renamed when
+  complete, so a failed or cancelled run keeps the earlier file whole, where
+  `> file` empties it before vsec starts. A new file gets the permissions `>`
+  would give, an existing one keeps its own, and a symbolic link keeps
+  pointing to the file it names.
+- On a terminal each file is named after the findings, as a link, and is not
+  opened in the browser. Without one, each is a task line before the result
+  line: `ok task=output:web.html format=html`. A file that cannot be written
+  fails the command after the findings are printed: exit status 1.
+
 ### The HTML report
 
-`--format html` on `scan` (or `vsec` without a command) or `report` writes
-the findings as one page to read in a browser. On a terminal it is saved as
+`--html` (or `--format html`) on `scan` (or `vsec` without a command) or
+`report` writes the findings as one page to read in a browser. On a terminal it is saved as
 `~/.cache/vsec/reports/<target>.html`, such as `product-a-v1.4.2.html`, and
 opened in the desktop's browser; the result line and the page's path follow.
 Without a desktop, as over SSH, the path is printed to open by hand. When
 stdout is not a terminal the page is written to stdout, as in CI:
-`vsec report product-a v1.4.2 --format html > report.html`. `vsec diff
---format html A B` writes the same page for a comparison
-([diff.md](diff.md#the-html-page)).
+`vsec report product-a v1.4.2 --html > report.html`. `vsec diff --html A B`
+writes the same page for a comparison ([diff.md](diff.md#the-html-page)). To
+keep the page and still see the table, write it to a file with `-o`
+([Writing the findings to files](#writing-the-findings-to-files)).
 
 The page is for security engineers deciding what to fix first. Each row
 answers what the vulnerability is, what an attack does, how likely an attack

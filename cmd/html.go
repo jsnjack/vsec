@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -26,17 +29,162 @@ const (
 	formatTSV  = "tsv"
 )
 
-func addFormatFlag(c *cobra.Command, format *string) {
-	c.Flags().StringVar(format, "format", "", "Output format: html (a page to open in a browser) or tsv; default: a table on a terminal, TSV otherwise")
+// outputFlags are the flags that choose the output: --format or --html for
+// what stdout gets, and --output for the files written besides.
+type outputFlags struct {
+	format string
+	html   bool
+	files  []string
 }
 
-func checkFormat(format string) error {
+func addOutputFlags(c *cobra.Command, o *outputFlags) {
+	c.Flags().StringVar(&o.format, "format", "", "Output format: html (a page to open in a browser) or tsv; default: a table on a terminal, TSV otherwise")
+	c.Flags().BoolVar(&o.html, "html", false, "The same as --format html")
+	c.Flags().StringArrayVarP(&o.files, "output", "o", nil, "Also write the findings to `FILE`: FILE.html as the HTML page, FILE.tsv as TSV; repeatable")
+}
+
+// output is what the output flags chose: the format of stdout, and the files
+// to write besides it.
+type output struct {
+	format string
+	files  []outputFile
+}
+
+// outputFile is a file of --output and the format its extension names.
+type outputFile struct {
+	path, format string
+}
+
+// formatNames are formats that vsec or Grype and Syft take, refused as
+// --output names: grype -o json names a format, vsec -o a file.
+var formatNames = map[string]bool{
+	"html": true, "tsv": true, "table": true, "json": true, "csv": true, "sarif": true, "template": true,
+	"cyclonedx": true, "cyclonedx-json": true, "cyclonedx-xml": true, "spdx": true, "spdx-json": true, "spdx-tag-value": true,
+}
+
+// resolve checks the output flags. It runs before anything is scanned, so a
+// mistyped name or a missing directory does not cost a scan.
+func (o outputFlags) resolve() (output, error) {
+	format := o.format
 	switch format {
 	case "", formatHTML, formatTSV:
-		return nil
+	default:
+		return output{}, fmt.Errorf("unknown --format %q: use html or tsv", format)
 	}
-	return fmt.Errorf("unknown --format %q: use html or tsv", format)
+	if o.html {
+		if format == formatTSV {
+			return output{}, fmt.Errorf("--html and --format tsv name different formats: use one of them")
+		}
+		format = formatHTML
+	}
+	out := output{format: format}
+	for _, name := range o.files {
+		f, err := outputFileOf(name)
+		if err != nil {
+			return output{}, err
+		}
+		out.files = append(out.files, f)
+	}
+	return out, nil
 }
+
+// outputFileOf checks a name of --output: its extension names its format and
+// its directory exists.
+func outputFileOf(name string) (outputFile, error) {
+	lower := strings.ToLower(name)
+	if prefix, _, ok := strings.Cut(lower, "="); formatNames[lower] || ok && formatNames[prefix] {
+		return outputFile{}, fmt.Errorf("--output %q: --output takes a file name, such as report.html; --html or --format chooses the format of stdout", name)
+	}
+	f := outputFile{path: name}
+	switch filepath.Ext(lower) {
+	case ".html":
+		f.format = formatHTML
+	case ".tsv":
+		f.format = formatTSV
+	default:
+		return outputFile{}, fmt.Errorf("--output %q: name the file .html for the HTML page or .tsv for TSV", name)
+	}
+	if info, err := os.Stat(name); err == nil && info.IsDir() {
+		return outputFile{}, fmt.Errorf("--output %q is a directory: name a file in it, such as %s", name, filepath.Join(name, "report.html"))
+	}
+	if info, err := os.Stat(filepath.Dir(name)); err != nil || !info.IsDir() {
+		return outputFile{}, fmt.Errorf("--output %q: directory %s does not exist", name, filepath.Dir(name))
+	}
+	return f, nil
+}
+
+// wants reports whether stdout or a file of --output gets format.
+func (o output) wants(format string) bool {
+	if o.format == format {
+		return true
+	}
+	for _, f := range o.files {
+		if f.format == format {
+			return true
+		}
+	}
+	return false
+}
+
+// savedFile is a file of --output and why it could not be written, if it
+// could not.
+type savedFile struct {
+	path string
+	err  error
+}
+
+// saveFiles writes each file of --output with write, before the findings are
+// printed. With tasks, as when the findings go to a pipe, each file is a task
+// line above the result line; on a terminal listSaved names them after the
+// findings, where the paths are easy to click.
+func saveFiles(d *display.Display, files []outputFile, tasks bool, write func(format string, w io.Writer) error) []savedFile {
+	saved := make([]savedFile, len(files))
+	for i, f := range files {
+		var task *display.Task
+		if tasks {
+			task = d.Task("output:"+f.path, f.path)
+		}
+		err := writeFile(f.path, 0o666, func(w io.Writer) error { return write(f.format, w) })
+		saved[i] = savedFile{path: f.path, err: err}
+		switch {
+		case task == nil:
+		case err != nil:
+			task.Fail(err, "")
+		default:
+			task.Done("saved", "format", f.format)
+		}
+	}
+	return saved
+}
+
+// allSaved reports whether every file of --output was written.
+func allSaved(saved []savedFile) bool {
+	for _, f := range saved {
+		if f.err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// listSaved names the files of --output after the findings on a terminal: a
+// link to each written file, and why the others were not written.
+func listSaved(saved []savedFile) error {
+	for _, f := range saved {
+		if f.err != nil {
+			writeStderr(display.Failed, f.path+" not saved: "+f.err.Error())
+			continue
+		}
+		if _, err := fmt.Fprintf(stdout, "  Saved %s\n", fileLink(f.path)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unsavedText is added to the result line when a file of --output could not
+// be written.
+const unsavedText = "a file of --output could not be written"
 
 // writeHTML writes the HTML report to stdout when stdout is redirected. On a
 // terminal it saves the page in the cache directory, opens it in the browser
@@ -75,24 +223,67 @@ func savePage(name string, write func(io.Writer) error) (string, error) {
 		return "", fmt.Errorf("create report directory: %w", err)
 	}
 	path := filepath.Join(dir, reportFileName(name))
-	f, err := os.CreateTemp(dir, ".report-*.html")
-	if err != nil {
+	if err := writeFile(path, 0o600, write); err != nil {
 		return "", fmt.Errorf("write HTML report: %w", err)
 	}
+	return path, nil
+}
+
+// writeFile writes a file through a temporary file in its directory, renamed
+// into place when complete, so a failed or cancelled write keeps an earlier
+// file whole: the shell's > empties it before vsec starts. A new file gets
+// perm less the umask, and an existing one keeps its permissions, as with >.
+// A symbolic link is followed, so the file it names is replaced.
+func writeFile(path string, perm os.FileMode, write func(io.Writer) error) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	info, statErr := os.Stat(path)
+	f, err := createTemp(filepath.Dir(path), "."+filepath.Base(path)+".", perm)
+	if err != nil {
+		return bareError(err)
+	}
 	werr := write(f)
-	if cerr := f.Close(); werr == nil && cerr != nil {
-		werr = fmt.Errorf("write HTML report: %w", cerr)
+	if werr == nil && statErr == nil {
+		werr = f.Chmod(info.Mode().Perm())
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
 	}
 	if werr == nil {
-		if err := os.Rename(f.Name(), path); err != nil {
-			werr = fmt.Errorf("write HTML report: %w", err)
-		}
+		werr = os.Rename(f.Name(), path)
 	}
 	if werr != nil {
 		_ = os.Remove(f.Name())
-		return "", werr
+		return bareError(werr)
 	}
-	return path, nil
+	return nil
+}
+
+// createTemp creates a new file in dir with a random name after prefix. Unlike
+// os.CreateTemp, it creates the file with perm, less the umask.
+func createTemp(dir, prefix string, perm os.FileMode) (*os.File, error) {
+	for range 100 {
+		f, err := os.OpenFile(filepath.Join(dir, prefix+rand.Text()[:10]+".tmp"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
+		}
+	}
+	return nil, fmt.Errorf("no free temporary name in %s", dir)
+}
+
+// bareError drops the path from a file error, which names the temporary file
+// rather than the one being written: "permission denied".
+func bareError(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return le.Err
+	}
+	return err
 }
 
 // showPage opens a saved page in the browser and prints where it is.
@@ -111,7 +302,11 @@ func fileLink(path string) string {
 	if !display.ColorFor(stdout) {
 		return path
 	}
-	u := url.URL{Scheme: "file", Path: path}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	u := url.URL{Scheme: "file", Path: abs}
 	return "\x1b]8;;" + u.String() + "\x1b\\" + path + "\x1b]8;;\x1b\\"
 }
 

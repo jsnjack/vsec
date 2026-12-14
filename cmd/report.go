@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -22,7 +23,7 @@ import (
 )
 
 func reportCommand() *cobra.Command {
-	var format string
+	var flags outputFlags
 	var ecosystems []string
 	cmd := &cobra.Command{
 		Use:   "report <product>@<release>",
@@ -35,17 +36,21 @@ works too.
 On a terminal the findings are printed as a table; otherwise as TSV on stdout,
 with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
---format html writes a page to read in a browser: on a terminal it is saved
-under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.
+--html (or --format html) writes a page to read in a browser: on a terminal it
+is saved under ~/.cache/vsec/reports and opened, otherwise it is written to
+stdout. -o FILE also writes the findings to FILE, whatever stdout gets:
+FILE.html as the page, FILE.tsv as TSV.
 
 --ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and
 counts the open findings it left out. The HTML page keeps every row, filtered.`,
 		Example: `  vsec report shop@v1.4.2
-  vsec report shop@v1.4.2 --format html
+  vsec report shop@v1.4.2 --html
+  vsec report shop@v1.4.2 -o shop-v1.4.2.html -o shop-v1.4.2.tsv
   vsec report shop@v1.4.2 --ecosystem go,python`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(c *cobra.Command, args []string) error {
-			if err := checkFormat(format); err != nil {
+			out, err := flags.resolve()
+			if err != nil {
 				return err
 			}
 			eco, err := ecosystemsOf(ecosystems)
@@ -123,7 +128,7 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 				slog.Warn("read the saved inventories for the Scanned section", "error", err)
 			}
 			page := report.Page{}
-			if format == formatHTML {
+			if out.wants(formatHTML) {
 				if page, err = releasePage(ctx, st, hist, r); err != nil {
 					return err
 				}
@@ -134,16 +139,19 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 				fields = append(fields, "matched", oldest)
 			}
 			// As vsec scan prints the same release: result=warning with open findings.
-			if err := printFindings(newDisplay(), h, list, shown, counts, fields, false, format, product+"-"+release, page); err != nil {
-				return err
+			// A file of --output that could not be written fails the report
+			// after the summary is written.
+			perr := printFindings(newDisplay(), h, list, shown, counts, fields, false, out, product+"-"+release, page)
+			if perr != nil && !errors.Is(perr, ErrReported) {
+				return perr
 			}
 			if err := report.AppendSummary(h, shown); err != nil {
 				slog.Warn("write CI summary", "error", err)
 			}
-			return nil
+			return perr
 		},
 	}
-	addFormatFlag(cmd, &format)
+	addOutputFlags(cmd, &flags)
 	addEcosystemFlag(cmd, &ecosystems)
 	return cmd
 }

@@ -8,7 +8,7 @@ takes ([scan.md](scan.md#targets)):
 vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
 vsec diff github.com/acme/shop@v1.4.1 github.com/acme/shop@v1.4.2
 vsec diff github.com/acme/shop@main .        # the working copy against main
-vsec diff --format html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
+vsec diff --html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
 ```
 
 [TOC]
@@ -74,11 +74,13 @@ changes into the product's.
 
 ### The HTML page
 
-`--format html` writes the comparison as the HTML report's page
+`--html` (or `--format html`) writes the comparison as the HTML report's page
 ([reports.md](reports.md#the-html-report)), with the same rows as the table.
 On a terminal it is saved as `~/.cache/vsec/reports/diff-<A>-<B>.html`,
 named by each side's tag or ref (`diff-v1.4.1-v1.4.2.html`), and opened in
-the browser; otherwise it is written to stdout.
+the browser; otherwise it is written to stdout. `-o diff.html` writes the
+page to a file and keeps the table or the TSV
+([reports.md](reports.md#writing-the-findings-to-files)).
 
 - The header names A and B with their SBOMs, and the data both were matched
   against.

@@ -58,7 +58,7 @@ A target named like a command, such as a directory called update, needs a
 path prefix: vsec ./update.`,
 	Example: `  vsec                                       # the current directory
   vsec github.com/acme/shop@v1.4.2           # the repository at a tag
-  vsec ghcr.io/acme/shop:1.4.2 --format html # one image, as an HTML page
+  vsec ghcr.io/acme/shop:1.4.2 --html        # one image, as an HTML page
   vsec update && vsec rescan                 # the daily job`,
 	Args: notACommand,
 	// Typos up to two letters off, as cobra's own unknown command error.

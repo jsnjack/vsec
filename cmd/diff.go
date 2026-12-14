@@ -18,7 +18,7 @@ import (
 )
 
 func diffCommand() *cobra.Command {
-	var format string
+	var flags outputFlags
 	cmd := &cobra.Command{
 		Use:   "diff A B",
 		Short: "Compare the vulnerabilities of two targets",
@@ -36,26 +36,29 @@ version: an upgrade that still has it leaves it open, with both versions.
 
 On a terminal the comparison is printed as a table. Otherwise, as in CI, it
 is printed as TSV on stdout, one row per vulnerability, with the result as
-logfmt on stderr. --format tsv prints TSV on a terminal too. --format html
-writes the HTML report of the comparison: on a terminal it is saved in the
-cache directory and opened in the browser, otherwise written to stdout.`,
+logfmt on stderr. --format tsv prints TSV on a terminal too. --html (or
+--format html) writes the HTML report of the comparison: on a terminal it is
+saved in the cache directory and opened in the browser, otherwise written to
+stdout. -o FILE also writes the comparison to FILE, whatever stdout gets:
+FILE.html as the page, FILE.tsv as TSV.`,
 		Example: `  vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
   vsec diff github.com/acme/shop@v1.4.1 github.com/acme/shop@v1.4.2
   vsec diff github.com/acme/shop@main .              # the working copy against main
-  vsec diff --format html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'`,
+  vsec diff --html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
-			if err := checkFormat(format); err != nil {
+			out, err := flags.resolve()
+			if err != nil {
 				return err
 			}
-			return runDiff(c.Context(), args[0], args[1], format)
+			return runDiff(c.Context(), args[0], args[1], out)
 		},
 	}
-	addFormatFlag(cmd, &format)
+	addOutputFlags(cmd, &flags)
 	return cmd
 }
 
-func runDiff(ctx context.Context, inputA, inputB, format string) error {
+func runDiff(ctx context.Context, inputA, inputB string, o output) error {
 	d := newDisplay()
 	env, closeEnv, err := environment(ctx, d)
 	if err != nil {
@@ -85,7 +88,7 @@ func runDiff(ctx context.Context, inputA, inputB, format string) error {
 	diff := report.Diff{A: outs[0].Header(nil), B: outs[1].Header(nil), Matched: scan.MatchedText(data.Snapshot, outs[1].Matched)}
 	diff.A.Title, diff.B.Title = cmpTitle(outs[0], targets[0]), cmpTitle(outs[1], targets[1])
 	diff.Changes = report.Compare(outs[0].Findings, outs[1].Findings, outs[0].Versions, outs[1].Versions)
-	return printDiff(d, diff, outs, targets, data.Snapshot.Time, format)
+	return printDiff(d, diff, outs, targets, data.Snapshot.Time, o)
 }
 
 // announceSide names the side about to be scanned above its task lines, on
@@ -98,9 +101,10 @@ func announceSide(d *display.Display, side, input string) {
 }
 
 // printDiff prints a comparison, with the warnings and failures of both
-// sides: a table on a terminal, TSV otherwise, or the HTML page. It returns
-// ErrReported when a side could not be read completely.
-func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, snapshot time.Time, format string) error {
+// sides: a table on a terminal, TSV otherwise, or the HTML page, and writes
+// the files of --output. It returns ErrReported when a side could not be read
+// completely or a file could not be written.
+func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, snapshot time.Time, o output) error {
 	var failures []string
 	for i, out := range outs {
 		for _, w := range out.Warnings {
@@ -117,6 +121,36 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 			diff.B.Notes = sideNotes("B", notes)
 		}
 	}
+	kinds := map[string]string{}
+	for _, out := range outs {
+		maps.Copy(kinds, out.Kinds)
+	}
+	page := report.Page{Generated: time.Now(), Version: Version, Policy: outs[1].Policy, Kinds: kinds}
+	write := func(format string, w io.Writer) error {
+		if format == formatHTML {
+			return report.DiffHTML(w, diff, outs[0].Findings, outs[1].Findings, page)
+		}
+		return report.DiffTSV(w, diff)
+	}
+	interactive := display.Interactive(stdout)
+	saved := saveFiles(d, o.files, !interactive, write)
+	if err := printDiffMain(d, diff, outs, targets, snapshot, o.format, failures, !allSaved(saved), write); err != nil {
+		return err
+	}
+	if interactive {
+		if err := listSaved(saved); err != nil {
+			return err
+		}
+	}
+	if len(failures) > 0 || !allSaved(saved) {
+		return ErrReported
+	}
+	return nil
+}
+
+// printDiffMain prints a comparison to stdout in the format of --format, as
+// printDiff describes.
+func printDiffMain(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, snapshot time.Time, format string, failures []string, unsaved bool, write func(string, io.Writer) error) error {
 	fixed, added, open := diff.Count()
 	mark, text := display.OK, report.DiffText(diff)
 	switch {
@@ -125,58 +159,38 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 	case added > 0:
 		mark = display.Warning
 	}
-	if format == formatHTML {
-		kinds := map[string]string{}
-		for _, out := range outs {
-			maps.Copy(kinds, out.Kinds)
-		}
-		page := report.Page{Generated: time.Now(), Version: Version, Policy: outs[1].Policy, Kinds: kinds}
-		write := func(w io.Writer) error { return report.DiffHTML(w, diff, outs[0].Findings, outs[1].Findings, page) }
-		if display.Interactive(stdout) {
-			closeDisplay(d)
-			path, err := savePage("diff-"+pageName(outs[0], targets[0])+"-"+pageName(outs[1], targets[1]), write)
-			if err != nil {
-				return err
-			}
-			if len(failures) > 0 {
-				text += "; see the failed lines above"
-			}
-			writeStderr(mark, text)
-			if err := showPage(path); err != nil {
-				return err
-			}
-		} else {
-			finish(d, mark, text, "a", diff.A.Title, "b", diff.B.Title, "fixed", fixed, "new", added, "still_open", open,
-				"snapshot", snapshot, "failures", len(failures))
-			if err := write(stdout); err != nil {
-				return err
-			}
+	interactive := display.Interactive(stdout)
+	if format == formatHTML && interactive {
+		closeDisplay(d)
+		path, err := savePage("diff-"+pageName(outs[0], targets[0])+"-"+pageName(outs[1], targets[1]), func(w io.Writer) error { return write(formatHTML, w) })
+		if err != nil {
+			return err
 		}
 		if len(failures) > 0 {
-			return ErrReported
+			text += "; see the failed lines above"
 		}
-		return nil
+		writeStderr(mark, text)
+		return showPage(path)
 	}
-	if format == "" && display.Interactive(stdout) {
+	if format == "" && interactive {
 		closeDisplay(d)
 		if err := report.DiffTerminal(stdout, display.ColorFor(stdout), display.Width(stdout), diff); err != nil {
 			return err
 		}
 		if len(failures) > 0 {
 			writeStderr(display.Failed, "some parts could not be read; see the failed lines above")
-			return ErrReported
 		}
 		return nil
 	}
+	if unsaved && len(failures) == 0 {
+		mark, text = display.Failed, text+" · "+unsavedText
+	}
 	finish(d, mark, text, "a", diff.A.Title, "b", diff.B.Title, "fixed", fixed, "new", added, "still_open", open,
 		"snapshot", snapshot, "failures", len(failures))
-	if err := report.DiffTSV(stdout, diff); err != nil {
-		return err
+	if format == formatHTML {
+		return write(formatHTML, stdout)
 	}
-	if len(failures) > 0 {
-		return ErrReported
-	}
-	return nil
+	return write(formatTSV, stdout)
 }
 
 // cmpTitle names one side of a comparison as it was given, so the two sides

@@ -112,8 +112,10 @@ vsec report <product>@<release>   # open findings of a saved release
 ```
 
 Flags: the standard ones on the root command, `--config`/`-c`,
-`--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` on `scan`,
-`report` and `diff`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report));
+`--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` or `--html` on
+`scan`, `report` and `diff`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report)),
+and `--output`/`-o FILE.html|FILE.tsv` there, to write the findings to a file
+as well ([docs/reports.md](docs/reports.md#writing-the-findings-to-files));
 `--ecosystem` on `scan` and `report`, to show only some ecosystems
 ([docs/reports.md](docs/reports.md#showing-some-ecosystems)); and
 `--as product@version` on `scan`, to save its targets as one release
@@ -165,6 +167,12 @@ vsec reads the logins `podman login` and `docker login` already saved.
   skipping catalogers would save little next to walking the files. The
   output counts the open findings it left out, and the HTML page keeps every
   row with the filter preselected, so a filtered report never looks complete.
+- `--output`/`-o FILE` writes the findings to a file besides stdout, so CI
+  keeps the TSV in its log and the page as an artifact from one scan. The
+  extension names the format, and a format name such as `html` is refused as
+  a file name, because Grype and Syft take `-o FORMAT`. A file is written to
+  a temporary file and renamed, so a failed run keeps the earlier one: `>`
+  empties it before vsec starts.
 - `vsec` without a command is `vsec scan`, built from the same code
   (`cmd.addScan`), because scanning is the common use. A first argument that
   is no existing path and is one or two letters off a command name, such as

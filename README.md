@@ -107,7 +107,7 @@ findings are the ones to answer a customer's report with.
 | Save a release: repository and images | `vsec github.com/acme/app@v1.2.0 'registry.example.com/app/*:v1.2.0' --as app@v1.2.0` | Anywhere | As release `app@v1.2.0` |
 | The same, in CI | `vsec . 'registry.example.com/app/*:v1.2.0' --as app@v1.2.0` | In the checkout of the tag | As release `app@v1.2.0` |
 | What one release fixed and added | `vsec diff 'registry.example.com/app/*:v1.1.0' 'registry.example.com/app/*:v1.2.0'` | Anywhere | Each by digest |
-| A saved release's findings, again | `vsec report app@v1.2.0 --format html` | Anywhere | Reads the store only |
+| A saved release's findings, again | `vsec report app@v1.2.0 --html` | Anywhere | Reads the store only |
 | Whether new advisories affect saved scans | `vsec update && vsec rescan` | Anywhere, daily | Updates the history |
 
 vsec decides what a target is from what was typed alone, by
@@ -118,8 +118,9 @@ error, never a guess. Before a release reads anything large, it prints what
 it will hold, such as `github.com/acme/app at 86001d6 · 12 images`.
 
 `vsec` alone scans the current directory and prints the findings: a table on
-a terminal, TSV otherwise. `--format html` on `scan` and `report` writes the
-HTML report instead, and `--format tsv` prints TSV on a terminal too. The root
+a terminal, TSV otherwise. `--html` on `scan`, `report` and `diff` writes the
+HTML report instead, `--format tsv` prints TSV on a terminal too, and
+`-o FILE.html` or `-o FILE.tsv` writes the findings to a file as well. The root
 command also takes `--config`/`-c`, `--debug`/`-d`, `--trace` and `--version`;
 `--debug` also shows the warnings of Syft, Grype and stereoscope, and `--trace`
 records all their messages.
@@ -237,7 +238,7 @@ a data source that failed to update and an image that could not be read.
 ```bash
 vsec update && vsec rescan > new-findings.tsv
 vsec . "registry.example.com/project/*-production:$TAG" --as "product-a@$TAG" > findings.tsv
-vsec report "product-a@$TAG" --format html > findings.html
+vsec report "product-a@$TAG" -o findings.html
 ```
 
 Keep the store and the archive on a persistent disk: the first Fedora sync

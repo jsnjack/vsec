@@ -27,6 +27,7 @@ ok task=plan reads="github.com/acme/app at aaa2dfb · 20 images" images=20 files
 ok task=image:registry.example.com/app/web-production:v1.4.2 digest=sha256:8f4c… sbom=archive inventory=image:sha256:8f4c… archive=~/.local/share/vsec/archive/images/sha256-8f4c… saved_at=2026-12-09T15:17:14Z duration=0.1s
 ok task=matching findings=866 sboms=20 snapshot=2026-12-08T12:40:00Z new=2 gone=1 duration=9.3s
 ok task=release product=app release=v1.4.2 commit=aaa2dfb… images=20 artifacts=0 duration=48s
+ok task=output:findings.html format=html duration=0.1s
 failed task=image:gateway error="401 unauthorized" fix="run podman login registry.example.com" duration=0.3s
 warning msg="Fedora 43: no data, Grype's Fedora data used instead; run vsec update, then vsec rescan"
 progress task=image:worker done=112 total=193 unit=MB status=cataloguing elapsed=30s
@@ -74,7 +75,7 @@ result=ok a="registry.example.com/app/*:v1.4.1" b="registry.example.com/app/*:v1
 The task lines of both sides come first, A's then B's; the line that names
 each side before its tasks is printed on a terminal only, so every line
 starts with its status.
-With `--format html` the same line ends the run and stdout holds the page
+With `--html` the same line ends the run and stdout holds the page
 instead of TSV.
 
 ## stdout TSV
@@ -140,11 +141,12 @@ vsec "github.com/acme/product-a@$TAG" "registry.example.com/project/*-production
 Binaries the job built are named as files: add `dist/cli_linux_amd64` to
 either command.
 
-For a page to keep as a build artifact, add `--format html`; it writes the
-HTML report to stdout instead of TSV ([reports.md](reports.md#the-html-report)):
+For a page to keep as a build artifact, add `-o findings.html`: vsec writes
+the HTML report to the file and still prints the TSV on stdout
+([reports.md](reports.md#writing-the-findings-to-files)):
 
 ```
-vsec report "product-a@$TAG" --format html > findings.html
+vsec report "product-a@$TAG" -o findings.html
 ```
 
 Registry credentials come from `podman login` with a pull-only robot account

@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path"
@@ -53,8 +55,10 @@ On a terminal the findings are printed as a table. Otherwise, as in CI, they
 are printed as TSV on stdout, progress and the result as logfmt on stderr, and
 a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
---format html writes a page to read in a browser: on a terminal it is saved
-under ~/.cache/vsec/reports and opened, otherwise it is written to stdout.
+--html (or --format html) writes a page to read in a browser: on a terminal it
+is saved under ~/.cache/vsec/reports and opened, otherwise it is written to
+stdout. -o FILE also writes the findings to FILE, whatever stdout gets:
+FILE.html as the page, FILE.tsv as TSV.
 
 --ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and
 counts the open findings it left out. It changes the output only: the scan
@@ -66,6 +70,7 @@ reads and saves everything. The HTML page keeps every row, filtered.`,
   vsec scan github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2
   vsec scan . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2   # in CI, in the checkout
   vsec scan registry.example.com/shop/web:v1.4.2 --ecosystem rpm      # OS packages only
+  vsec scan registry.example.com/shop/web:v1.4.2 -o web.html          # the table, and the page in web.html
   vsec scan /                                       # the running system`,
 	}
 	addScan(cmd)
@@ -75,10 +80,12 @@ reads and saves everything. The HTML page keeps every row, filtered.`,
 // addScan makes c scan its arguments as targets, with scan's flags. Both
 // vsec scan and vsec without a command use it, so they cannot drift apart.
 func addScan(c *cobra.Command) {
-	var format, as string
+	var flags outputFlags
+	var as string
 	var ecosystems []string
 	c.RunE = func(c *cobra.Command, args []string) error {
-		if err := checkFormat(format); err != nil {
+		out, err := flags.resolve()
+		if err != nil {
 			return err
 		}
 		eco, err := ecosystemsOf(ecosystems)
@@ -88,14 +95,14 @@ func addScan(c *cobra.Command) {
 		if len(args) == 0 {
 			args = []string{"."}
 		}
-		return runScan(c.Context(), args, format, as, eco)
+		return runScan(c.Context(), args, out, as, eco)
 	}
-	addFormatFlag(c, &format)
+	addOutputFlags(c, &flags)
 	c.Flags().StringVar(&as, "as", "", "Save the targets as one release, product@version")
 	addEcosystemFlag(c, &ecosystems)
 }
 
-func runScan(ctx context.Context, inputs []string, format, as string, ecosystems []string) error {
+func runScan(ctx context.Context, inputs []string, o output, as string, ecosystems []string) error {
 	d := newDisplay()
 	product, version := "", ""
 	if as != "" {
@@ -159,14 +166,17 @@ func runScan(ctx context.Context, inputs []string, format, as string, ecosystems
 		name = path.Base(name)
 	}
 	page := report.Page{Generated: time.Now(), Version: Version, Policy: out.Policy}
-	if format == formatHTML && out.Saved {
+	if o.wants(formatHTML) && out.Saved {
 		if page, err = savedPage(ctx, env, out); err != nil {
 			return fail(d, "Scan", err)
 		}
 	}
 	page.Kinds = out.Kinds
-	if err := printFindings(d, header, out.Findings, shown, c, fields, len(out.Failures) > 0, format, name, page); err != nil {
-		return err
+	// A file of --output that could not be written fails the scan after
+	// everything else is printed.
+	perr := printFindings(d, header, out.Findings, shown, c, fields, len(out.Failures) > 0, o, name, page)
+	if perr != nil && !errors.Is(perr, ErrReported) {
+		return perr
 	}
 	// What to run next, for a person: CI has its command already.
 	if d.Live() {
@@ -178,7 +188,7 @@ func runScan(ctx context.Context, inputs []string, format, as string, ecosystems
 	if err := report.AppendSummary(header, shown); err != nil {
 		slog.Warn("write CI summary", "error", err)
 	}
-	if len(out.Failures) > 0 {
+	if perr != nil || len(out.Failures) > 0 {
 		return ErrReported
 	}
 	return nil
@@ -207,8 +217,34 @@ func savedPage(ctx context.Context, env *scan.Env, out *scan.Outcome) (report.Pa
 // as a logfmt line on stderr. --format html writes the HTML report instead,
 // named after name; --format tsv prints TSV on a terminal too. The table and
 // the TSV hold shown, the findings in the ecosystems of --ecosystem; the HTML
-// page holds all of list and opens with those ecosystems selected.
-func printFindings(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed bool, format, name string, page report.Page) error {
+// page holds all of list and opens with those ecosystems selected. Each file
+// of --output gets the same in the format its name gives; when one cannot be
+// written, printFindings still prints the findings and returns ErrReported.
+func printFindings(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed bool, out output, name string, page report.Page) error {
+	interactive := display.Interactive(stdout)
+	saved := saveFiles(d, out.files, !interactive, func(format string, w io.Writer) error {
+		if format == formatHTML {
+			return report.HTML(w, h, list, page)
+		}
+		return report.TSV(w, shown)
+	})
+	if err := printMain(d, h, list, shown, c, fields, failed, !allSaved(saved), out.format, name, page); err != nil {
+		return err
+	}
+	if interactive {
+		if err := listSaved(saved); err != nil {
+			return err
+		}
+	}
+	if !allSaved(saved) {
+		return ErrReported
+	}
+	return nil
+}
+
+// printMain prints the findings to stdout in the format of --format, as
+// printFindings describes.
+func printMain(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed, unsaved bool, format, name string, page report.Page) error {
 	if format == formatHTML && display.Interactive(stdout) {
 		closeDisplay(d)
 		return writeHTML(h, list, page, name, failed)
@@ -227,6 +263,8 @@ func printFindings(d *display.Display, h report.Header, list, shown []findings.F
 	switch {
 	case failed:
 		mark, text = display.Failed, text+" · some parts could not be read"
+	case unsaved:
+		mark, text = display.Failed, text+" · "+unsavedText
 	case c.Open > 0:
 		mark = display.Warning
 	}
