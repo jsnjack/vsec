@@ -328,3 +328,37 @@ func TestMergeRPMInstalledPackage(t *testing.T) {
 		}
 	})
 }
+
+// Software found inside a third-party RPM is no language package the RPM
+// installs: no distribution's data names the RPM, so no rule for RPMs sets
+// its findings aside, with Fedora data or without, and they keep the RPM.
+func TestMergeThirdPartyRPM(t *testing.T) {
+	nginx := Finding{Ecosystem: inventory.Binary, Package: "nginx", Version: "1.31.9", ID: "CVE-2026-132779", Matchers: []string{MatcherGrype},
+		Paths: []string{"/usr/bin/nginx"}, RPM: "nginx-custom", ThirdPartyRPM: true}
+	pkgs := []inventory.Package{{Ecosystem: inventory.RPM, Name: "nginx-custom", Version: "1.31.9-1.fc44"}}
+	for _, fedoraData := range []bool{true, false} {
+		res := Merge(Input{Packages: pkgs, ThirdParty: []Finding{nginx}, FedoraData: fedoraData})
+		if len(res.Findings) != 1 || res.Findings[0].RPM != "nginx-custom" || !res.Findings[0].ThirdPartyRPM || len(res.SetAside) != 0 {
+			t.Errorf("Fedora data %v: findings %+v, set aside %+v", fedoraData, res.Findings, res.SetAside)
+		}
+	}
+}
+
+// A language package a third-party RPM installs stays without Fedora data,
+// as on another distribution: no finding of the RPM stands for it.
+func TestMergeThirdPartyRPMPackage(t *testing.T) {
+	const path = "/opt/app/node_modules/tar/package.json"
+	pkgs := []inventory.Package{
+		{Ecosystem: inventory.RPM, Name: "app", Version: "2.0-1"},
+		{Ecosystem: inventory.NPM, Name: "tar", Version: "7.5.11", RPM: "app", Paths: []string{path}},
+	}
+	tar := Finding{Ecosystem: inventory.NPM, Package: "tar", Version: "7.5.11", ID: "CVE-2026-59873", Matchers: []string{MatcherGrype}, Paths: []string{path}}
+	res := Merge(Input{Packages: pkgs, Grype: []Finding{tar}, ThirdPartyRPMs: map[string]bool{"app": true}})
+	if len(res.Findings) != 1 || res.Findings[0].RPM != "app" || !res.Findings[0].ThirdPartyRPM || res.OwnedByRPM != 0 {
+		t.Errorf("findings %+v, owned by RPM %d", res.Findings, res.OwnedByRPM)
+	}
+	res = Merge(Input{Packages: pkgs, Grype: []Finding{tar}})
+	if len(res.Findings) != 0 || res.OwnedByRPM != 1 {
+		t.Errorf("the distribution's RPM: findings %+v, want it dropped", res.Findings)
+	}
+}

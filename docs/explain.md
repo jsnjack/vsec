@@ -74,6 +74,24 @@ language package.
   it: vsec says it is known but cannot tell.
 - A package Syft does not catalogue, such as a binary built without
   version information. The inventory is the limit, as for `vsec scan`.
+- Software inside an RPM the distribution did not build that vsec does not
+  identify ([inventory.md](inventory.md#third-party-rpms)). No
+  distribution's data names such an RPM, so an all-clear for places that
+  have one adds which RPMs, and a section lists what vsec found inside each
+  and checked:
+
+  ```
+    Third-party RPMs · 2 images · no distribution's data names them
+      nginx-custom 1.31.9-1.fc44 (no vendor, not Fedora Project)
+        checked: luajit2 2.1-20261023, nginx 1.31.9, njs 1.0.2; its other files are not checked
+        in proxy, web
+
+    ✓ CVE-2026-12345 affects none of 12 images: 12 ship a version outside the affected range; only the software vsec found inside the third-party RPM nginx-custom in 2 images is checked
+  ```
+
+  The result is marked `!` when vsec found nothing it knows inside such an
+  RPM, or did not read it, as for an image saved before vsec read
+  third-party RPMs that the registry no longer has.
 
 ## Output
 
@@ -110,7 +128,7 @@ vulnerability location verdict ecosystem package version why source range fixed_
 and stderr ends with
 
 ```
-result=ok vulnerability=CVE-2026-12345 target=registry.example.com/shop/*:v1.4.2 found=true open=0 set_aside=0 not_affected=0 fixed=12 not_named=0 failures=0 snapshot=…
+result=ok vulnerability=CVE-2026-12345 target=registry.example.com/shop/*:v1.4.2 found=true open=0 set_aside=0 not_affected=0 fixed=12 not_named=0 third_party_rpms=0 failures=0 snapshot=…
 ```
 
 The exit status is 0 also when the vulnerability is open, and 1 on any

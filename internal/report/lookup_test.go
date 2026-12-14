@@ -53,7 +53,7 @@ func TestPackedLookup(t *testing.T) {
 		Records: []findings.Record{record("web", "qs", "CVE-2026-1"), record("api", "qs", "CVE-2026-1"), record("web", "ws", "GHSA-aaaa-bbbb-cccc", "CVE-2026-2")},
 	}
 	list := []findings.Finding{{Location: "web", Ecosystem: "npm", Package: "ws", Version: "1.0.0", ID: "CVE-2026-2", Shipped: true}}
-	packed, err := packedLookup(p, list)
+	packed, err := packedLookup(p, list, "images")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestPackedLookup(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("lookup %+v\nwant %+v", got, want)
 	}
-	if packed, err := packedLookup(Page{Kinds: p.Kinds}, list); packed != "" || err != nil {
+	if packed, err := packedLookup(Page{Kinds: p.Kinds}, list, "images"); packed != "" || err != nil {
 		t.Errorf("a scan without evidence packs %q, %v", packed, err)
 	}
 }
@@ -107,5 +107,22 @@ func TestPageLookupHelpers(t *testing.T) {
 	wantQuoted := []string{".", "'registry.example.com/shop/*:v1.4.2'", `'it'\''s'`, "github.com/acme/shop@v1.4.2"}
 	if !reflect.DeepEqual(got.IDs, wantIDs) || !reflect.DeepEqual(got.Quoted, wantQuoted) {
 		t.Errorf("ids %q quoted %q\nwant %q %q", got.IDs, got.Quoted, wantIDs, wantQuoted)
+	}
+}
+
+// The page qualifies an all-clear for places with third-party RPMs as vsec
+// explain does, as a warning when one was not read inside.
+func TestLookupThirdParty(t *testing.T) {
+	p := Page{Kinds: map[string]string{"web": "image"}, Records: []findings.Record{record("web", "qs", "CVE-2026-1")}}
+	if l := lookupOf(p, nil, "images"); l.ThirdParty != "" || l.Unsure {
+		t.Errorf("without third-party RPMs: %q %v", l.ThirdParty, l.Unsure)
+	}
+	p.ThirdParty = []ThirdPartyRPM{{Location: "web", Name: "nginx-custom", Checked: []string{"nginx 1.31.9"}}}
+	if l := lookupOf(p, nil, "images"); l.ThirdParty != "only the software vsec found inside the third-party RPM nginx-custom in 1 image is checked" || l.Unsure {
+		t.Errorf("read: %q %v", l.ThirdParty, l.Unsure)
+	}
+	p.ThirdParty[0].Unread = "saved before"
+	if l := lookupOf(p, nil, "images"); !l.Unsure {
+		t.Errorf("not read: %q %v, want a warning", l.ThirdParty, l.Unsure)
 	}
 }

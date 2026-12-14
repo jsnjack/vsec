@@ -23,8 +23,16 @@ type Input struct {
 	// build, in another (fedora.Matcher.FixedElsewhere).
 	FedoraFixed []Finding
 	Govuln      []Finding
-	FedoraData  bool     // the Fedora matcher had data for the image's release
-	NotShipped  []string // globs of files whose packages are not shipped
+	// ThirdParty are Grype's matches of software found inside RPMs the
+	// distribution did not build (ThirdPartyRPM): no distribution's data
+	// names those RPMs, so no rule for RPMs sets them aside.
+	ThirdParty []Finding
+	// ThirdPartyRPMs names the RPMs the distribution did not build. Without
+	// Fedora data a language package an RPM owns is dropped, as the RPM's
+	// findings stand for it; such an RPM has none, so its packages stay.
+	ThirdPartyRPMs map[string]bool
+	FedoraData     bool     // the Fedora matcher had data for the image's release
+	NotShipped     []string // globs of files whose packages are not shipped
 	// TestOnly are packages a file lists only for development and tests: Go
 	// modules a go.mod does not require and npm development dependencies. They
 	// are not shipped from that file.
@@ -56,7 +64,7 @@ func Merge(in Input) Result {
 	var all []Finding
 	var grypeRPM []Finding
 	for _, f := range in.Grype {
-		if rpm := owned.any(f); rpm != "" && (!in.FedoraData || named(rpm, f)) {
+		if rpm := owned.any(f); rpm != "" && ((!in.FedoraData && !in.ThirdPartyRPMs[rpm]) || named(rpm, f)) {
 			res.OwnedByRPM++
 			res.SetAside = append(res.SetAside, SetAside{Finding: f, Reason: asideOwnedByRPM(rpm, in.FedoraData)})
 			continue
@@ -72,6 +80,7 @@ func Merge(in Input) Result {
 	res.CrossCheck = crossCheck(grypeRPM, fedora)
 	all = append(all, fedora...)
 	all = append(all, in.Govuln...)
+	all = append(all, in.ThirdParty...)
 	testOnly := map[string]bool{}
 	for _, m := range in.TestOnly {
 		testOnly[m.File+"\x00"+pkgKey(m.Ecosystem, m.Module, m.Version)] = true
@@ -85,7 +94,10 @@ func Merge(in Input) Result {
 	}
 	res.Findings = dedupe(all)
 	for i := range res.Findings {
-		res.Findings[i].RPM = owned.all(res.Findings[i])
+		if f := &res.Findings[i]; !f.ThirdPartyRPM {
+			f.RPM = owned.all(*f)
+			f.ThirdPartyRPM = f.RPM != "" && in.ThirdPartyRPMs[f.RPM]
+		}
 	}
 	return res
 }

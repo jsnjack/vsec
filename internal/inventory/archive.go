@@ -35,9 +35,14 @@ const (
 	// ChangelogFile holds the CVE ids that the changelog of each RPM that owns
 	// language packages names, as {"nodejs22-npm": ["CVE-2026-9496"]}.
 	ChangelogFile = "rpm-changelogs.json"
+	// ThirdPartyFile holds the RPMs the image's distribution did not build
+	// and what vsec identified inside them (ThirdParty). An inventory saved
+	// before vsec read them gets it added once (AddFile).
+	ThirdPartyFile = "third-party-rpms.json"
 )
 
-// Archive stores inventories on disk. An inventory, once written, never changes.
+// Archive stores inventories on disk. An inventory, once written, never
+// changes, except that a file a later vsec takes may be added once (AddFile).
 type Archive struct {
 	dir string
 }
@@ -79,6 +84,9 @@ type Manifest struct {
 	// require them, and npm development dependencies.
 	TestOnly []ModuleRef `json:"test_only,omitempty"`
 	Dir      string      `json:"-"` // absolute directory
+	// Unread says why a file a later vsec takes, such as ThirdPartyFile,
+	// could not be added now; it is not saved.
+	Unread string `json:"-"`
 }
 
 // ImageID returns the inventory id of an image.
@@ -288,6 +296,64 @@ func (a *Archive) save(ctx context.Context, dir string, m Manifest, files map[st
 	done = true
 	m.Dir = dir
 	return &m, nil
+}
+
+// AddFile adds a file to a saved inventory that lacks it, such as the
+// third-party RPMs of an image saved before vsec read them, and lists it in
+// the manifest. The file is written first and the manifest last, each to a
+// temporary file that is renamed into place, so a reader sees either the
+// old manifest or one whose file is whole. A file the manifest already lists
+// is kept as it is.
+func (a *Archive) AddFile(ctx context.Context, m *Manifest, name string, data []byte) (*Manifest, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("add %s to %s: %w", name, m.ID, err)
+	}
+	current, err := readManifest(m.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil {
+		return nil, fmt.Errorf("add %s to %s: the inventory is not in the archive", name, m.ID)
+	}
+	if current.Has(name) {
+		current.Location = m.Location
+		return current, nil
+	}
+	if err := writeAtomic(filepath.Join(m.Dir, filepath.FromSlash(name)), data); err != nil {
+		return nil, fmt.Errorf("add %s to %s: %w", name, m.ID, err)
+	}
+	sum := sha256.Sum256(data)
+	current.Files = append(current.Files, FileHash{Name: name, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))})
+	sort.Slice(current.Files, func(i, j int) bool { return current.Files[i].Name < current.Files[j].Name })
+	manifest, err := json.MarshalIndent(current, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode manifest: %w", err)
+	}
+	if err := writeAtomic(filepath.Join(m.Dir, ManifestFile), append(manifest, '\n')); err != nil {
+		return nil, fmt.Errorf("add %s to %s: %w", name, m.ID, err)
+	}
+	current.Location = m.Location
+	return current, nil
+}
+
+// writeAtomic writes data to a temporary file beside path and renames it
+// into place.
+func writeAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".new-")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(data); err != nil {
+		return errors.Join(err, f.Close(), os.Remove(tmp))
+	}
+	if err := f.Close(); err != nil {
+		return errors.Join(err, os.Remove(tmp))
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return errors.Join(err, os.Remove(tmp))
+	}
+	return nil
 }
 
 // ReleaseImage is one image of a release.

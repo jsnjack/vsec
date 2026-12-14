@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -51,6 +52,9 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 	// registry, which may have deleted the image since.
 	if digest := refDigest(ref); digest != "" {
 		if m, err := archivedImage(env, digest, name); err != nil || m != nil {
+			if err == nil {
+				m, err = completeImage(ctx, env, m, ref, nil, task)
+			}
 			return m, m != nil, err
 		}
 	}
@@ -60,6 +64,9 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 		return nil, false, err
 	}
 	if m, err := archivedImage(env, img.Digest, name); err != nil || m != nil {
+		if err == nil {
+			m, err = completeImage(ctx, env, m, ref, img, task)
+		}
 		return m, m != nil, err
 	}
 	if total, err = registry.Size(img.Image); err != nil {
@@ -91,6 +98,63 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 		return nil, false, err
 	}
 	return m, false, nil
+}
+
+// completeImage adds to an image inventory saved by an earlier vsec what
+// this one takes too: the RPMs the distribution did not build and what is
+// inside them. The SBOM lists the RPMs; what is inside is read from the
+// image, from the registry and the layer cache, only when there are any.
+// An image the registry no longer has keeps its inventory as it was, with
+// m.Unread saying why: the scan matches what it has. img is the image when
+// the caller resolved it already.
+func completeImage(ctx context.Context, env *Env, m *inventory.Manifest, ref string, img *registry.Image, task *display.Task) (*inventory.Manifest, error) {
+	if m.Has(inventory.ThirdPartyFile) {
+		return m, nil
+	}
+	data, err := m.File(inventory.SBOMFile)
+	if err != nil {
+		return nil, err
+	}
+	s, err := engine.ReadSBOM(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("read SBOM of %s: %w", m.ID, err)
+	}
+	t := s.ThirdParty()
+	if len(t.RPMs) > 0 {
+		read, err := readThirdParty(ctx, env, m, ref, img, s, task)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			slog.Debug("read third-party RPMs", "image", ref, "error", err)
+			m.Unread = err.Error()
+			return m, nil
+		}
+		t = *read
+	}
+	enc, err := json.Marshal(t)
+	if err != nil {
+		return nil, err
+	}
+	return env.Archive.AddFile(ctx, m, inventory.ThirdPartyFile, enc)
+}
+
+// readThirdParty reads what is inside the third-party RPMs of a saved image.
+func readThirdParty(ctx context.Context, env *Env, m *inventory.Manifest, ref string, img *registry.Image, s *engine.SBOM, task *display.Task) (*inventory.ThirdParty, error) {
+	if img == nil {
+		if env.Registry == nil {
+			return nil, errors.New("no registry access")
+		}
+		task.Status("resolving")
+		var err error
+		if img, err = env.Registry.Resolve(ctx, ref, func(int64) {}); err != nil {
+			return nil, err
+		}
+	}
+	if img.Digest != m.Digest {
+		return nil, fmt.Errorf("%s now names %s, not the saved %s", ref, shortDigest(img.Digest), shortDigest(m.Digest))
+	}
+	return engine.IdentifyThirdParty(ctx, img.Image, ref, img.Digest, s, task.Status)
 }
 
 // digestPart matches the digest at the end of an image reference.
@@ -148,6 +212,11 @@ func imageFiles(ctx context.Context, s *engine.SBOM, bins []engine.GoBinary, man
 		}
 		files[inventory.ChangelogFile] = data
 	}
+	data, err := json.Marshal(s.ThirdParty())
+	if err != nil {
+		return nil, err
+	}
+	files[inventory.ThirdPartyFile] = data
 	if len(bins) > 0 {
 		task.Status("extracting Go binaries")
 		man.Binaries = map[string]string{}

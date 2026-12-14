@@ -10,6 +10,7 @@ history; an unsaved scan only prints its findings.
 | Fedora matcher (`internal/fedora`) | Fedora RPM | Fedora advisory store | Primary for Fedora |
 | govulncheck (`internal/govuln`) | Go | Go vulnerability database mirror | Decides whether vulnerable code is present |
 | Vendored (`internal/vendored`) | Whatever the `[[vendored]]` entries map to | Grype database | The mapped packages go through Grype |
+| Third-party RPMs (`internal/engine`) | Software found inside RPMs the distribution did not build | Grype database, NVD's CPEs | The found software goes through Grype |
 
 ## Grype
 
@@ -45,6 +46,27 @@ history; an unsaved scan only prints its findings.
 - Grype's fixed versions of Go modules lack the `v` (`1.2.7`); vsec writes
   them as Go and govulncheck do: `v1.2.7`, and `go1.27.5` for the standard
   library.
+
+## Third-party RPMs
+
+The software found inside an RPM the distribution did not build
+([inventory.md](inventory.md#third-party-rpms)) goes through Grype as binary
+packages with CPEs, like vendored files, so the stock matcher reads NVD's
+ranges. Grype compares the version a CPE carries, so OpenResty's luajit2
+`2.1-20261023` is compared with its date-named releases, and the same build
+as LuaJIT `2.1.1792727891` with LuaJIT's.
+
+- No rule for RPMs sets these findings aside (`findings.Input.ThirdParty`):
+  no distribution's data names such an RPM, and no one backports into it.
+- A finding names its RPM and is marked third-party: "in third-party RPM
+  nginx-custom, fixed upstream in 1.31.10". Unlike a language package a
+  distribution's RPM installs, it has a fix route, the step to the release
+  the RPM is rebuilt from.
+- The data label is NVD, as for any CPE match.
+- Checked on 2026-12-14 with the 24 images of a release, one of which ships
+  nginx 1.31.9 in its own RPM: the scan gained CVE-2026-132779 on that nginx
+  in the two images that have it, and nothing else. Grype's CLI and Trivy
+  report neither; Trivy matches no Fedora RPM at all.
 
 ## Fedora matcher
 
@@ -151,6 +173,8 @@ to the golang/vulndb issue that the GO id is numbered after
   host 2 of 164 such findings, python3-crypto's patches from 2017 and 2018,
   whose changelog entries Fedora has trimmed. Inventories saved before vsec
   read changelogs lack that evidence.
+- Software found inside a third-party RPM is not such a package: see
+  [Third-party RPMs](#third-party-rpms).
 - Later: accepted risks are applied last; the finding stays, with state
   "accepted" or "not affected" and a reference to the risk entry.
 

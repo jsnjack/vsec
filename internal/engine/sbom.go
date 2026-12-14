@@ -35,7 +35,8 @@ import (
 // SBOM is a Syft SBOM: what one directory, image or file contains.
 type SBOM struct {
 	s          *sbom.SBOM
-	changelogs map[string][]string // CVE ids each RPM's changelog names, for the RPMs that own language packages
+	changelogs map[string][]string   // CVE ids each RPM's changelog names, for the RPMs that own language packages
+	thirdParty *inventory.ThirdParty // the RPMs the distribution did not build and what is inside them, when taken now
 }
 
 // Changelogs returns the CVE ids that each RPM's changelog names, for the RPMs
@@ -191,28 +192,41 @@ type GoBinary struct {
 // binary it lists into binDir. ref is recorded in the SBOM; status receives the
 // current step.
 func CatalogImage(ctx context.Context, img v1.Image, ref, digest, binDir, version string, status func(string)) (*SBOM, []GoBinary, error) {
+	src, cleanup, err := openImage(ctx, img, ref, digest, status)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cleanup()
+	defer src.close(ctx)
+	return catalogSource(ctx, src, ref, binDir, version, status)
+}
+
+// openImage reads an image's layers into a Syft source. The caller closes
+// the source and then calls cleanup, which removes the unpacked layers.
+func openImage(ctx context.Context, img v1.Image, ref, digest string, status func(string)) (*syftSource, func(), error) {
 	repoDigest, err := repoDigestOf(ref, digest)
 	if err != nil {
 		return nil, nil, err
 	}
 	tmp := file.NewTempDirGenerator("vsec")
-	defer func() {
+	cleanup := func() {
 		if err := tmp.Cleanup(); err != nil {
 			traceErr("remove image temporary files", err)
 		}
-	}()
+	}
 	contentDir, err := tmp.NewDirectory("image")
 	if err != nil {
+		cleanup()
 		return nil, nil, fmt.Errorf("create image directory: %w", err)
 	}
 	simg := image.New(img, tmp, contentDir, image.WithTags(ref), image.WithRepoDigests(repoDigest), image.WithManifestDigest(digest))
 	status("reading layers")
 	if err := simg.Read(ctx); err != nil {
-		return nil, nil, errors.Join(fmt.Errorf("read image %s: %w", ref, err), simg.Cleanup())
+		err = errors.Join(fmt.Errorf("read image %s: %w", ref, err), simg.Cleanup())
+		cleanup()
+		return nil, nil, err
 	}
-	src := &syftSource{Source: stereoscopesource.New(simg, stereoscopesource.ImageConfig{Reference: ref})}
-	defer src.close(ctx)
-	return catalogSource(ctx, src, ref, binDir, version, status)
+	return &syftSource{Source: stereoscopesource.New(simg, stereoscopesource.ImageConfig{Reference: ref})}, cleanup, nil
 }
 
 // repoDigestOf writes an image's repository digest, such as
@@ -245,6 +259,9 @@ func catalogSource(ctx context.Context, src *syftSource, name, binDir, version s
 		return nil, nil, fmt.Errorf("open files of %s: %w", name, err)
 	}
 	if out.changelogs, err = rpmChangelogs(ctx, s, resolverOpener(resolver)); err != nil {
+		return nil, nil, fmt.Errorf("catalogue %s: %w", name, err)
+	}
+	if out.thirdParty, err = identifyThirdParty(ctx, s, resolver, nil); err != nil {
 		return nil, nil, fmt.Errorf("catalogue %s: %w", name, err)
 	}
 	paths := out.GoBinaries()

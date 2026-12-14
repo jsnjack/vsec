@@ -19,6 +19,7 @@ import (
 	"github.com/anchore/grype/grype/pkg"
 	"github.com/anchore/grype/grype/version"
 	"github.com/anchore/grype/grype/vulnerability"
+	"github.com/anchore/syft/syft/cpe"
 	"github.com/anchore/syft/syft/file"
 	syftpkg "github.com/anchore/syft/syft/pkg"
 	"github.com/anchore/syft/syft/sbom"
@@ -287,8 +288,9 @@ func GoReleaseVersion(v string) string {
 }
 
 // MatchPackages matches packages that no cataloguer found, such as vendored
-// files: each becomes a package in a small SBOM that goes through Grype. With
-// keep, it also returns the records that name them, as Records does.
+// files or software inside a third-party RPM: each becomes a package in a
+// small SBOM that goes through Grype. With keep, it also returns the records
+// that name them, as Records does.
 func (d *DB) MatchPackages(ctx context.Context, pkgs []inventory.Package, location string, keep func([]string) bool) ([]findings.Finding, []findings.Record, error) {
 	coll := syftpkg.NewCollection()
 	for _, p := range pkgs {
@@ -300,6 +302,20 @@ func (d *DB) MatchPackages(ctx context.Context, pkgs []inventory.Package, locati
 			sp.Type, sp.Language = syftpkg.PythonPkg, syftpkg.Python
 		case inventory.Go:
 			sp.Type, sp.Language = syftpkg.GoModulePkg, syftpkg.Go
+		case inventory.Binary:
+			if len(p.CPEs) == 0 {
+				return nil, nil, fmt.Errorf("vendored %s: ecosystem %q is not supported; use npm, python or go", p.Name, p.Ecosystem)
+			}
+			// Software found inside a third-party RPM: Grype's stock
+			// matcher reads NVD's data by its CPEs.
+			sp.Type = syftpkg.BinaryPkg
+			for _, c := range p.CPEs {
+				parsed, err := cpe.New(c, cpe.DeclaredSource)
+				if err != nil {
+					return nil, nil, fmt.Errorf("%s: %w", p.Name, err)
+				}
+				sp.CPEs = append(sp.CPEs, parsed)
+			}
 		default:
 			return nil, nil, fmt.Errorf("vendored %s: ecosystem %q is not supported; use npm, python or go", p.Name, p.Ecosystem)
 		}

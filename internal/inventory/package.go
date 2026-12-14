@@ -47,6 +47,50 @@ type Package struct {
 	Paths     []string // files the package was found in
 	RPM       string   // the RPM that owns a language package's files, such as nodejs22-npm; "" for none
 	Shipped   bool     // false for test, dev and build-only packages
+	CPEs      []string // for software identified inside a third-party RPM: the CPEs NVD's data names it by
+}
+
+// ThirdParty lists the RPMs of an image that its distribution did not build,
+// such as one a product builds from upstream sources, and the software vsec
+// identified inside them. Distribution data names only the distribution's
+// own RPMs, so nothing else matches such an RPM.
+type ThirdParty struct {
+	Vendor string          `json:"distribution_vendor"` // the vendor of the distribution's own RPMs, such as Fedora Project
+	RPMs   []ThirdPartyRPM `json:"rpms"`
+	// Unread is set for an inventory saved before vsec read what is inside
+	// such RPMs: Inside is then empty.
+	Unread bool `json:"-"`
+}
+
+// ThirdPartyRPM is one RPM its image's distribution did not build.
+type ThirdPartyRPM struct {
+	Name    string       `json:"name"`
+	Version string       `json:"version"` // version-release
+	Vendor  string       `json:"vendor,omitempty"`
+	Inside  []Identified `json:"inside"`
+}
+
+// Identified is software identified in the files of a third-party RPM, by
+// a Syft binary classifier or one of vsec's own.
+type Identified struct {
+	Name    string   `json:"name"`
+	Version string   `json:"version"`
+	CPEs    []string `json:"cpes,omitempty"` // none when NVD's data has no CPE for it
+	PURL    string   `json:"purl,omitempty"`
+	Paths   []string `json:"paths"`
+	FoundBy string   `json:"found_by"` // the classifier, such as nginx-binary
+}
+
+// Packages returns what was identified inside the RPMs as packages to
+// match, each with the RPM that owns it.
+func (t ThirdParty) Packages() []Package {
+	var out []Package
+	for _, r := range t.RPMs {
+		for _, in := range r.Inside {
+			out = append(out, Package{Ecosystem: Binary, Name: in.Name, Version: in.Version, PURL: in.PURL, Paths: in.Paths, RPM: r.Name, Shipped: true, CPEs: in.CPEs})
+		}
+	}
+	return out
 }
 
 // Distro is the operating system of an image.

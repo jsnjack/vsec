@@ -157,8 +157,10 @@ type unit struct {
 	Vendored   []inventory.Package
 	NotShipped []string
 	TestOnly   []inventory.ModuleRef
-	Changelogs map[string][]string // CVE ids that the changelog of each RPM that owns language packages names
-	From       string              // where its SBOM came from when not saved: report.SBOMUnsaved, or report.SBOMFile for an SBOM given as the target
+	Changelogs map[string][]string  // CVE ids that the changelog of each RPM that owns language packages names
+	ThirdParty inventory.ThirdParty // the RPMs the distribution did not build and what is inside them
+	Unread     string               // why what is inside them could not be read now, for an inventory saved before vsec read it
+	From       string               // where its SBOM came from when not saved: report.SBOMUnsaved, or report.SBOMFile for an SBOM given as the target
 }
 
 // matched is the result of matching one unit.
@@ -184,7 +186,11 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 			return out, err
 		}
 	}
-	in := findings.Input{Inventory: u.ID, Location: u.Location, Packages: u.Packages, Grype: grype, NotShipped: u.NotShipped, TestOnly: u.TestOnly}
+	in := findings.Input{Inventory: u.ID, Location: u.Location, Packages: u.Packages, Grype: grype, NotShipped: u.NotShipped, TestOnly: u.TestOnly,
+		ThirdPartyRPMs: map[string]bool{}}
+	for _, r := range u.ThirdParty.RPMs {
+		in.ThirdPartyRPMs[r.Name] = true
+	}
 	release, note := fedoraRelease(u.Distro, u.Packages)
 	if note != "" {
 		out.Warnings = append(out.Warnings, note)
@@ -229,6 +235,9 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		return out, err
 	}
 	in.Govuln = append(in.Govuln, u.Source...)
+	if in.ThirdParty, err = d.matchThirdParty(ctx, u, &out); err != nil {
+		return out, err
+	}
 	if len(u.Vendored) > 0 {
 		vf, vr, err := d.Grype.MatchPackages(ctx, u.Vendored, u.Location, d.Evidence)
 		if err != nil {
@@ -258,6 +267,38 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		}
 	}
 	return out, nil
+}
+
+// matchThirdParty matches the software found inside the RPMs the
+// distribution did not build, by the CPEs of NVD's data, and warns about
+// such RPMs whose contents were not read.
+func (d *Data) matchThirdParty(ctx context.Context, u unit, out *matched) ([]findings.Finding, error) {
+	if u.ThirdParty.Unread {
+		for _, t := range u.thirdParty() {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("%s: the third-party RPM %s %s is not checked, as %s", u.Location, t.Name, t.Version, t.Inside()))
+		}
+		return nil, nil
+	}
+	owner := map[string]string{}
+	var pkgs []inventory.Package
+	for _, p := range u.ThirdParty.Packages() {
+		if len(p.CPEs) > 0 {
+			pkgs = append(pkgs, p)
+			owner[p.Name+"\x00"+p.Version] = p.RPM
+		}
+	}
+	if len(pkgs) == 0 {
+		return nil, nil
+	}
+	fs, rs, err := d.Grype.MatchPackages(ctx, pkgs, u.Location, d.Evidence)
+	if err != nil {
+		return nil, fmt.Errorf("match the contents of third-party RPMs: %w", err)
+	}
+	for i := range fs {
+		fs[i].RPM, fs[i].ThirdPartyRPM = owner[fs[i].Package+"\x00"+fs[i].Version], true
+	}
+	out.Records = append(out.Records, rs...)
+	return fs, nil
 }
 
 // keepRecords returns the records keep chooses by their ids.
@@ -459,6 +500,10 @@ func unitFromManifest(m *inventory.Manifest) (unit, error) {
 			return u, fmt.Errorf("read RPM changelogs of %s: %w", m.ID, err)
 		}
 	}
+	if u.ThirdParty, err = manifestThirdParty(m, s); err != nil {
+		return u, err
+	}
+	u.Unread = unreadReason(m)
 	if m.Has(inventory.GovulncheckFile) {
 		data, err := m.File(inventory.GovulncheckFile)
 		if err != nil {
@@ -474,6 +519,37 @@ func unitFromManifest(m *inventory.Manifest) (unit, error) {
 		u.Source = fs
 	}
 	return u, nil
+}
+
+// manifestThirdParty returns the third-party RPMs of a saved inventory and
+// what is inside them, or for an inventory saved before vsec read them, the
+// RPMs its SBOM s lists, marked unread.
+func manifestThirdParty(m *inventory.Manifest, s *engine.SBOM) (inventory.ThirdParty, error) {
+	if !m.Has(inventory.ThirdPartyFile) {
+		return s.ThirdParty(), nil
+	}
+	var t inventory.ThirdParty
+	data, err := m.File(inventory.ThirdPartyFile)
+	if err != nil {
+		return t, err
+	}
+	if err := json.Unmarshal(data, &t); err != nil {
+		return t, fmt.Errorf("read third-party RPMs of %s: %w", m.ID, err)
+	}
+	return t, nil
+}
+
+// unreadReason says why what is inside the third-party RPMs of a saved
+// inventory was not read: a scan of an image reads it once, and nothing can
+// for an artifact, whose image or file vsec does not keep.
+func unreadReason(m *inventory.Manifest) string {
+	switch {
+	case m.Unread != "":
+		return m.Unread
+	case m.Kind == inventory.KindImage:
+		return "the image was saved before vsec read third-party RPMs; a scan of the image by its reference reads them once"
+	}
+	return "it was saved before vsec read third-party RPMs"
 }
 
 // toolVersions records which tools took an inventory.

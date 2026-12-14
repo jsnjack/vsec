@@ -81,10 +81,12 @@ instead of TSV.
 ### explain
 
 `vsec explain ID TARGET...` ends with a `result=` line that counts places by
-verdict (`open`, `set_aside`, `not_affected`, `fixed`, `not_named`), and
-stdout holds one row per package version and place
+verdict (`open`, `set_aside`, `not_affected`, `fixed`, `not_named`) and the
+third-party RPMs in them, of which only what vsec found inside is checked
+(`third_party_rpms`), and stdout holds one row per package version and place
 ([explain.md](explain.md#output)). `result=warning` when the vulnerability
-is open or set aside somewhere, or the data cannot tell.
+is open or set aside somewhere, or the data cannot tell, or vsec found
+nothing inside a third-party RPM or did not read it.
 
 ## stdout TSV
 

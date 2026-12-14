@@ -463,7 +463,7 @@ func groupRows(list []findings.Finding, by grouping) []row {
 		} else if r.unused == "" {
 			r.unused = f.Unused
 		}
-		r.fixable = r.fixable || (isOpen(f) && f.FixState == findings.FixAvailable && releasedFix(f) != "" && f.RPM == "")
+		r.fixable = r.fixable || (isOpen(f) && f.FixState == findings.FixAvailable && releasedFix(f) != "" && (f.RPM == "" || f.ThirdPartyRPM))
 		r.kev = r.kev || f.KEV
 		r.nvd = r.nvd || f.Data == findings.DataNVD
 	}
@@ -611,12 +611,16 @@ func fixText(f findings.Finding) string {
 	case rejected(f):
 		return "CVE rejected"
 	case f.RPM != "":
-		// The package's own fix is upstream's; only an update of the RPM brings it.
+		// The package's own fix is upstream's; only an update of the RPM brings
+		// it, or for a third-party RPM, a rebuild from a fixed release.
 		up := f
-		up.RPM = ""
+		up.RPM, up.ThirdPartyRPM = "", false
 		text := fixText(up)
 		if v, ok := strings.CutPrefix(text, "fixed in "); ok {
 			text = "fixed upstream in " + v
+		}
+		if f.ThirdPartyRPM {
+			return "in third-party RPM " + f.RPM + ", " + text
 		}
 		return "in RPM " + f.RPM + ", " + text
 	case f.FixedIn != "" && f.FixState != findings.FixWontFix:

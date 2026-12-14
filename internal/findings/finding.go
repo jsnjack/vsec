@@ -102,6 +102,7 @@ type Finding struct {
 	EPSS          float64
 	Paths         []string  // files the package was found in
 	RPM           string    // the RPM that installs this language package at all its paths: only an update of that RPM fixes it
+	ThirdPartyRPM bool      // RPM is one the distribution did not build: a rebuild of it with the fixed release fixes it
 	FixDate       time.Time // when the fix was released; zero when unknown
 	Details       Details
 	GoReport      int // golang/vulndb issue the advisory was written from: GO-YYYY-<GoReport> is the same vulnerability

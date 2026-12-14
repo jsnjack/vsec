@@ -21,6 +21,10 @@ type pageLookup struct {
 	Data   string     `json:"data"`   // when the vulnerability data was taken
 	Places []string   `json:"places"` // every place scanned; entries name them by index
 	Vulns  []pageVuln `json:"vulns"`
+	// ThirdParty qualifies an answer that a vulnerability affects none of
+	// the places, as vsec explain does; Unsure is set when it is a warning.
+	ThirdParty string `json:"third_party,omitempty"`
+	Unsure     bool   `json:"unsure,omitempty"`
 }
 
 // pageVuln is one vulnerability: its ids and the package versions its
@@ -42,8 +46,8 @@ type pageEvidence struct {
 // JSON in base64, or "" without the evidence. Compressed, the answers of
 // two dozen images take a tenth of their 500 KB, and the page unpacks them
 // only for a search.
-func packedLookup(p Page, list []findings.Finding) (string, error) {
-	l := lookupOf(p, list)
+func packedLookup(p Page, list []findings.Finding, unit string) (string, error) {
+	l := lookupOf(p, list, unit)
 	if l == nil {
 		return "", nil
 	}
@@ -67,11 +71,12 @@ func packedLookup(p Page, list []findings.Finding) (string, error) {
 
 // lookupOf gives the page's answers for the vulnerabilities whose records a
 // scan kept (scan.KeepAll) and that no finding of list shows.
-func lookupOf(p Page, list []findings.Finding) *pageLookup {
+func lookupOf(p Page, list []findings.Finding, unit string) *pageLookup {
 	if p.Records == nil && p.SetAside == nil {
 		return nil
 	}
 	l := &pageLookup{Places: slices.Sorted(maps.Keys(p.Kinds)), Vulns: []pageVuln{}}
+	l.ThirdParty, l.Unsure = thirdPartyNote(cleanThirdParty(p.ThirdParty), unit)
 	if !p.Data.IsZero() {
 		l.Data = p.Data.UTC().Format("2006-01-02 15:04 UTC")
 	}

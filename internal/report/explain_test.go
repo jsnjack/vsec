@@ -107,6 +107,15 @@ func TestExplainResult(t *testing.T) {
 			display.Warning, "CVE-2026-9 is known, but no record names a package or versions yet (NVD is still analysing it); vsec cannot tell"},
 		{"affects none", Explanation{Found: true, Answers: []Answer{fixed, {Location: "api", Verdict: VerdictNotShipped}}, Clear: []string{"db"}, Named: []findings.Record{{}}},
 			display.OK, "CVE-2026-9 affects none of 3 images: 1 ships a version outside the affected range, 1 has it only where it does not count: not affected, not shipped or not used, 1 ships no package its records name"},
+		{"affects none, with a third-party RPM read inside", Explanation{Found: true, Answers: []Answer{fixed}, Named: []findings.Record{{}},
+			ThirdParty: []ThirdPartyRPM{{Location: "web", Name: "nginx-custom", Checked: []string{"nginx 1.31.9"}}}},
+			display.OK, "CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; only the software vsec found inside the third-party RPM nginx-custom in 1 image is checked"},
+		{"affects none, with a third-party RPM not read inside", Explanation{Found: true, Answers: []Answer{fixed}, Named: []findings.Record{{}},
+			ThirdParty: []ThirdPartyRPM{{Location: "web", Name: "nginx-custom", Unread: "saved before"}, {Location: "api", Name: "tool"}}},
+			display.Warning, "CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; but the third-party RPMs nginx-custom, tool in 2 images may hold software vsec did not find or read"},
+		{"affects none, with many third-party RPMs", Explanation{Found: true, Answers: []Answer{fixed}, Named: []findings.Record{{}},
+			ThirdParty: []ThirdPartyRPM{{Location: "web", Name: "a"}, {Location: "web", Name: "b"}, {Location: "web", Name: "c"}, {Location: "web", Name: "d"}, {Location: "web", Name: "e"}, {Location: "web", Name: "f"}}},
+			display.Warning, "CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; but the third-party RPMs a, b, c, d and 2 others in 1 image may hold software vsec did not find or read"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

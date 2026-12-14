@@ -100,3 +100,49 @@ func TestArchive(t *testing.T) {
 		}
 	})
 }
+
+// A file a later vsec takes is added once to a saved inventory and listed
+// in its manifest with its hash; a second add keeps the first.
+func TestArchiveAddFile(t *testing.T) {
+	ctx := context.Background()
+	a := NewArchive(t.TempDir())
+	digest := "sha256:" + strings.Repeat("b", 64)
+	m, err := a.SaveImage(ctx, Manifest{Digest: digest, Refs: []string{"r/web:1"}}, map[string][]byte{SBOMFile: []byte("{}")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Location = "web"
+	added, err := a.AddFile(ctx, m, ThirdPartyFile, []byte(`{"rpms":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !added.Has(ThirdPartyFile) || added.Location != "web" {
+		t.Errorf("manifest after AddFile = %+v", added)
+	}
+	read, err := a.Image(digest)
+	if err != nil || read == nil {
+		t.Fatalf("Image = %v, %v", read, err)
+	}
+	if data, err := read.File(ThirdPartyFile); err != nil || string(data) != `{"rpms":[]}` {
+		t.Errorf("File = %q, %v", data, err)
+	}
+	if data, err := read.File(SBOMFile); err != nil || string(data) != "{}" {
+		t.Errorf("SBOM after AddFile = %q, %v", data, err)
+	}
+	again, err := a.AddFile(ctx, read, ThirdPartyFile, []byte("other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := again.File(ThirdPartyFile); err != nil || string(data) != `{"rpms":[]}` {
+		t.Errorf("second AddFile replaced the file: %q, %v", data, err)
+	}
+	entries, err := os.ReadDir(read.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".new-") {
+			t.Errorf("temporary file %s left behind", e.Name())
+		}
+	}
+}

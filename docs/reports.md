@@ -266,7 +266,10 @@ the rows like any other word. When no row has it, the page says why, as
   the records that decided; or that no record of the data names it for a
   package these places ship, at any version. That can also mean the data
   does not know the id yet, so the page offers the `vsec explain` command
-  that tells which.
+  that tells which. Where a place has a third-party RPM, the answer says
+  that only what vsec found inside is checked, as a warning when it found
+  nothing there or did not read it
+  ([explain.md](explain.md#what-it-cannot-tell)).
 - On a page of `vsec report` or `vsec diff`: the `vsec explain` command
   that answers it, for each side of a comparison, whose images share their
   names. A report's page shows the findings as of its last scan, without the
@@ -304,6 +307,14 @@ advisories the rest ([matching.md](matching.md#filters)), and govulncheck
 still checks a Go binary. The files of one RPM share a line under their common
 directory, such as the 196 `package.json` files Fedora's `nodejs22-npm`
 bundles in `/usr/lib/node_modules_22/npm/`, and still count as files.
+
+Each RPM the distribution did not build has a line of its own, `RPM
+nginx-custom 1.31.9-1.fc44`, that names its vendor, the software vsec found
+inside it and the packages its files hold; it is marked when vsec found
+nothing it knows there or did not read it
+([inventory.md](inventory.md#third-party-rpms)). A file such an RPM owns is
+checked like any other, not "only the RPM": no distribution's data names
+the RPM to stand for it.
 
 On a host, an image or a release the files are hundreds, so the terminal and
 the CI summary give one line per ecosystem, and the HTML report lists every

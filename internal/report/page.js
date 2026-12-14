@@ -1018,7 +1018,7 @@
       return [el("b", { text: "No package found here is named by " + id }),
         el("p", { text: "No record of the vulnerability data of " + l.data + " names " + id + " for a package these " + unit + " ship, at any version. " +
           "The data may name it for other packages only, or not know it yet. vsec explain tells which, and lists what the data names:" }),
-        ...explainCommands(id)];
+        ...explainCommands(id), ...thirdPartyNote(l)];
     }
     const out = [];
     const aside = new Set(v.entries.filter((e) => e.verdict === "set aside").flatMap((e) => e.places));
@@ -1044,9 +1044,19 @@
       out.push(el("h3", { text: "No package its records name · " + plural(clear.length, one, unit) }),
         el("div", { class: "entry" }, el("p", { class: "muted", text: placeList(clear, false) })));
     }
+    if (!aside.size) out.push(...thirdPartyNote(l));
     out.push(el("p", { class: "muted", text: "From the vulnerability data of " + l.data + ". vsec explain gives the same answer, with what the data names for other distributions and NVD's ranges:" }),
       ...explainCommands(id));
     return out;
+  }
+
+  // thirdPartyNote qualifies an all-clear for places with RPMs their
+  // distribution did not build: only what vsec found inside them is
+  // checked, as the Scanned section lists.
+  function thirdPartyNote(l) {
+    if (!l.third_party) return [];
+    const text = (l.unsure ? "But " : "Note: ") + l.third_party + ". The Scanned section lists what vsec found inside.";
+    return [el("p", { class: l.unsure ? "warn" : "muted", text })];
   }
 
   // renderLookup answers a search for a vulnerability id that no row shows:

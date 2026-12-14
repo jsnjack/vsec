@@ -136,7 +136,7 @@ func explanation(known *scan.Known, out *scan.Outcome, data *scan.Data) report.E
 		ID: known.ID, IDs: known.IDs, Found: known.Found, Status: known.Status,
 		Severity: described.Severity, RatedBy: described.SeverityFrom, Details: described.Details,
 		Header: out.Header(data.Snapshot), Data: data.Snapshot.Time,
-		Answers: answers, Clear: clear, Named: known.Named,
+		Answers: answers, Clear: clear, Named: known.Named, ThirdParty: out.ThirdParty,
 	}
 }
 
@@ -148,5 +148,5 @@ func explainFields(e report.Explanation, out *scan.Outcome) []any {
 		"open", counts[report.VerdictOpen], "set_aside", counts[report.VerdictSetAside],
 		"not_affected", counts[report.VerdictNotAffected] + counts[report.VerdictNotShipped] + counts[report.VerdictNotUsed],
 		"fixed", counts[report.VerdictFixed], "not_named", counts[report.VerdictNotNamed],
-		"failures", len(out.Failures), "snapshot", e.Data}
+		"third_party_rpms", len(e.ThirdParty), "failures", len(out.Failures), "snapshot", e.Data}
 }

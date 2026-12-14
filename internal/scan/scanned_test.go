@@ -43,7 +43,7 @@ func TestPackageFiles(t *testing.T) {
 		}},
 		{Ecosystem: "deb", Name: "tzdata", Shipped: true, Paths: []string{"/var/lib/dpkg/status.d/tzdata"}},
 	}
-	got := packageFiles("cm", inventory.KindHost, pkgs)
+	got := packageFiles("cm", inventory.KindHost, pkgs, nil)
 	want := []report.File{
 		{Location: "cm", Ecosystem: "deb", Path: "/var/lib/dpkg/status", Dir: "/var/lib/dpkg", Packages: 1},
 		{Location: "cm", Ecosystem: "deb", Path: "/var/lib/dpkg/status.d/tzdata", Dir: "/var/lib/dpkg/status.d", Packages: 1},
@@ -76,7 +76,7 @@ func TestPackageFilesSource(t *testing.T) {
 		{Ecosystem: inventory.NPM, Name: "glob", Paths: []string{"/package-lock.json"}},
 		{Ecosystem: inventory.Go, Name: "golang.org/x/text", Shipped: true, Paths: []string{"/backend/go.mod"}},
 	}
-	got := packageFiles("source", inventory.KindSource, pkgs)
+	got := packageFiles("source", inventory.KindSource, pkgs, nil)
 	want := []report.File{
 		{Location: "source", Ecosystem: "go", Path: "backend/go.mod", Dir: "backend", Packages: 1},
 		{Location: "source", Ecosystem: "npm", Path: "package-lock.json", Packages: 2, Note: "1 for development or tests only, not shipped"},
@@ -162,5 +162,25 @@ func TestReleaseScanned(t *testing.T) {
 		if f.Location != "shop" {
 			t.Errorf("file %+v, want it under shop", f)
 		}
+	}
+}
+
+// The files of a third-party RPM are checked like any other: no
+// distribution's data names the RPM to stand for them.
+func TestPackageFilesThirdParty(t *testing.T) {
+	pkgs := []inventory.Package{
+		{Ecosystem: inventory.Go, Name: "golang.org/x/net", Version: "v0.30.0", Paths: []string{"/usr/bin/app"}, RPM: "app"},
+		{Ecosystem: inventory.Python, Name: "requests", Version: "2.32.0", Paths: []string{"/usr/lib/python3.14/site-packages/requests-2.32.0.dist-info/METADATA"}, RPM: "python3-requests"},
+	}
+	got := packageFiles("web", inventory.KindImage, pkgs, []report.ThirdPartyRPM{{Name: "app"}})
+	notes := map[string]string{}
+	for _, f := range got {
+		notes[f.Path] = f.Note
+	}
+	if n := notes["/usr/bin/app"]; n != "belongs to the RPM app: checked like any other, as no distribution's data names it" {
+		t.Errorf("third-party RPM's file: %q", n)
+	}
+	if n := notes["/usr/lib/python3.14/site-packages/requests-2.32.0.dist-info"]; n != "belongs to the RPM python3-requests: only the RPM is checked" {
+		t.Errorf("distribution RPM's file: %q", n)
 	}
 }

@@ -41,14 +41,15 @@ type Outcome struct {
 	Saved       bool
 	Changes     store.Change
 	Inventories int
-	Roots       []report.Root     // the places the scan read
-	Files       []report.File     // the files it found packages in
-	ListFiles   bool              // list every file in the terminal: a scan of directories and repositories
-	Policy      findings.Policy   // the product's priority settings, for the HTML report
-	Kinds       map[string]string // location → inventory kind (image, source or artifact)
-	Versions    report.Versions   // the versions of every package read, which diff compares
-	Matched     time.Time         // when the findings were matched
-	Hints       []string          // what to run next, for a person at a terminal
+	Roots       []report.Root          // the places the scan read
+	Files       []report.File          // the files it found packages in
+	ThirdParty  []report.ThirdPartyRPM // the RPMs the distributions did not build, which only what vsec found inside is checked for
+	ListFiles   bool                   // list every file in the terminal: a scan of directories and repositories
+	Policy      findings.Policy        // the product's priority settings, for the HTML report
+	Kinds       map[string]string      // location → inventory kind (image, source or artifact)
+	Versions    report.Versions        // the versions of every package read, which diff compares
+	Matched     time.Time              // when the findings were matched
+	Hints       []string               // what to run next, for a person at a terminal
 	// Records and SetAside are kept with Data.Evidence: the records that name
 	// the packages read, and the matches rules kept out of Findings.
 	Records  []findings.Record
@@ -202,7 +203,7 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 		var ch store.Change
 		if i < len(units) {
 			u := units[i]
-			out.read(report.Root{Location: u.Location, Kind: u.Kind, Read: u.Location, SBOM: cmp.Or(u.From, report.SBOMUnsaved)}, u.Kind, u.Packages)
+			out.read(report.Root{Location: u.Location, Kind: u.Kind, Read: u.Location, SBOM: cmp.Or(u.From, report.SBOMUnsaved)}, u.Kind, u.Packages, u.thirdParty())
 			var err error
 			if res, err = d.match(ctx, u); err != nil {
 				return err
@@ -217,7 +218,7 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 			if !env.Started.IsZero() && !m.Created.Before(env.Started) {
 				root.SBOM, root.Saved = report.SBOMNew, ""
 			}
-			out.read(root, m.Kind, u.Packages)
+			out.read(root, m.Kind, u.Packages, u.thirdParty())
 			if res, err = d.match(ctx, u); err != nil {
 				return fmt.Errorf("match %s: %w", m.ID, err)
 			}
@@ -509,6 +510,7 @@ func scanSBOM(ctx context.Context, env *Env, d *Data, path string) (*Outcome, er
 		return nil, err
 	}
 	u.From = report.SBOMFile
+	u.Unread = "an SBOM lists an RPM's files, not what is inside them"
 	task.Done("SBOM read from the file, not saved · "+display.Plural(len(u.Packages), "packages"), "sbom", report.SBOMFile, "packages", len(u.Packages))
 	out := &Outcome{Title: tildePath(path), Policy: env.Config.Policy(),
 		Roots: []report.Root{{Location: u.Location, Kind: u.Kind, Read: tildePath(path)}}}
@@ -549,7 +551,7 @@ func unitFromSBOM(s *engine.SBOM, location string) (unit, error) {
 	if s.IsImage() {
 		kind = inventory.KindImage
 	}
-	return unit{Kind: kind, Location: location, SBOM: []byte(buf.String()), Packages: s.Packages(), Distro: s.Distro(), Changelogs: s.Changelogs()}, nil
+	return unit{Kind: kind, Location: location, SBOM: []byte(buf.String()), Packages: s.Packages(), Distro: s.Distro(), Changelogs: s.Changelogs(), ThirdParty: s.ThirdParty()}, nil
 }
 
 type writerAdapter struct{ b *strings.Builder }

@@ -34,6 +34,7 @@ documents describe how they fit; this list keeps them in one place.
 | Settings for the layer cache and workers | Cache age and parallel image count, once the defaults are measured |
 | Go call paths | govulncheck's source mode at the release commit: the call path to each vulnerable function, as evidence for "called but the input is trusted" |
 | Direct or transitive dependency | From the lockfiles: whether we bump a package ourselves or wait for the library that pulls it in |
+| Identifiers for third-party RPMs | vsec's own, where Syft's classifiers miss what an RPM holds: Chrome 159 and FFmpeg 9 builds were not recognised on a host with 55 such RPMs ([inventory.md](inventory.md#third-party-rpms)) |
 | Package origin | Base image, our Containerfile or our lockfile, from Syft's layers: rebuild, or change our files |
 | CISA Vulnrichment | SSVC exploitation (none, proof of concept, active) and automatable, for the priority |
 | Red Hat VEX statements | Red Hat's "not affected" decisions and impact statements, which often apply to Fedora and AlmaLinux builds |

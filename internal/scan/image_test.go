@@ -84,7 +84,7 @@ func TestFetchImageByDigest(t *testing.T) {
 	reg := newTestRegistry(t)
 	env := &Env{Archive: inventory.NewArchive(t.TempDir()), Registry: registry.New(t.TempDir()), Display: display.New(io.Discard)}
 	saved := "sha256:" + strings.Repeat("c", 64)
-	if _, err := env.Archive.SaveImage(ctx, inventory.Manifest{Digest: saved, Location: "web-production"}, map[string][]byte{inventory.SBOMFile: []byte("{}")}); err != nil {
+	if _, err := env.Archive.SaveImage(ctx, inventory.Manifest{Digest: saved, Location: "web-production"}, map[string][]byte{inventory.SBOMFile: syftJSON(t, releaseRPM)}); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {

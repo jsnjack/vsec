@@ -51,6 +51,52 @@ is in [scan.md](scan.md#repositories-at-a-ref) and
   database Syft read (SQLite, Fedora's format since Fedora 33), because
   Fedora names some patches only there and Syft does not read changelogs.
   Inventories taken before vsec read changelogs have no such file.
+- RPMs the distribution did not build are saved in `third-party-rpms.json`,
+  with the software vsec found inside them; see
+  [Third-party RPMs](#third-party-rpms).
+
+### Third-party RPMs
+
+An RPM a product builds itself from upstream sources, or one from another
+vendor's repository, is named by no distribution's data, so nothing matches
+it: Fedora's data knows only Fedora's builds. Syft does see the software
+inside such an RPM, for example nginx in `/usr/bin/nginx`, but drops what
+its binary classifiers find in files an RPM owns, because a distribution's
+RPM keeps its version while it backports fixes. Grype's CLI does the same,
+so neither reports a vulnerability in an nginx that a product builds from
+nginx.org.
+
+vsec reads those RPMs itself:
+
+- An RPM is third-party when its vendor differs from the vendor of the RPM
+  that owns `/etc/os-release` (Fedora Project on Fedora), or, without one,
+  the vendor most RPMs share. An RPM without a vendor, as `rpmbuild` leaves
+  it, is third-party.
+- Syft's binary classifiers run again on the files those RPMs own, and
+  only on those, together with vsec's own: the modules an nginx binary was
+  built with, from the configure arguments it keeps for `nginx -V`
+  (`--add-dynamic-module=…/njs-1.0.2/nginx` is njs 1.0.2), and LuaJIT,
+  whose 2.1 builds are named by the time of their last commit
+  (`LuaJIT 2.1.1792727891`). OpenResty's fork of LuaJIT, which has the
+  `thread.exdata` API, is luajit2 `2.1-20261023`, as its releases and NVD
+  name it.
+- The software found gets the CPEs NVD's data names it by, such as
+  `cpe:2.3:a:f5:nginx` and `cpe:2.3:a:f5:njs`; a module NVD has no CPE for
+  yet is looked up by its name under any vendor, so a record added later
+  matches.
+
+`third-party-rpms.json` holds the distribution's vendor, each such RPM and
+what was found inside it, with the paths and the classifier. Every image
+inventory has the file, with an empty list when all RPMs are the
+distribution's. An image saved before vsec read third-party RPMs gets it
+once, the next time a scan reads the image from its registry: from the SBOM
+alone when it lists no third-party RPM, otherwise from the image's layers,
+mostly from the layer cache. The archive adds the file and then rewrites the
+manifest, each through a temporary file and a rename, so a reader sees the
+old manifest or a whole new one. Until then, and for an image the registry
+no longer has, the scan, `vsec rescan` and `vsec explain` warn that the RPM
+was not read inside. An SBOM given as a target lists an RPM's files but not
+what is inside them, so its third-party RPMs are never read inside.
 
 ## Source inventory
 
@@ -137,7 +183,8 @@ image ([scan.md](scan.md#releases)).
 <archive>/images/<digest>/syft.json
 <archive>/images/<digest>/go/<binary>.extract
 <archive>/images/<digest>/rpm-changelogs.json   # when an RPM that owns language packages names CVEs in its changelog
-<archive>/artifacts/<digest>/manifest.json      # and syft.json, go/<binary>.extract, rpm-changelogs.json
+<archive>/images/<digest>/third-party-rpms.json # RPMs the distribution did not build, and what is inside them
+<archive>/artifacts/<digest>/manifest.json      # and syft.json, go/<binary>.extract, rpm-changelogs.json, third-party-rpms.json
 <archive>/<product>/commits/<commit>/manifest.json
 <archive>/<product>/commits/<commit>/syft.json
 <archive>/<product>/commits/<commit>/govulncheck.json
@@ -148,7 +195,8 @@ image ([scan.md](scan.md#releases)).
 Each manifest lists every file with its SHA-256, the references it was fetched
 by (images) or the commit (sources), the Fedora release, and the versions of
 vsec, Syft, Grype and govulncheck that produced it. An existing inventory is
-never overwritten.
+never overwritten; the one exception is `third-party-rpms.json`, which is
+added once to an image saved before vsec took it.
 
 ## Back-fill (later)
 

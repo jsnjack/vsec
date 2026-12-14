@@ -19,7 +19,8 @@ again.
 
 Grype and Syft, used as Go libraries, catalogue packages and match the common
 ecosystems. vsec builds its own data and matching where they fall short:
-Fedora RPMs (from Bodhi), Go reachability (govulncheck), and vendored files.
+Fedora RPMs (from Bodhi), Go reachability (govulncheck), vendored files and
+what third-party RPMs hold.
 It is used by developers and support to answer customer scan reports and to
 produce ISO 27001 evidence.
 
@@ -282,15 +283,13 @@ vsec reads the logins `podman login` and `docker login` already saved.
   version and one vulnerability wherever it was found (`report.Count`). The
   result line, the `result=` fields, the CI summary and every card, tab, chip
   and Where row of the page agree; only the `result=` line adds `found`, how
-  often the open ones occur across locations. The cards once counted each
-  finding once per image, and a reader compared their 806 with the table's
-  50 rows.
+  often the open ones occur across locations. The cards once counted per
+  image: 806 beside the table's 50 rows.
 - `explain` takes its verdicts from the matchers' own reads: Grype's
   matchers read every record of a package and then compare versions, so a
   provider wrapper records what they read and a record is in range when
   they matched it. No second version comparison can drift from Grype's.
-  The scan page carries the same records for its filter box, compressed
-  (60 KB for 24 images, not 500 KB).
+  The scan page carries them, compressed, for its filter box.
 - The HTML report gives no verdict or score for urgency. It shows severity,
   impact and probability (EPSS, KEV), sorts by probability and maps open rows
   by severity × probability ([docs/matching.md](docs/matching.md#risk)). A
@@ -432,6 +431,11 @@ vsec reads the logins `podman login` and `docker login` already saved.
   (`fedora_sync_seen`) and reads a query again when Bodhi counts more.
 - Raise `fedora.attributionVersion` whenever `attribute` or its keep rule
   changes; `Migrate` then recomputes the stored updates from their raw JSON.
+- Syft drops what its binary classifiers find in files an RPM owns, as
+  Grype's CLI does, so nginx built into a product's own RPM had no findings.
+  vsec reads RPMs whose vendor is not that of the os-release owner
+  (`engine.identifyThirdParty`) into `third-party-rpms.json`
+  ([inventory.md](docs/inventory.md#third-party-rpms)).
 - Syft records a lockfile or package database it cannot read or parse as an
   unknown and returns no error, so its packages are silently missing.
   `engine.unreadFiles` turns those into errors (`manifestCatalogers`,

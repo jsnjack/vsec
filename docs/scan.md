@@ -386,7 +386,7 @@ the Scanned section of the table and the HTML page, and in logfmt:
 
 | Text | logfmt | Meaning |
 |---|---|---|
-| `SBOM from the archive, saved 2026-12-09` | `sbom=archive` | Saved by an earlier scan under the same key, and read from the archive: the image or files are not read again |
+| `SBOM from the archive, saved 2026-12-09` | `sbom=archive` | Saved by an earlier scan under the same key, and read from the archive: the image or files are not read again, except once for an image with third-party RPMs saved before vsec read inside them ([inventory.md](inventory.md#third-party-rpms)) |
 | `SBOM taken now and saved` | `sbom=new` | Read by this scan and saved under its key |
 | `SBOM taken now, not saved` | `sbom=unsaved` | Read by this scan; nothing keys its contents |
 | `SBOM read from the file, not saved` | `sbom=file` | An SBOM given as the target |

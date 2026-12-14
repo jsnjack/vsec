@@ -49,6 +49,10 @@ type Explanation struct {
 	Answers  []Answer          // one per package version and place that a finding or record of it names
 	Clear    []string          // the places whose packages no record names
 	Named    []findings.Record // what the data names, whatever the places hold
+	// ThirdParty are the places' RPMs their distribution did not build: no
+	// distribution's data names them, and only what vsec found inside them
+	// is checked.
+	ThirdParty []ThirdPartyRPM
 }
 
 // Answer is the verdict for one package version in one place.
@@ -279,7 +283,81 @@ func ExplainResult(e Explanation) (display.Mark, string) {
 	part(counts[VerdictNotAffected]+counts[VerdictNotShipped]+counts[VerdictNotUsed],
 		"has it only where it does not count: not affected, not shipped or not used", "have it only where it does not count: not affected, not shipped or not used")
 	part(counts[VerdictNotNamed], "ships no package its records name", "ship no package its records name")
-	return display.OK, e.ID + " affects none of " + where(n) + ": " + strings.Join(parts, ", ")
+	text := e.ID + " affects none of " + where(n) + ": " + strings.Join(parts, ", ")
+	note, unsure := thirdPartyNote(e.ThirdParty, e.Header.Unit)
+	if note == "" {
+		return display.OK, text
+	}
+	if unsure {
+		return display.Warning, text + "; but " + note
+	}
+	return display.OK, text + "; " + note
+}
+
+// thirdPartyNote qualifies an all-clear for places with third-party RPMs:
+// only what vsec found inside them is checked. unsure is set when it found
+// nothing inside one, or did not read it.
+func thirdPartyNote(rpms []ThirdPartyRPM, unit string) (note string, unsure bool) {
+	if len(rpms) == 0 {
+		return "", false
+	}
+	names := map[string]bool{}
+	places := map[string]bool{}
+	for _, t := range rpms {
+		names[t.Name] = true
+		places[t.Location] = true
+		unsure = unsure || t.Unsure()
+	}
+	list := slices.Sorted(maps.Keys(names))
+	if len(list) > maxRPMNames {
+		list = append(list[:maxRPMNames], display.Plural(len(names)-maxRPMNames, "others"))
+		list[len(list)-2] += " and " + list[len(list)-1]
+		list = list[:len(list)-1]
+	}
+	what := "the third-party RPM " + list[0]
+	if len(names) > 1 {
+		what = "the third-party RPMs " + strings.Join(list, ", ")
+	}
+	in := " in " + placesText(len(places), unit)
+	if unsure {
+		return what + in + " may hold software vsec did not find or read", true
+	}
+	return "only the software vsec found inside " + what + in + " is checked", false
+}
+
+// maxRPMNames is how many third-party RPMs a result line names, and
+// maxRPMGroups how many the terminal describes; it names the rest.
+const (
+	maxRPMNames  = 4
+	maxRPMGroups = 10
+)
+
+// thirdPartyGroup is the RPMs of one name, version and contents, and the
+// places that have them.
+type thirdPartyGroup struct {
+	rpm    ThirdPartyRPM
+	places []string
+}
+
+func groupThirdParty(rpms []ThirdPartyRPM) []thirdPartyGroup {
+	var out []thirdPartyGroup
+	at := map[string]int{}
+	for _, t := range rpms {
+		k := t.Name + "\x00" + t.Version + "\x00" + t.Built() + "\x00" + t.Inside()
+		i, ok := at[k]
+		if !ok {
+			i = len(out)
+			at[k] = i
+			out = append(out, thirdPartyGroup{rpm: t})
+		}
+		if !slices.Contains(out[i].places, t.Location) {
+			out[i].places = append(out[i].places, t.Location)
+		}
+	}
+	for i := range out {
+		slices.Sort(out[i].places)
+	}
+	return out
 }
 
 // placesText counts places in the unit of the scan, such as "24 images".
@@ -490,6 +568,27 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 	if len(e.Clear) > 0 && (len(e.Answers) > 0 || len(e.Named) > 0) {
 		b.WriteString("\n  " + p.paint(ansiBold, "No package its records name") + p.paint(ansiDim, " · "+placesText(len(e.Clear), e.Header.Unit)) + "\n")
 		writeWrapped(&b, p, placeList(e.Clear, false, e.Header.Unit), width)
+	}
+	if groups := groupThirdParty(e.ThirdParty); len(groups) > 0 {
+		places := map[string]bool{}
+		for _, t := range e.ThirdParty {
+			places[t.Location] = true
+		}
+		b.WriteString("\n  " + p.paint(ansiBold, "Third-party RPMs") + p.paint(ansiDim, " · "+placesText(len(places), e.Header.Unit)+" · no distribution's data names them") + "\n")
+		for i, g := range groups {
+			if i == maxRPMGroups {
+				var rest []string
+				for _, g := range groups[i:] {
+					rest = append(rest, g.rpm.Name+" "+g.rpm.Version)
+				}
+				b.WriteString("    and " + display.Plural(len(rest), "others") + "\n")
+				writeWrapped(&b, p, strings.Join(rest, ", "), width)
+				break
+			}
+			b.WriteString("    " + g.rpm.Name + " " + g.rpm.Version + p.paint(ansiDim, " ("+g.rpm.Built()+")") + "\n")
+			writeWrapped(&b, p, g.rpm.Inside(), width)
+			writeWrapped(&b, p, placeList(g.places, false, e.Header.Unit), width)
+		}
 	}
 	if lines := namedLines(e.Named); len(lines) > 0 {
 		b.WriteString("\n  " + p.paint(ansiBold, "What the data names") + "\n")
@@ -754,6 +853,7 @@ func cleanExplanation(e Explanation) Explanation {
 	}
 	e.Answers = answers
 	e.Named = cleanRecords(e.Named)
+	e.ThirdParty = cleanThirdParty(e.ThirdParty)
 	return e
 }
 

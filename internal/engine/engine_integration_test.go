@@ -198,3 +198,43 @@ func TestIntegrationEnrich(t *testing.T) {
 		t.Errorf("CVE-2023-44487 was not enriched: severity %v, KEV %v, EPSS %v", f.Severity, f.KEV, f.EPSS)
 	}
 }
+
+// Software found inside a third-party RPM is matched by the CPEs NVD's data
+// names it by, each with its own form of the version, and a module NVD has
+// no CPE for yet by its name under any vendor.
+func TestIntegrationThirdPartyCPEs(t *testing.T) {
+	db := integrationDB(t)
+	cases := []struct {
+		name, version string
+		cpes          []string
+		want, not     string
+	}{
+		{"nginx", "1.20.0", []string{"cpe:2.3:a:f5:nginx:1.20.0:*:*:*:*:*:*:*", "cpe:2.3:a:nginx:nginx:1.20.0:*:*:*:*:*:*:*"}, "CVE-2021-23017", ""},
+		{"nginx", "1.31.9", []string{"cpe:2.3:a:f5:nginx:1.31.9:*:*:*:*:*:*:*", "cpe:2.3:a:nginx:nginx:1.31.9:*:*:*:*:*:*:*"}, "", "CVE-2021-23017"},
+		{"luajit2", "2.1-20231117", []string{"cpe:2.3:a:openresty:luajit2:2.1-20231117:*:*:*:*:*:*:*", "cpe:2.3:a:luajit:luajit:2.1.1700179200:*:*:*:*:*:*:*"}, "CVE-2024-25177", ""},
+		{"luajit2", "2.1-20261023", []string{"cpe:2.3:a:openresty:luajit2:2.1-20261023:*:*:*:*:*:*:*", "cpe:2.3:a:luajit:luajit:2.1.1792727891:*:*:*:*:*:*:*"}, "", "CVE-2024-25177"},
+		{"njs", "0.7.1", []string{"cpe:2.3:a:*:njs:0.7.1:*:*:*:*:*:*:*"}, "CVE-2022-25139", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name+" "+c.version, func(t *testing.T) {
+			pkg := inventory.Package{Ecosystem: inventory.Binary, Name: c.name, Version: c.version, CPEs: c.cpes, Paths: []string{"/usr/bin/" + c.name}, RPM: "custom", Shipped: true}
+			found, _, err := db.MatchPackages(context.Background(), []inventory.Package{pkg}, "image", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := map[string]bool{}
+			for _, f := range found {
+				ids[f.ID] = true
+				for _, a := range f.Aliases {
+					ids[a] = true
+				}
+			}
+			if c.want != "" && !ids[c.want] {
+				t.Errorf("found %v, want %s", ids, c.want)
+			}
+			if c.not != "" && ids[c.not] {
+				t.Errorf("found %s, which this version fixes", c.not)
+			}
+		})
+	}
+}

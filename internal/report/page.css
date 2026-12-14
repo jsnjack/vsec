@@ -337,6 +337,7 @@ details.skipped ul { margin: 4px 0 0; padding-left: 18px; }
 .lookup .entry p { margin: 2px 0 0 14px; }
 .lookup .entry .pkg { margin-left: 0; font-weight: 600; }
 .lookup > p { margin: 0 0 4px; }
+.lookup > p.warn { color: var(--medium-ink); font-weight: 600; }
 .lookup .cmd { margin-top: 10px; max-width: 960px; }
 .empty { text-align: center; color: var(--muted); padding: 40px 0 48px; margin: 0; }
 .empty b { display: block; color: var(--fg); font-size: 16px; margin-bottom: 4px; }

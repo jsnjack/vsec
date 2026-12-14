@@ -31,6 +31,9 @@ type Page struct {
 	Records  []findings.Record
 	SetAside []findings.SetAside
 	Data     time.Time
+	// ThirdParty are the places' RPMs their distribution did not build,
+	// which qualify an answer that a vulnerability affects none of them.
+	ThirdParty []ThirdPartyRPM
 }
 
 //go:embed page.html
@@ -50,7 +53,7 @@ var pageTemplate = template.Must(template.New("page").Parse(pageHTML))
 // and paths come from the scanned images and files.
 func HTML(w io.Writer, h Header, list []findings.Finding, p Page) error {
 	d := pageDataOf(h, list, p)
-	lookup, err := packedLookup(p, list)
+	lookup, err := packedLookup(p, list, h.Unit)
 	if err != nil {
 		return err
 	}

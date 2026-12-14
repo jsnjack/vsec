@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -27,7 +28,13 @@ import (
 // hundreds of npm packages, each with its own package.json. kind is the
 // inventory's kind: the paths of a source inventory are relative to the
 // repository.
-func packageFiles(location, kind string, pkgs []inventory.Package) []report.File {
+func packageFiles(location, kind string, pkgs []inventory.Package, thirdParty []report.ThirdPartyRPM) []report.File {
+	// The packages of a third-party RPM are matched as any package: no
+	// distribution's data names the RPM.
+	third := map[string]bool{}
+	for _, t := range thirdParty {
+		third[t.Name] = true
+	}
 	type key struct{ eco, path string }
 	type tally struct {
 		all, rpm, notShipped int
@@ -85,6 +92,9 @@ func packageFiles(location, kind string, pkgs []inventory.Package) []report.File
 		dir := commonDir(paths)
 		f.Path, f.Dir = strings.TrimSuffix(dir, "/")+"/", path.Dir(dir)
 		f.Note = fmt.Sprintf("%s files of the RPM %s: only the RPM is checked", display.Count(len(keys)), g.rpm)
+		if third[g.rpm] {
+			f.Note = fmt.Sprintf("%s files of the third-party RPM %s: checked like any other, as no distribution's data names it", display.Count(len(keys)), g.rpm)
+		}
 		out = append(out, f)
 	}
 	for k, t := range byFile {
@@ -97,6 +107,9 @@ func packageFiles(location, kind string, pkgs []inventory.Package) []report.File
 		checked := "only the RPM is checked"
 		if k.eco == inventory.Go {
 			checked = "only govulncheck checks it"
+		}
+		if len(t.rpms) > 0 && !slices.ContainsFunc(slices.Collect(maps.Keys(t.rpms)), func(r string) bool { return !third[r] }) {
+			checked = "checked like any other, as no distribution's data names it"
 		}
 		var notes []string
 		switch {
@@ -208,7 +221,7 @@ func rootOf(m *inventory.Manifest) report.Root {
 // read records a place the scan read and the files it found packages in,
 // unless the scan recorded them itself, as a directory scan records its
 // lockfiles and what git ignores.
-func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package) {
+func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package, tp []report.ThirdPartyRPM) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if i := slices.IndexFunc(o.Roots, func(x report.Root) bool { return x.Location == r.Location }); i < 0 {
@@ -223,8 +236,62 @@ func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package) {
 	}
 	o.Versions.Add(pkgs)
 	if !slices.ContainsFunc(o.Files, func(f report.File) bool { return f.Location == r.Location }) {
-		o.Files = append(o.Files, packageFiles(r.Location, kind, pkgs)...)
+		o.Files = append(o.Files, packageFiles(r.Location, kind, pkgs, tp)...)
+		o.Files = append(o.Files, thirdPartyFiles(tp)...)
+		o.ThirdParty = append(o.ThirdParty, tp...)
 	}
+}
+
+// thirdPartyRPMs summarises the third-party RPMs of the inventory at
+// location for the report; unread says why what is inside them was not
+// read, when t is marked so.
+func thirdPartyRPMs(location string, t inventory.ThirdParty, unread string, pkgs []inventory.Package) []report.ThirdPartyRPM {
+	owned := map[string]int{}
+	ecosystems := map[string]map[string]bool{}
+	for _, p := range pkgs {
+		if p.RPM == "" {
+			continue
+		}
+		owned[p.RPM]++
+		if ecosystems[p.RPM] == nil {
+			ecosystems[p.RPM] = map[string]bool{}
+		}
+		eco := p.Ecosystem
+		if eco == inventory.GoStdlib {
+			eco = inventory.Go
+		}
+		ecosystems[p.RPM][eco] = true
+	}
+	var out []report.ThirdPartyRPM
+	for _, r := range t.RPMs {
+		rpm := report.ThirdPartyRPM{Location: location, Name: r.Name, Version: r.Version, Vendor: r.Vendor, Distro: t.Vendor,
+			Owned: owned[r.Name], OwnedIn: slices.Sorted(maps.Keys(ecosystems[r.Name]))}
+		if t.Unread {
+			rpm.Unread = cmp.Or(unread, "vsec did not read it")
+		}
+		for _, in := range r.Inside {
+			name := in.Name + " " + in.Version
+			if len(in.CPEs) > 0 {
+				rpm.Checked = append(rpm.Checked, name)
+			} else {
+				rpm.NoData = append(rpm.NoData, name)
+			}
+		}
+		out = append(out, rpm)
+	}
+	return out
+}
+
+func (u unit) thirdParty() []report.ThirdPartyRPM {
+	return thirdPartyRPMs(u.Location, u.ThirdParty, u.Unread, u.Packages)
+}
+
+func thirdPartyFiles(tp []report.ThirdPartyRPM) []report.File {
+	out := make([]report.File, len(tp))
+	for i, t := range tp {
+		out[i] = t.File()
+	}
+	return out
 }
 
 // ReleaseScannedOf returns what the inventories of the saved release r read,
@@ -262,8 +329,13 @@ func releaseScanned(ctx context.Context, archive *inventory.Archive, ids []strin
 		}
 		pkgs := s.Packages()
 		markTestOnly(pkgs, m.TestOnly)
+		tp, err := manifestThirdParty(m, s)
+		if err != nil {
+			return err
+		}
 		roots[i] = rootOf(m)
-		files[i] = packageFiles(m.Location, m.Kind, pkgs)
+		rpms := thirdPartyRPMs(m.Location, tp, unreadReason(m), pkgs)
+		files[i] = append(packageFiles(m.Location, m.Kind, pkgs, rpms), thirdPartyFiles(rpms)...)
 		return nil
 	})
 	if err != nil {

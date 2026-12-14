@@ -68,6 +68,11 @@ func CatalogHost(ctx context.Context, root string, exclude []string, version str
 	if h.SBOM.changelogs, err = rpmChangelogs(ctx, s, resolverOpener(resolver)); err != nil {
 		return nil, fmt.Errorf("catalogue %s: %w", root, err)
 	}
+	// The classifiers' packages are still in the SBOM here: slimHost drops
+	// those an RPM owns.
+	if h.SBOM.thirdParty, err = identifyThirdParty(ctx, s, resolver, foundBy(s, "binary-classifier-cataloger")); err != nil {
+		return nil, fmt.Errorf("catalogue %s: %w", root, err)
+	}
 	var owned map[string]bool
 	owned, h.Duplicates, h.Kernels = slimHost(s, realDirs(root))
 	for _, p := range h.SBOM.GoBinaries() {
@@ -77,6 +82,17 @@ func CatalogHost(ctx context.Context, root string, exclude []string, version str
 		}
 	}
 	return h, nil
+}
+
+// foundBy returns the packages of s that cataloger found.
+func foundBy(s *sbom.SBOM, cataloger string) []syftpkg.Package {
+	out := []syftpkg.Package{}
+	for _, p := range s.Artifacts.Packages.Sorted() {
+		if p.FoundBy == cataloger {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // hostPath writes a path Syft found under / as an absolute path: Syft gives
