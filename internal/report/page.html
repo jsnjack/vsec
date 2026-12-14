@@ -31,7 +31,7 @@
   <section id="findings-panel" class="panel findings-panel" aria-label="Findings">
     <div class="toolbar">
       <div class="search">
-        <input id="q" type="search" placeholder="Filter by words in a package, vulnerability or location; click a package to see only it  ( / )" autocomplete="off" spellcheck="false">
+        <input id="q" type="search" placeholder="Filter by words in a package, vulnerability or location, or look up a CVE; click a package to see only it  ( / )" autocomplete="off" spellcheck="false">
       </div>
       <div id="states" class="segmented" role="radiogroup" aria-label="Status"></div>
       <select id="fix" aria-label="Fix"></select>
@@ -54,6 +54,7 @@
       </div>
     </div>
     <div class="showing"><span id="showing"></span><button id="reset" class="link-button" hidden>Clear filters</button></div>
+    <div id="lookup" class="lookup" aria-live="polite" hidden></div>
     <div class="table-wrap">
       <table id="findings" class="grid findings">
         <thead><tr>

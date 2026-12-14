@@ -22,6 +22,15 @@ type Page struct {
 	FirstSeen map[string]time.Time // Finding.Key → first seen in the findings history
 	Policy    findings.Policy      // EPSS from which exploitation is likely, deadlines, exposure
 	Kinds     map[string]string    // location → inventory kind (image, source, artifact) of scans not saved
+	// Targets are the targets as typed, for the vsec explain command the
+	// page offers for a vulnerability no row shows.
+	Targets []string
+	// Records and SetAside are the evidence of a scan that kept all of it
+	// (scan.KeepAll), from which the page answers a search for a
+	// vulnerability no row shows; Data is when its data was taken.
+	Records  []findings.Record
+	SetAside []findings.SetAside
+	Data     time.Time
 }
 
 //go:embed page.html
@@ -40,7 +49,13 @@ var pageTemplate = template.Must(template.New("page").Parse(pageHTML))
 // every name from the data as text, never as markup, because package names
 // and paths come from the scanned images and files.
 func HTML(w io.Writer, h Header, list []findings.Finding, p Page) error {
-	return writePage(w, h.Title, pageDataOf(h, list, p))
+	d := pageDataOf(h, list, p)
+	lookup, err := packedLookup(p, list)
+	if err != nil {
+		return err
+	}
+	d.Lookup = lookup
+	return writePage(w, h.Title, d)
 }
 
 // writePage writes a page of the HTML report with its data.
@@ -84,6 +99,10 @@ type pageData struct {
 	Ecosystems []string `json:"ecosystems,omitempty"`
 	// Diff makes the page a comparison of two scans: see DiffHTML.
 	Diff *pageDiff `json:"diff,omitempty"`
+	// Targets and Lookup answer a search for a vulnerability no row shows:
+	// Lookup is a pageLookup, packed by packedLookup.
+	Targets []string `json:"targets,omitempty"`
+	Lookup  string   `json:"lookup,omitempty"`
 }
 
 // pageDiff names the two sides of a comparison and counts its changes.
@@ -232,6 +251,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		URLs:       map[string]string{},
 		Policy:     pagePolicy{EPSS: p.Policy.EPSS, Exposure: p.Policy.Exposure},
 		Ecosystems: h.Ecosystems,
+		Targets:    p.Targets,
 	}
 	for s, n := range c.BySeverity {
 		d.Counts.BySeverity[severityKey(s)] = n

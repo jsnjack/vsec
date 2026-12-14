@@ -254,6 +254,32 @@ from the network, and it follows the system's light or dark theme. Package
 names and paths come from scanned files, so the script puts them on the page
 as text only.
 
+### Looking up a vulnerability
+
+A CVE, GHSA, GO, PYSEC or RUSTSEC id typed alone in the filter box filters
+the rows like any other word. When no row has it, the page says why, as
+`vsec explain` does ([explain.md](explain.md)):
+
+- The filters hide its rows: the page names how many, to clear the filters.
+- On a page of `vsec scan`: the package versions its records name in each
+  place, outside the affected range or in it but set aside by a rule, with
+  the records that decided; or that no record of the data names it for a
+  package these places ship, at any version. That can also mean the data
+  does not know the id yet, so the page offers the `vsec explain` command
+  that tells which.
+- On a page of `vsec report` or `vsec diff`: the `vsec explain` command
+  that answers it, for each side of a comparison, whose images share their
+  names. A report's page shows the findings as of its last scan, without the
+  records behind them.
+
+For this, `vsec scan --html` and `-o FILE.html` keep every record the
+matchers read for a package the scan found, at any version, and the page
+carries them: two dozen images name about 1,500 vulnerabilities this way.
+They are gzip-compressed in base64, about 60 KB where the JSON takes
+500 KB, and unpacked with the browser's `DecompressionStream` at the first
+search for an id. Only the page needs them: a scan that writes no page reads
+no records, and so takes no longer.
+
 ### The Scanned section
 
 Every report says what the scan read, so a reader can tell whether something

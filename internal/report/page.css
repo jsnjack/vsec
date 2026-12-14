@@ -330,6 +330,14 @@ details.eco-files > table { margin: 0 0 8px; }
 details.skipped > summary { cursor: pointer; }
 details.skipped ul { margin: 4px 0 0; padding-left: 18px; }
 
+.lookup { padding: 14px 4px 22px; }
+.lookup > b { display: block; font-size: 16px; margin-bottom: 4px; }
+.lookup h3 { font-size: 13px; margin: 14px 0 4px; color: var(--muted); font-weight: 600; }
+.lookup .entry { margin: 0 0 10px 14px; }
+.lookup .entry p { margin: 2px 0 0 14px; }
+.lookup .entry .pkg { margin-left: 0; font-weight: 600; }
+.lookup > p { margin: 0 0 4px; }
+.lookup .cmd { margin-top: 10px; max-width: 960px; }
 .empty { text-align: center; color: var(--muted); padding: 40px 0 48px; margin: 0; }
 .empty b { display: block; color: var(--fg); font-size: 16px; margin-bottom: 4px; }
 footer { color: var(--faint); font-size: 12px; padding-top: 6px; padding-bottom: 36px; }

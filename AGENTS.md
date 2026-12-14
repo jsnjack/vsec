@@ -289,6 +289,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   matchers read every record of a package and then compare versions, so a
   provider wrapper records what they read and a record is in range when
   they matched it. No second version comparison can drift from Grype's.
+  The scan page carries the same records for its filter box, compressed
+  (60 KB for 24 images, not 500 KB).
 - The HTML report gives no verdict or score for urgency. It shows severity,
   impact and probability (EPSS, KEV), sorts by probability and maps open rows
   by severity × probability ([docs/matching.md](docs/matching.md#risk)). A

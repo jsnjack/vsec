@@ -125,7 +125,7 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 	for _, out := range outs {
 		maps.Copy(kinds, out.Kinds)
 	}
-	page := report.Page{Generated: time.Now(), Version: Version, Policy: outs[1].Policy, Kinds: kinds}
+	page := report.Page{Generated: time.Now(), Version: Version, Policy: outs[1].Policy, Kinds: kinds, Targets: []string{targets[0].Input, targets[1].Input}}
 	write := func(format string, w io.Writer) error {
 		if format == formatHTML {
 			return report.DiffHTML(w, diff, outs[0].Findings, outs[1].Findings, page)

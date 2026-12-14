@@ -53,8 +53,8 @@ type Data struct {
 	Fedora   *fedora.Matcher
 	GoDB     string
 	// Evidence makes each match keep the records that name its packages and
-	// the matches rules set aside, chosen by their ids, for vsec explain; nil
-	// keeps none.
+	// the matches rules set aside, chosen by their ids, for vsec explain and
+	// the HTML report's lookup; nil keeps none, KeepAll every one.
 	Evidence func(ids []string) bool
 	store    *store.Store
 
@@ -168,6 +168,9 @@ type matched struct {
 	Records  []findings.Record   // with Data.Evidence: the records that name its packages
 	SetAside []findings.SetAside // with Data.Evidence: the matches rules kept out of Result
 }
+
+// KeepAll keeps every record and match, as Data.Evidence.
+func KeepAll([]string) bool { return true }
 
 // match runs every matcher on u and merges their findings.
 func (d *Data) match(ctx context.Context, u unit) (matched, error) {

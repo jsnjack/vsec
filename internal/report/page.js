@@ -961,6 +961,121 @@
     return el("div", { class: "cmd" }, el("code", { text: text }), b);
   }
 
+  // A vulnerability id the search box looks up when no row has it.
+  const VULN_ID = /^(CVE-\d{4}-\d{4,}|GHSA(-[0-9a-z]{4}){3}|GO-\d{4}-\d{4,}|PYSEC-\d{4}-\d+|RUSTSEC-\d{4}-\d{4,})$/i;
+
+  // canonicalID writes an id as the data does: a GitHub advisory in lower
+  // case after its prefix, the others in capitals.
+  function canonicalID(id) {
+    return /^ghsa-/i.test(id) ? "GHSA-" + id.slice(5).toLowerCase() : id.toUpperCase();
+  }
+
+  // shellWord quotes a target for a shell unless it is a plain word or
+  // path: an image pattern holds a *.
+  function shellWord(w) {
+    return /^[A-Za-z0-9@.\/][A-Za-z0-9._+:@\/~-]*$/.test(w) ? w : "'" + w.replace(/'/g, "'\\''") + "'";
+  }
+
+  // explainCommands give the commands that say whether id affects what the
+  // page shows, and why: one for each side of a comparison, whose images
+  // share their names. A report has no targets: vsec explain then checks
+  // every saved inventory, the release's among them.
+  function explainCommands(id) {
+    const targets = D.targets || [];
+    const one = (ts) => command(["vsec", "explain", id, ...ts.map(shellWord)].join(" "));
+    return DIFF ? targets.map((t) => one([t])) : [one(targets)];
+  }
+
+  // unpackLookup unpacks the scan's answers for a search, once, when the
+  // first search needs them: compressed, they take a tenth of the page.
+  let unpacked = null;
+  function unpackLookup() {
+    if (!unpacked) {
+      const bytes = Uint8Array.from(atob(D.lookup), (c) => c.charCodeAt(0));
+      unpacked = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+    }
+    return unpacked;
+  }
+
+  const LOOKUP_VERDICTS = [["set aside", "In the affected range, but set aside"], ["fixed", "Outside the affected range"]];
+  const MAX_PLACES = 8;
+
+  // placeList lists places as vsec explain does: all of them where the
+  // vulnerability counts, otherwise the first few and how many more.
+  function placeList(names, all) {
+    const unit = D.unit || "places";
+    if (all || names.length <= MAX_PLACES) return "in " + names.join(", ");
+    return "in " + names.slice(0, MAX_PLACES).join(", ") + " and " + plural(names.length - MAX_PLACES, "other " + unit.replace(/s$/, ""), "other " + unit);
+  }
+
+  // lookupAnswer says why id is no row of the page, as vsec explain says it:
+  // the package versions its records name in each place and what decided
+  // each, from the scan's answers l.
+  function lookupAnswer(id, l) {
+    const unit = D.unit || "places", one = unit.replace(/s$/, "");
+    const v = l.vulns.find((x) => x.ids.some((i) => i.toUpperCase() === id.toUpperCase()));
+    if (!v) {
+      return [el("b", { text: "No package found here is named by " + id }),
+        el("p", { text: "No record of the vulnerability data of " + l.data + " names " + id + " for a package these " + unit + " ship, at any version. " +
+          "The data may name it for other packages only, or not know it yet. vsec explain tells which, and lists what the data names:" }),
+        ...explainCommands(id)];
+    }
+    const out = [];
+    const aside = new Set(v.entries.filter((e) => e.verdict === "set aside").flatMap((e) => e.places));
+    const named = new Set(v.entries.flatMap((e) => e.places));
+    const others = v.ids.filter((i) => i.toUpperCase() !== id.toUpperCase());
+    out.push(el("b", { text: aside.size ? id + " is in the affected range in " + plural(aside.size, one, unit) + ", but a rule kept it out of the findings"
+      : id + " affects none of " + plural(l.places.length, one, unit) }));
+    if (others.length) out.push(el("p", { class: "muted", text: "also " + others.join(", ") }));
+    for (const [verdict, title] of LOOKUP_VERDICTS) {
+      const entries = v.entries.filter((e) => e.verdict === verdict);
+      if (!entries.length) continue;
+      const places = new Set(entries.flatMap((e) => e.places));
+      out.push(el("h3", { text: title + " · " + plural(places.size, one, unit) }));
+      for (const e of entries) {
+        out.push(el("div", { class: "entry" },
+          el("p", { class: "pkg", text: e.packages.join(", ") + " " + e.version }),
+          ...e.lines.map((line) => el("p", { text: line })),
+          el("p", { class: "muted", text: placeList(e.places.map((i) => l.places[i]).sort(), verdict === "set aside") })));
+      }
+    }
+    const clear = l.places.filter((_, i) => !named.has(i));
+    if (clear.length) {
+      out.push(el("h3", { text: "No package its records name · " + plural(clear.length, one, unit) }),
+        el("div", { class: "entry" }, el("p", { class: "muted", text: placeList(clear, false) })));
+    }
+    out.push(el("p", { class: "muted", text: "From the vulnerability data of " + l.data + ". vsec explain gives the same answer, with what the data names for other distributions and NVD's ranges:" }),
+      ...explainCommands(id));
+    return out;
+  }
+
+  // renderLookup answers a search for a vulnerability id that no row shows:
+  // the filters hide its rows, or it is no finding here, and the page says
+  // why from the scan's answers, or names the command that does.
+  function renderLookup(shown) {
+    const box = $("lookup"), q = state.q;
+    box.hidden = true;
+    if (shown || !VULN_ID.test(q)) return;
+    const id = canonicalID(q);
+    const hidden = rows.filter((r) => r.ids.some((i) => i.toUpperCase() === id));
+    if (hidden.length) {
+      $("empty").replaceChildren(el("b", { text: "No findings match these filters" }),
+        id + " has " + plural(hidden.length, "row", "rows") + " that the other filters hide. Clear the filters to see them.");
+      return;
+    }
+    const show = (kids) => {
+      if (state.q !== q) return;
+      $("empty").hidden = true;
+      box.replaceChildren(...kids);
+      box.hidden = false;
+    };
+    const explainOnly = () => [el("b", { text: "No row names " + id }),
+      el("p", { text: "The page lists findings only. vsec explain says whether " + id + " affects " + (DIFF ? "A or B" : "these " + (D.unit || "places")) + ", and why:" }),
+      ...explainCommands(id)];
+    if (!D.lookup) return show(explainOnly());
+    unpackLookup().then((l) => show(lookupAnswer(id, l)), () => show(explainOnly()));
+  }
+
   // fixAdvice says how to fix the row's vulnerability, or what to do without a fix.
   function fixAdvice(r) {
     const out = [];
@@ -1109,6 +1224,7 @@
       empty.replaceChildren(el("b", { text: none ? "No open findings" : "No findings match these filters" }),
         none ? (DIFF ? "Neither A nor B has an open vulnerability." : "Nothing shipped has a known vulnerability.") : "Clear the filters to see every finding.");
     }
+    renderLookup(shown.length);
   }
 
   function render() {

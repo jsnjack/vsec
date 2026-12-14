@@ -116,3 +116,9 @@ result=ok vulnerability=CVE-2026-12345 target=registry.example.com/shop/*:v1.4.2
 The exit status is 0 also when the vulnerability is open, and 1 on any
 error, as for `vsec scan`.
 
+## In the HTML report
+
+The page `vsec scan` writes answers the same question in its filter box:
+typed alone, a CVE, GHSA, GO, PYSEC or RUSTSEC id that no row shows gets
+the answer below the box, from the same records
+([reports.md](reports.md#looking-up-a-vulnerability)).

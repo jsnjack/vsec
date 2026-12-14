@@ -130,6 +130,10 @@ func runScan(ctx context.Context, inputs []string, o output, as string, ecosyste
 		return fail(d, "Scan", err)
 	}
 	defer closeData(data)
+	if o.wants(formatHTML) {
+		// The page answers a search for a vulnerability no row shows.
+		data.Evidence = scan.KeepAll
+	}
 	var out *scan.Outcome
 	kind := targets[0].Kind.String()
 	switch {
@@ -171,7 +175,8 @@ func runScan(ctx context.Context, inputs []string, o output, as string, ecosyste
 			return fail(d, "Scan", err)
 		}
 	}
-	page.Kinds = out.Kinds
+	page.Kinds, page.Targets = out.Kinds, inputs
+	page.Records, page.SetAside, page.Data = out.Records, out.SetAside, data.Snapshot.Time
 	// A file of --output that could not be written fails the scan after
 	// everything else is printed.
 	perr := printFindings(d, header, out.Findings, shown, c, fields, len(out.Failures) > 0, o, name, page)
