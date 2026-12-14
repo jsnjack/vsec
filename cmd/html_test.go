@@ -4,7 +4,7 @@ import "testing"
 
 func TestReportFileName(t *testing.T) {
 	cases := map[string]string{
-		"shop-v1.4.2":    "shop-v1.4.2.html",
+		"shop-v1.4.2":     "shop-v1.4.2.html",
 		"fedora:44":       "fedora-44.html",
 		"../../etc/x y":   "etc-x-y.html",
 		"~":               "report.html",

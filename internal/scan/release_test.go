@@ -104,8 +104,8 @@ func TestFetchRepoSettings(t *testing.T) {
 
 func TestRepoName(t *testing.T) {
 	for in, want := range map[string]string{
-		"github.com/acme/shop":          "shop",
-		"git@github.com:acme/shop.git":  "shop",
+		"github.com/acme/shop":             "shop",
+		"git@github.com:acme/shop.git":     "shop",
 		"https://gitlab.example.com/a/b/c": "c",
 	} {
 		if got := repoName(in); got != want {
@@ -118,8 +118,8 @@ func TestRepoName(t *testing.T) {
 // port, which the short host/path form cannot carry.
 func TestFetchAddress(t *testing.T) {
 	for in, want := range map[string]string{
-		"git@github.com:acme/shop.git":             "github.com/acme/shop",
-		"https://github.com/acme/shop.git":         "github.com/acme/shop",
+		"git@github.com:acme/shop.git":                "github.com/acme/shop",
+		"https://github.com/acme/shop.git":            "github.com/acme/shop",
 		"ssh://git@git.example.com:2222/org/repo.git": "ssh://git@git.example.com:2222/org/repo.git",
 		"https://git.example.com:8443/org/repo":       "https://git.example.com:8443/org/repo",
 	} {
