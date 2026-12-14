@@ -78,6 +78,14 @@ starts with its status.
 With `--html` the same line ends the run and stdout holds the page
 instead of TSV.
 
+### explain
+
+`vsec explain ID TARGET...` ends with a `result=` line that counts places by
+verdict (`open`, `set_aside`, `not_affected`, `fixed`, `not_named`), and
+stdout holds one row per package version and place
+([explain.md](explain.md#output)). `result=warning` when the vulnerability
+is open or set aside somewhere, or the data cannot tell.
+
 ## stdout TSV
 
 One row per finding, sorted by severity: all ecosystems, or those

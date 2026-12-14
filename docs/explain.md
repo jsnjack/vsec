@@ -1,0 +1,118 @@
+# vsec explain
+
+`vsec explain ID [TARGET...]` says whether one vulnerability affects each
+place the targets hold, and why. A customer's scanner report or an advisory
+names a CVE, and the question is whether a release ships it. A report cannot
+answer that: a vulnerability missing from its rows may be fixed, may not
+apply to anything shipped, or may be newer than the data.
+
+```
+vsec explain CVE-2026-12345 'registry.example.com/shop/*:v1.4.2'
+vsec explain GHSA-xxxx-xxxx-xxxx github.com/acme/shop@v1.4.2
+vsec explain CVE-2026-12345 .            # the working copy
+vsec explain CVE-2026-12345              # every saved inventory
+```
+
+[TOC]
+
+## What it answers
+
+`ID` is a CVE, GitHub (GHSA), Go (GO), PyPI (PYSEC) or other id, in any
+case. Its aliases count too: vsec follows them through Grype's database and
+the Go vulnerability database, but not through a record that names more
+than one CVE, as a distribution's advisory fixes several vulnerabilities. A
+Fedora update that names CVEs is refused with their list, as it is several
+vulnerabilities; one that names none is the vulnerability itself, as
+findings name it.
+
+The targets are any targets `vsec scan` takes, read the same way
+([scan.md](scan.md#targets)): an SBOM saved by an earlier scan comes from
+the archive, the rest is read now, and the targets are matched by the same
+matchers against the same newest data. Nothing is saved. Without a target,
+every saved inventory is matched from the archive, offline, and the
+findings history is not changed; each is named by its image reference or
+`product@commit`, with the releases that hold it.
+
+For each package version that a finding, a record or a match set aside
+names, it gives one verdict:
+
+| Verdict | Meaning |
+|---|---|
+| open | reported and open, as `vsec scan` reports it |
+| set aside | the version is in a record's range, but a rule kept it out of the findings; the rule is named |
+| not affected, not shipped, not used | reported, but it does not count, as in the report's tabs ([matching.md](matching.md#labels)) |
+| outside the affected range | a record names the package, but the installed version is outside its range: the fix, or a distribution's backport, is in it |
+
+A place whose packages no record names is listed apart, and so is what the
+data names elsewhere: the packages of other distributions and NVD's CPE
+ranges, which scanners that compare upstream versions use. A place's verdict
+is that of its worst package.
+
+## How it decides
+
+The verdicts come from the matchers' own work, so they cannot disagree with
+`vsec scan`. Grype's matchers read every record of a package's name from
+the database and then compare versions; vsec runs them again on each
+package with a provider that records what they read, and a record is in
+range when the matcher matched it. No second version comparison exists to
+drift from Grype's.
+
+vsec's own Fedora data decides the RPMs of Fedora images it has data for:
+its records come from the Fedora matcher, from another release's update of
+the same build and from the RPM's changelog ([matching.md](matching.md#fedora-matcher)).
+Grype's copy of Fedora's data then only cross-checks, and the output says
+whether it agrees. Matches that `findings.Merge` or Grype's ignore rules
+set aside carry the rule's reason, such as an RPM that installs the
+language package.
+
+## What it cannot tell
+
+- A vulnerability newer than the data: an id in none of the sources is
+  reported as such, with the data's date ("it may be newer than the data,
+  or mistyped"). Run `vsec update` first.
+- A CVE whose records name no package yet, as when NVD is still analysing
+  it: vsec says it is known but cannot tell.
+- A package Syft does not catalogue, such as a binary built without
+  version information. The inventory is the limit, as for `vsec scan`.
+
+## Output
+
+On a terminal:
+
+```
+  CVE-2026-12345 · High (NVD) · A crafted response makes libcurl read past a buffer.
+  also GHSA-xxxx-xxxx-xxxx and 12 advisories of distributions and image vendors · NVD is still analysing it
+  registry.example.com/shop/*:v1.4.2 · 12 images found in registry.example.com by tag v1.4.2 · 12 SBOMs from the archive · matched …
+
+  Outside the affected range · 12 images
+    curl, libcurl 8.18.0-9.fc44
+      Fedora 44 updates: affected < 8.18.0-8.fc44 · fixed in 8.18.0-8.fc44 · FEDORA-2026-0123456789 · released 2026-12-01
+      Grype's copy of Fedora 44's data agrees
+      in api, web, worker and 9 other images
+
+  What the data names
+    haxx curl (CPE)  NVD: >= 8.17.0, < 8.20.2
+    curl             Alpine 3, Debian 12, 13, Fedora 44, 45, Red Hat 8, 9, 10, Ubuntu 22, 24
+                     and 16 other packages
+
+  ✓ CVE-2026-12345 affects none of 12 images: 12 ship a version outside the affected range
+```
+
+The result line is marked `!` when the vulnerability is open or set aside
+somewhere, or when the data cannot tell. Without a terminal, as in CI,
+stdout is TSV with one row per package version and place, and one per place
+no record names:
+
+```
+vulnerability location verdict ecosystem package version why source range fixed_in advisory url
+```
+
+and stderr ends with
+
+```
+result=ok vulnerability=CVE-2026-12345 target=registry.example.com/shop/*:v1.4.2 found=true open=0 set_aside=0 not_affected=0 fixed=12 not_named=0 failures=0 snapshot=…
+```
+
+The exit status is 0 also when the vulnerability is open, and 1 on any
+error, as for `vsec scan`.
+

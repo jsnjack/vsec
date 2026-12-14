@@ -77,10 +77,40 @@ func (d *DB) Match(ctx context.Context, s *SBOM, location string) ([]findings.Fi
 
 // MatchJSON runs Grype's matchers on an SBOM in any format Syft reads.
 func (d *DB) MatchJSON(ctx context.Context, sbomData []byte, location string) ([]findings.Finding, error) {
+	out, _, err := d.MatchSetAside(ctx, sbomData, location)
+	return out, err
+}
+
+// MatchSetAside is MatchJSON that also returns the matches Grype's ignore
+// rules set aside, such as a language package's match that the distribution
+// package installing it fixed, each with the rule.
+func (d *DB) MatchSetAside(ctx context.Context, sbomData []byte, location string) ([]findings.Finding, []findings.SetAside, error) {
+	pkgs, pkgCtx, err := readPackages(sbomData)
+	if err != nil {
+		return nil, nil, err
+	}
+	vm := d.vulnerabilityMatcher()
+	matches, ignored, err := vm.FindMatchesContext(ctx, pkgs, pkgCtx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("match packages: %w", err)
+	}
+	var out []findings.Finding
+	for _, m := range matches.Sorted() {
+		out = append(out, d.finding(m, location))
+	}
+	var aside []findings.SetAside
+	for _, im := range ignored {
+		aside = append(aside, findings.SetAside{Finding: d.finding(im.Match, location), Reason: ignoreReason(im.AppliedIgnoreRules)})
+	}
+	return out, aside, nil
+}
+
+// readPackages reads the packages of an SBOM as Grype matches them.
+func readPackages(sbomData []byte) ([]pkg.Package, pkg.Context, error) {
 	cfg := pkg.ProviderConfig{SynthesisConfig: pkg.SynthesisConfig{Distro: pkg.DistroConfig{FixChannels: distro.DefaultFixChannels()}}}
 	pkgs, pkgCtx, _, err := pkg.ProvideFromReader(bytes.NewReader(sbomData), cfg)
 	if err != nil {
-		return nil, fmt.Errorf("read packages for matching: %w", err)
+		return nil, pkg.Context{}, fmt.Errorf("read packages for matching: %w", err)
 	}
 	pkgs = matchable(pkgs)
 	for i := range pkgs {
@@ -88,16 +118,28 @@ func (d *DB) MatchJSON(ctx context.Context, sbomData []byte, location string) ([
 			pkgs[i].Version = GoReleaseVersion(pkgs[i].Version)
 		}
 	}
-	vm := d.vulnerabilityMatcher()
-	matches, _, err := vm.FindMatchesContext(ctx, pkgs, pkgCtx)
-	if err != nil {
-		return nil, fmt.Errorf("match packages: %w", err)
+	return pkgs, pkgCtx, nil
+}
+
+// ignoreReason says which of Grype's rules set a match aside: the reason a
+// rule gives, such as "Distro Fixed" when the distribution package that
+// installs a language package fixed the vulnerability, or the package the
+// rule names, as the kernel header rules do.
+func ignoreReason(rules []match.IgnoreRule) string {
+	var reasons []string
+	for _, r := range rules {
+		switch {
+		case r.Reason != "":
+			reasons = append(reasons, r.Reason)
+		case r.Package.Name != "":
+			reasons = append(reasons, "the rule for "+r.Package.Name)
+		}
 	}
-	var out []findings.Finding
-	for _, m := range matches.Sorted() {
-		out = append(out, d.finding(m, location))
+	if len(reasons) == 0 {
+		return "an ignore rule of Grype's set it aside"
 	}
-	return out, nil
+	slices.Sort(reasons)
+	return "Grype set it aside: " + strings.Join(slices.Compact(reasons), ", ")
 }
 
 // matchable leaves out the kernel images and modules Syft found as files.
@@ -245,8 +287,9 @@ func GoReleaseVersion(v string) string {
 }
 
 // MatchPackages matches packages that no cataloguer found, such as vendored
-// files: each becomes a package in a small SBOM that goes through Grype.
-func (d *DB) MatchPackages(ctx context.Context, pkgs []inventory.Package, location string) ([]findings.Finding, error) {
+// files: each becomes a package in a small SBOM that goes through Grype. With
+// keep, it also returns the records that name them, as Records does.
+func (d *DB) MatchPackages(ctx context.Context, pkgs []inventory.Package, location string, keep func([]string) bool) ([]findings.Finding, []findings.Record, error) {
 	coll := syftpkg.NewCollection()
 	for _, p := range pkgs {
 		sp := syftpkg.Package{Name: p.Name, Version: p.Version, PURL: p.PURL}
@@ -258,7 +301,7 @@ func (d *DB) MatchPackages(ctx context.Context, pkgs []inventory.Package, locati
 		case inventory.Go:
 			sp.Type, sp.Language = syftpkg.GoModulePkg, syftpkg.Go
 		default:
-			return nil, fmt.Errorf("vendored %s: ecosystem %q is not supported; use npm, python or go", p.Name, p.Ecosystem)
+			return nil, nil, fmt.Errorf("vendored %s: ecosystem %q is not supported; use npm, python or go", p.Name, p.Ecosystem)
 		}
 		if sp.PURL == "" {
 			sp.PURL = PURL(p.Ecosystem, p.Name, p.Version)
@@ -270,7 +313,16 @@ func (d *DB) MatchPackages(ctx context.Context, pkgs []inventory.Package, locati
 		coll.Add(sp)
 	}
 	s := &SBOM{s: &sbom.SBOM{Artifacts: sbom.Artifacts{Packages: coll}, Descriptor: sbom.Descriptor{Name: "vsec", Version: "vendored"}}}
-	return d.Match(ctx, s, location)
+	fs, err := d.Match(ctx, s, location)
+	if err != nil || keep == nil {
+		return fs, nil, err
+	}
+	var buf bytes.Buffer
+	if err := s.Write(&buf); err != nil {
+		return nil, nil, err
+	}
+	rs, err := d.Records(ctx, buf.Bytes(), location, keep)
+	return fs, rs, err
 }
 
 // PURL builds a package URL for an npm, PyPI or Go package.

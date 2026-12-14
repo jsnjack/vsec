@@ -8,7 +8,7 @@ documents describe how they fit; this list keeps them in one place.
 | `report --format json\|csv\|openvex` | Machine-readable output and VEX statements |
 | `report --as-of DATE` | What was known about a release on a date |
 | `report --shipped` | Only findings in what ships |
-| `explain <vuln-id>` | Every release with a vulnerability, all its ids, a timeline |
+| `explain` over time | When each release gained and lost a vulnerability, from the findings history ([explain.md](explain.md)) |
 | `diff` of saved releases | `vsec diff shop@v1.4.1 shop@v1.4.2`; [diff.md](diff.md#later) |
 | `answer <product> <release> <scan-file>` | One answer with evidence per row of a customer's scanner report |
 | `drift <product> <release>` | Differences between images and lockfiles at the same commit |

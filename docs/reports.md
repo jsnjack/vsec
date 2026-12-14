@@ -341,6 +341,7 @@ evidence:
 | Not found in this release | The package or version is not in any inventory of the release |
 
 The output is a table for support and an OpenVEX document for the customer.
+`vsec explain` gives these answers for one id ([explain.md](explain.md)).
 
 ### Accepted risks
 

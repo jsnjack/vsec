@@ -52,6 +52,10 @@ type Data struct {
 	Grype    *engine.DB
 	Fedora   *fedora.Matcher
 	GoDB     string
+	// Evidence makes each match keep the records that name its packages and
+	// the matches rules set aside, chosen by their ids, for vsec explain; nil
+	// keeps none.
+	Evidence func(ids []string) bool
 	store    *store.Store
 
 	mu      sync.Mutex
@@ -161,14 +165,21 @@ type unit struct {
 type matched struct {
 	Result   findings.Result
 	Warnings []string
+	Records  []findings.Record   // with Data.Evidence: the records that name its packages
+	SetAside []findings.SetAside // with Data.Evidence: the matches rules kept out of Result
 }
 
 // match runs every matcher on u and merges their findings.
 func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 	var out matched
-	grype, err := d.Grype.MatchJSON(ctx, u.SBOM, u.Location)
+	grype, aside, err := d.Grype.MatchSetAside(ctx, u.SBOM, u.Location)
 	if err != nil {
 		return out, err
+	}
+	if d.Evidence != nil {
+		if out.Records, err = d.Grype.Records(ctx, u.SBOM, u.Location, d.Evidence); err != nil {
+			return out, err
+		}
 	}
 	in := findings.Input{Inventory: u.ID, Location: u.Location, Packages: u.Packages, Grype: grype, NotShipped: u.NotShipped, TestOnly: u.TestOnly}
 	release, note := fedoraRelease(u.Distro, u.Packages)
@@ -197,7 +208,13 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 				return out, err
 			}
 			in.FedoraFixed = append(in.FedoraFixed, elsewhere...)
-			in.FedoraFixed = append(in.FedoraFixed, changelogFixes(u.Changelogs)...)
+			changelog := changelogFixes(u.Changelogs)
+			in.FedoraFixed = append(in.FedoraFixed, changelog...)
+			if d.Evidence != nil {
+				out.Records = append(out.Records, keepRecords(res.Records(release), d.Evidence)...)
+				out.Records = append(out.Records, keepRecords(notedRecords(elsewhere, u.Packages, fedora.UpdatesSource(release), "Fedora's update of the same build for another release names it as fixed"), d.Evidence)...)
+				out.Records = append(out.Records, keepRecords(notedRecords(changelog, u.Packages, "the RPM's changelog", "the installed RPM's changelog names it as fixed"), d.Evidence)...)
+			}
 			if age := d.stale[release]; age != "" {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("Fedora %d data is %s: the last vsec update could not sync it, so the newest fixes may be missing", release, age))
 			}
@@ -210,7 +227,7 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 	}
 	in.Govuln = append(in.Govuln, u.Source...)
 	if len(u.Vendored) > 0 {
-		vf, err := d.Grype.MatchPackages(ctx, u.Vendored, u.Location)
+		vf, vr, err := d.Grype.MatchPackages(ctx, u.Vendored, u.Location, d.Evidence)
 		if err != nil {
 			return out, err
 		}
@@ -218,12 +235,58 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 			vf[i].Matchers = []string{findings.MatcherVendored}
 		}
 		in.Grype = append(in.Grype, vf...)
+		out.Records = append(out.Records, vr...)
 	}
 	out.Result = findings.Merge(in)
 	if err := d.Grype.Enrich(out.Result.Findings); err != nil {
 		return out, err
 	}
+	if d.Evidence != nil {
+		for _, a := range append(aside, out.Result.SetAside...) {
+			if d.Evidence(append([]string{a.ID}, a.Aliases...)) {
+				out.SetAside = append(out.SetAside, a)
+			}
+		}
+		for i := range out.Records {
+			out.Records[i].Inventory = u.ID
+		}
+		for i := range out.SetAside {
+			out.SetAside[i].Inventory, out.SetAside[i].Location = u.ID, u.Location
+		}
+	}
 	return out, nil
+}
+
+// keepRecords returns the records keep chooses by their ids.
+func keepRecords(rs []findings.Record, keep func([]string) bool) []findings.Record {
+	var out []findings.Record
+	for _, r := range rs {
+		if keep(append([]string{r.ID}, r.Aliases...)) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// notedRecords turns the ids that Fedora names as fixed in an installed
+// build without a range, in another release's update or in the RPM's
+// changelog, into records that say how. A changelog's ids name the RPM
+// alone, so its version comes from pkgs.
+func notedRecords(fs []findings.Finding, pkgs []inventory.Package, source, note string) []findings.Record {
+	versions := map[string]string{}
+	for _, p := range pkgs {
+		if p.Ecosystem == inventory.RPM {
+			versions[p.Name] = p.Version
+		}
+	}
+	out := make([]findings.Record, len(fs))
+	for i, f := range fs {
+		if f.Version == "" {
+			f.Version = versions[f.Package]
+		}
+		out[i] = findings.Record{Finding: f, Source: source, Note: note}
+	}
+	return out
 }
 
 // scanGoFiles runs govulncheck on each Go binary of u, in parallel within the

@@ -43,6 +43,9 @@ type Result struct {
 	Findings   []Finding
 	CrossCheck CrossCheck
 	OwnedByRPM int // findings dropped because Fedora's data decides them for the RPM that owns the package's files
+	// SetAside are the matches Merge kept out of the findings, with the rule
+	// that did, for vsec explain.
+	SetAside []SetAside
 }
 
 // Merge filters, deduplicates and labels the findings of one inventory.
@@ -55,10 +58,12 @@ func Merge(in Input) Result {
 	for _, f := range in.Grype {
 		if rpm := owned.any(f); rpm != "" && (!in.FedoraData || named(rpm, f)) {
 			res.OwnedByRPM++
+			res.SetAside = append(res.SetAside, SetAside{Finding: f, Reason: asideOwnedByRPM(rpm, in.FedoraData)})
 			continue
 		}
 		if f.Ecosystem == inventory.RPM && in.FedoraData {
 			grypeRPM = append(grypeRPM, f)
+			res.SetAside = append(res.SetAside, SetAside{Finding: f, Reason: AsideGrypeFedora})
 			continue
 		}
 		all = append(all, f)

@@ -87,6 +87,7 @@ vsec update                       # refresh all vulnerability data, in parallel
 vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern or file
 vsec [TARGET...]                  # the same as vsec scan
 vsec diff A B                     # what B fixed, added and still has, both matched against the newest data
+vsec explain ID [TARGET...]       # whether a vulnerability affects the targets, and why
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
 ```
@@ -107,6 +108,7 @@ findings are the ones to answer a customer's report with.
 | Save a release: repository and images | `vsec github.com/acme/app@v1.2.0 'registry.example.com/app/*:v1.2.0' --as app@v1.2.0` | Anywhere | As release `app@v1.2.0` |
 | The same, in CI | `vsec . 'registry.example.com/app/*:v1.2.0' --as app@v1.2.0` | In the checkout of the tag | As release `app@v1.2.0` |
 | What one release fixed and added | `vsec diff 'registry.example.com/app/*:v1.1.0' 'registry.example.com/app/*:v1.2.0'` | Anywhere | Each by digest |
+| Whether a customer's CVE affects a release, and why | `vsec explain CVE-2026-12345 'registry.example.com/app/*:v1.2.0'` | Anywhere | Not saved |
 | A saved release's findings, again | `vsec report app@v1.2.0 --html` | Anywhere | Reads the store only |
 | Whether new advisories affect saved scans | `vsec update && vsec rescan` | Anywhere, daily | Updates the history |
 

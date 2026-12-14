@@ -59,6 +59,7 @@ path prefix: vsec ./update.`,
 	Example: `  vsec                                       # the current directory
   vsec github.com/acme/shop@v1.4.2           # the repository at a tag
   vsec ghcr.io/acme/shop:1.4.2 --html        # one image, as an HTML page
+  vsec explain CVE-2026-12345 ghcr.io/acme/shop:1.4.2   # whether it affects the image, and why
   vsec update && vsec rescan                 # the daily job`,
 	Args: notACommand,
 	// Typos up to two letters off, as cobra's own unknown command error.
@@ -91,7 +92,7 @@ func init() {
 		return err
 	}
 	addScan(root)
-	root.AddCommand(updateCommand(), scanCommand(), diffCommand(), rescanCommand(), reportCommand())
+	root.AddCommand(updateCommand(), scanCommand(), diffCommand(), explainCommand(), rescanCommand(), reportCommand())
 }
 
 // notACommand refuses a first argument that looks like a mistyped command,

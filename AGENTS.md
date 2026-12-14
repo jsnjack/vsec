@@ -23,7 +23,7 @@ Fedora RPMs (from Bodhi), Go reachability (govulncheck), and vendored files.
 It is used by developers and support to answer customer scan reports and to
 produce ISO 27001 evidence.
 
-Status: first implementation. All five commands work; the documents below
+Status: first implementation. All six commands work; the documents below
 describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 
 ---
@@ -35,6 +35,7 @@ describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
 | `vsec update`: data sources, parallel fetching, the live display | [docs/update.md](docs/update.md) |
 | `vsec scan` and `rescan`: targets, directory walks, repositories at a ref, image patterns, releases, registries, what is saved | [docs/scan.md](docs/scan.md) |
 | `vsec diff`: comparing two targets on the same data | [docs/diff.md](docs/diff.md) |
+| `vsec explain`: whether one vulnerability affects targets, and why | [docs/explain.md](docs/explain.md) |
 | The user config and the product's `.vsec.toml` | [docs/config.md](docs/config.md) |
 | Vulnerability data, the Fedora advisory store, freshness, the local store | [docs/data.md](docs/data.md) |
 | Inventories: images, lockfiles, Go extracts, vendored files | [docs/inventory.md](docs/inventory.md) |
@@ -55,7 +56,7 @@ internal/config/      Reads the user config and .vsec.toml, and merges them.
 internal/display/     Live terminal display and logfmt output, shared by all commands.
 internal/target/      Decides what a scan target is, by fixed rules: path, REPO@REF, image or image pattern.
 internal/gitrepo/     git: top directory, ignored paths, tags, files at a commit, the shared cache clones.
-internal/scan/        `scan` and `rescan`: release plans, inventories, matching, history.
+internal/scan/        `scan`, `rescan`, `explain`: release plans, inventories, matching, history.
 internal/registry/    Registry credentials, digest lookups, the shared layer cache.
 internal/inventory/   Image and source inventories, their manifests and the archive.
 internal/vendored/    Checks the [[vendored]] entries against Containerfiles.
@@ -86,9 +87,12 @@ internal/report/      Terminal table, TSV, the HTML report and the Markdown CI s
    [docs/inventory.md](docs/inventory.md) and [docs/matching.md](docs/matching.md).
 3. `diff A B` scans two targets against the same newest data and prints what
    B fixed, added and still has. See [docs/diff.md](docs/diff.md).
-4. `rescan` matches every saved inventory again against the newest snapshot
+4. `explain ID [TARGET...]` matches the targets, or every saved inventory,
+   and gives each package version the vulnerability's records name a
+   verdict with its evidence. See [docs/explain.md](docs/explain.md).
+5. `rescan` matches every saved inventory again against the newest snapshot
    and updates the findings history.
-5. `report <product>@<release>` prints the open findings of a saved release
+6. `report <product>@<release>` prints the open findings of a saved release
    from the store. See [docs/reports.md](docs/reports.md).
 
 ---
@@ -107,6 +111,7 @@ vsec update                       # refresh all vulnerability data, in parallel
 vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern, file or / (the host)
 vsec [TARGET...]                  # the same as vsec scan
 vsec diff A B                     # what B fixed, added and still has, on the same data
+vsec explain ID [TARGET...]       # whether a vulnerability affects them, and why
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
 ```
@@ -143,7 +148,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 
 - Four commands and the standard flags to start with; every later command or
   flag needs a real use first. `diff` was the first added: comparing the
-  images of two releases took two TSVs and `comm`.
+  images of two releases took two TSVs and `comm`; `explain` next: a
+  report's missing row does not say why.
 - `scan` decides each target's kind by seven fixed rules from what was typed
   alone ([docs/scan.md](docs/scan.md#targets)): no config, no git, no
   registry, so a target means the same in every directory, on every machine
@@ -279,6 +285,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
   often the open ones occur across locations. The cards once counted each
   finding once per image, and a reader compared their 806 with the table's
   50 rows.
+- `explain` takes its verdicts from the matchers' own reads: Grype's
+  matchers read every record of a package and then compare versions, so a
+  provider wrapper records what they read and a record is in range when
+  they matched it. No second version comparison can drift from Grype's.
 - The HTML report gives no verdict or score for urgency. It shows severity,
   impact and probability (EPSS, KEV), sorts by probability and maps open rows
   by severity × probability ([docs/matching.md](docs/matching.md#risk)). A

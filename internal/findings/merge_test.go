@@ -246,6 +246,22 @@ func TestCombineSeverityFrom(t *testing.T) {
 // A package an RPM installs is reported from its language advisory unless
 // Fedora's data names the vulnerability for that RPM. Fedora 44's nodejs22
 // update named no CVE of the npm it bundles, and vsec reported none of 55.
+// Grype's matches of the RPMs of an image vsec has Fedora data for are a
+// cross-check, set aside with the rule that says so; without Fedora data
+// they are the findings.
+func TestMergeSetsAsideGrypeFedora(t *testing.T) {
+	grype := Finding{Ecosystem: inventory.RPM, Package: "curl", Version: "8.18.0-17.fc44", ID: "CVE-2026-1", Matchers: []string{MatcherGrype}}
+	for _, fedoraData := range []bool{true, false} {
+		res := Merge(Input{Packages: []inventory.Package{{Ecosystem: inventory.RPM, Name: "curl", Version: "8.18.0-17.fc44"}}, Grype: []Finding{grype}, FedoraData: fedoraData})
+		if fedoraData && (len(res.Findings) != 0 || len(res.SetAside) != 1 || res.SetAside[0].Reason != AsideGrypeFedora) {
+			t.Errorf("with Fedora data: findings %+v, set aside %+v", res.Findings, res.SetAside)
+		}
+		if !fedoraData && (len(res.Findings) != 1 || len(res.SetAside) != 0) {
+			t.Errorf("without Fedora data: findings %+v, set aside %+v", res.Findings, res.SetAside)
+		}
+	}
+}
+
 func TestMergeRPMInstalledPackage(t *testing.T) {
 	const tarPath = "/usr/lib/node_modules_22/npm/node_modules/tar/package.json"
 	tar := func(id string, aliases ...string) Finding {
@@ -289,6 +305,14 @@ func TestMergeRPMInstalledPackage(t *testing.T) {
 			}
 			if !c.kept && res.OwnedByRPM != 1 {
 				t.Errorf("OwnedByRPM = %d, want 1", res.OwnedByRPM)
+			}
+			// vsec explain says which rule kept it out.
+			want := 0
+			if !c.kept {
+				want = 1
+			}
+			if len(res.SetAside) != want || (want == 1 && (res.SetAside[0].Package != "tar" || res.SetAside[0].Reason != asideOwnedByRPM("nodejs22-npm", c.fedoraData))) {
+				t.Errorf("set aside %+v, want %d for tar with the RPM's rule", res.SetAside, want)
 			}
 		})
 	}

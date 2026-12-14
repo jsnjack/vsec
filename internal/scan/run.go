@@ -49,7 +49,11 @@ type Outcome struct {
 	Versions    report.Versions   // the versions of every package read, which diff compares
 	Matched     time.Time         // when the findings were matched
 	Hints       []string          // what to run next, for a person at a terminal
-	mu          sync.Mutex
+	// Records and SetAside are kept with Data.Evidence: the records that name
+	// the packages read, and the matches rules kept out of Findings.
+	Records  []findings.Record
+	SetAside []findings.SetAside
+	mu       sync.Mutex
 }
 
 // Header returns the report header, with the snapshot the scan used.
@@ -73,6 +77,8 @@ func (o *Outcome) add(m matched, ch store.Change) {
 	o.Cross.FedoraOnly += m.Result.CrossCheck.FedoraOnly
 	o.OwnedByRPM += m.Result.OwnedByRPM
 	o.Warnings = append(o.Warnings, m.Warnings...)
+	o.Records = append(o.Records, m.Records...)
+	o.SetAside = append(o.SetAside, m.SetAside...)
 	o.Changes.New += ch.New
 	o.Changes.Gone += ch.Gone
 	o.Changes.Kept += ch.Kept
