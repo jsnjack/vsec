@@ -55,7 +55,8 @@ func TestCountAcrossLocations(t *testing.T) {
 	if err := Terminal(&b, false, 0, Header{Title: "app v1", Unit: "images"}, list); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b.String(), "! 2 open vulnerabilities in 3 images · 1 with a fix · 1 rejected CVE") {
+	if !strings.Contains(b.String(), "! 1 fixable by 1 change · 1 with no fix yet · 2 open vulnerabilities in 3 images · 1 rejected CVE") ||
+		!strings.Contains(b.String(), "Build with Go 1.27.2") {
 		t.Errorf("result line:\n%s", b.String())
 	}
 	if !strings.Contains(b.String(), "CVE rejected") {
@@ -75,13 +76,15 @@ func TestTerminal(t *testing.T) {
 			name:   "RPM ids of one update share a row",
 			header: Header{Title: "app v1", Details: []string{"commit abc", "saved"}, Unit: "locations"},
 			list:   sample(),
-			want:   []string{"app v1 · commit abc · saved", "CVE-2026-1 +1", "FEDORA-2026-aa", "2 open vulnerabilities in 2 locations", "1 known exploited", "1 not shipped", "1 not affected", "fix unknown"},
+			want: []string{"app v1 · commit abc · saved", "Rebuild with the distribution's updates: openssl", "FEDORA-2026-aa CVE-2026-1 +1 more",
+				"2 open vulnerabilities in 2 locations", "1 known exploited", "1 not shipped", "1 not affected", "a fix: unknown whether there is one"},
 		},
 		{
 			name:   "no unit leaves the count of locations out",
 			header: Header{Title: "~/src/app"},
 			list:   sample()[4:],
-			want:   []string{"! 1 open vulnerability · 1 known exploited"},
+			// Nothing fixable is a pass, also with an open vulnerability.
+			want:   []string{"✓ 0 fixable · 1 with no fix yet · 1 open vulnerability · 1 known exploited"},
 			absent: []string{" in "},
 		},
 		{
@@ -164,7 +167,8 @@ func TestMarkdown(t *testing.T) {
 		want []string
 	}{
 		{"notes and escaping", Header{Title: "app | v1", Notes: []string{"image web: 401 unauthorized"}}, sample(),
-			[]string{`### vsec: app \| v1`, "- ⚠️ image web: 401 unauthorized", "| **Total** | **2** |", "Critical and high vulnerabilities (1)"}},
+			[]string{`### vsec: app \| v1`, "- ⚠️ image web: 401 unauthorized", "**Fixable: 1** by 1 change · no fix yet: 1 · open: 2",
+				"| High | 1 | 0 |", "| **Total** | **1** | **1** |", "Fix plan: 1 change", "No fix yet: 1 package"}},
 		{"rows are capped", Header{Title: "big"}, many, []string{fmt.Sprintf("%d more in the full output", 5)}},
 	}
 	for _, tt := range tests {
@@ -247,11 +251,10 @@ func TestTerminalSourceScan(t *testing.T) {
 		"image   quay.io/almalinux/almalinux:10 · 3f9a0c1b2d4e",
 		"1,612 packages  pins package.json",
 		"! ci/requirements.txt",
-		"Package", "Vulnerability", "Status", "Found in",
-		"fixed in 7.1.0", "npm · docs/package-lock.json and 2 other files",
-		"CVE-2026-56851         not affected              go · go.mod",
-		"CVE-2005-2541 +1 more", "no fix yet · 1 won't fix", "rpm · almalinux:10",
-		"4 open vulnerabilities · 2 with a fix · 1 not affected (vulnerable code not used)",
+		"Change", "Step", "Fixes", "Waits for", "Vulnerability", "Status", "Found in",
+		"cross-spawn 7.0.6 → 7.1.1  minor", "npm · docs/package-lock.json and 2 other files",
+		"CVE-2026-56851  not affected", "a fix: none released yet · 1 won't fix", "rpm · almalinux:10  CVE-2005-2541, CVE-2025-45582",
+		"2 fixable by 1 change · 2 with no fix yet · 4 open vulnerabilities · 1 not affected (vulnerable code not used)",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
@@ -298,7 +301,8 @@ func TestTerminalOneImage(t *testing.T) {
 	if strings.Contains(out, "· almalinux") {
 		t.Errorf("rows repeat the only image:\n%s", out)
 	}
-	for _, w := range []string{"fixed in 8.12.1-9.el10_3  rpm · ALSA-2026:100685\n", "no fix yet                rpm\n"} {
+	for _, w := range []string{"Rebuild with the distribution's updates: curl  rebuild", "rpm  ALSA-2026:100685 CVE-2025-14017\n",
+		"sed 4.9-5.el10  a fix: none released yet", "rpm  CVE-2026-5958\n"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
@@ -416,7 +420,7 @@ func TestHiddenByEcosystem(t *testing.T) {
 	if err := Terminal(&term, false, 0, h, kept); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(term.String(), "1 open vulnerability in 1 location · 1 with a fix · 1 open vulnerability in other ecosystems not shown") {
+	if !strings.Contains(term.String(), "1 fixable by 1 change · 1 open vulnerability in 1 location · 1 open vulnerability in other ecosystems not shown") {
 		t.Errorf("result line lacks the hidden count:\n%s", term.String())
 	}
 	var md bytes.Buffer
@@ -599,7 +603,7 @@ func TestOpenRowDescribedByOpenFindings(t *testing.T) {
 	if err := Terminal(&term, false, 0, h, list); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"GO-2026-1      fixed in v0.2.0  go · b-svc\n", "2 open vulnerabilities in 2 images"} {
+	for _, want := range []string{"golang.org/x/net v0.1.0 → v0.2.0  minor", "go · b-svc  GO-2026-1\n", "2 open vulnerabilities in 2 images"} {
 		if !strings.Contains(term.String(), want) {
 			t.Errorf("terminal lacks %q:\n%s", want, term.String())
 		}
@@ -608,7 +612,7 @@ func TestOpenRowDescribedByOpenFindings(t *testing.T) {
 	if err := Markdown(&md, h, list); err != nil {
 		t.Fatal(err)
 	}
-	if want := "| fixed in v0.2.0 | go · b-svc |"; !strings.Contains(md.String(), want) {
+	if want := "| golang.org/x/net v0.1.0 → v0.2.0 | minor | 1 | High | go · b-svc |"; !strings.Contains(md.String(), want) {
 		t.Errorf("summary lacks %q:\n%s", want, md.String())
 	}
 	d := pageDataOf(h, list, Page{})
@@ -753,8 +757,8 @@ func TestRPMInstalledPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := strings.Split(strings.Split(b.String(), "\n")[1], "\t")
-	if TSVHeader[len(TSVHeader)-1] != "rpm" || row[len(row)-1] != "nodejs22-npm" {
-		t.Errorf("last column %q = %q, want rpm = nodejs22-npm", TSVHeader[len(TSVHeader)-1], row[len(row)-1])
+	if col := slices.Index(TSVHeader, "rpm"); row[col] != "nodejs22-npm" || row[slices.Index(TSVHeader, "fixable")] != "false" {
+		t.Errorf("rpm %q, fixable %q: want nodejs22-npm, and not fixable by the product", row[col], row[slices.Index(TSVHeader, "fixable")])
 	}
 	f.FixState, f.FixedIn = findings.FixNone, ""
 	if got, want := fixText(f), "in RPM nodejs22-npm, no fix yet"; got != want {

@@ -264,14 +264,12 @@ func printMain(d *display.Display, h report.Header, list, shown []findings.Findi
 		}
 		return nil
 	}
-	mark, text := display.OK, resultText(c, h)
+	mark, text := resultMark(c), resultText(c, h)
 	switch {
 	case failed:
 		mark, text = display.Failed, text+" · some parts could not be read"
 	case unsaved:
 		mark, text = display.Failed, text+" · "+unsavedText
-	case c.Open > 0:
-		mark = display.Warning
 	}
 	finish(d, mark, text, fields...)
 	if format == formatHTML {
@@ -290,7 +288,7 @@ func writeStderr(mark display.Mark, text string) {
 // countFields are the counts of the logfmt result line, and the ecosystems
 // --ecosystem showed with the open vulnerabilities it left out.
 func countFields(c report.Counts, h report.Header) []any {
-	fields := []any{"open", c.Open}
+	fields := []any{"open", c.Open, "fixable", c.Fixable, "changes", c.Changes, "no_fix_yet", c.NoFixYet}
 	for s := findings.Critical; s >= findings.Unknown; s-- {
 		fields = append(fields, strings.ToLower(s.String()), c.BySeverity[s])
 	}
@@ -301,9 +299,9 @@ func countFields(c report.Counts, h report.Header) []any {
 	return fields
 }
 
-// resultText is the result line without a terminal: the open
-// vulnerabilities by severity, where they were found, and those --ecosystem
-// left out.
+// resultText is the result line without a terminal: the fixable
+// vulnerabilities, the open ones by severity, where they were found, and
+// those --ecosystem left out.
 func resultText(c report.Counts, h report.Header) string {
 	var parts []string
 	for s := findings.Critical; s >= findings.Unknown; s-- {
@@ -318,8 +316,21 @@ func resultText(c report.Counts, h report.Header) string {
 	if t := report.WhereText(h, c); t != "" {
 		text += " · " + t
 	}
+	if c.Open > 0 {
+		text = report.FixableText(c) + " · " + text
+	}
 	if t := report.HiddenText(h); t != "" {
 		text += " · " + t
 	}
 	return text
+}
+
+// resultMark is the mark of a result without failures: a warning while any
+// vulnerability is fixable, the number to keep at 0; open ones with no fix
+// yet do not make one.
+func resultMark(c report.Counts) display.Mark {
+	if c.Fixable > 0 {
+		return display.Warning
+	}
+	return display.OK
 }

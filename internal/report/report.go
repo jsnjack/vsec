@@ -217,7 +217,9 @@ type Counts struct {
 	Locations  int // locations with open vulnerabilities
 	Found      int // the open vulnerabilities counted once in each location they are open in
 	KEV        int
-	Fixable    int // open vulnerabilities with a released fix
+	Fixable    int // open vulnerabilities with a released fix the product can take
+	Changes    int // the changes of the fix plan that fix them
+	NoFixYet   int // open vulnerabilities without one: Open - Fixable
 }
 
 // Sort orders findings by severity, highest first, then package, id and location.
@@ -242,7 +244,9 @@ func Sort(list []findings.Finding) {
 func Count(list []findings.Finding) Counts {
 	c := Counts{BySeverity: map[findings.Severity]int{}}
 	locations := map[string]bool{}
-	for _, r := range vulnerabilities(list) {
+	vs := vulnerabilities(list)
+	c.Changes = len(planOf(vs, list).changes)
+	for _, r := range vs {
 		switch r.state() {
 		case stateNotShipped:
 			c.NotShipped++
@@ -270,6 +274,7 @@ func Count(list []findings.Finding) Counts {
 		}
 	}
 	c.Locations = len(locations)
+	c.NoFixYet = c.Open - c.Fixable
 	return c
 }
 
@@ -305,9 +310,9 @@ const (
 	stateNotAffected = "not-affected"
 )
 
-// row is one printed line: a package version and a vulnerability, for RPMs all
-// the ids of one advisory, or all the open vulnerabilities of a package that
-// have no fix, across every location it was found in.
+// row is one vulnerability of one package version, for RPMs all the ids of
+// one advisory, across every location it was found in: a row of the HTML
+// report and what every count counts.
 type row struct {
 	severity  findings.Severity
 	pkg       string
@@ -380,7 +385,7 @@ func (r row) describes(f findings.Finding) bool { return !r.open || isOpen(f) }
 // describe sets where r was found, from the findings that describe it, and
 // its status and advisory from the first finding in r's state: an open row
 // whose first finding is not affected still names the fix of an open one.
-func describe(r *row, list []findings.Finding, locate func(findings.Finding) []string, by grouping) {
+func describe(r *row, list []findings.Finding, locate func(findings.Finding) []string) {
 	locs, invs := map[string]bool{}, map[string]bool{}
 	first := -1
 	for _, i := range r.members {
@@ -406,52 +411,25 @@ func describe(r *row, list []findings.Finding, locate func(findings.Finding) []s
 		first = r.members[0]
 	}
 	f := list[first]
-	r.fix, r.noDistroFix = fixText(f), f.NoDistroFix
-	if !by.noFix || !noFix(f) {
-		r.advisory = f.Advisory
-	}
+	r.fix, r.noDistroFix, r.advisory = fixText(f), f.NoDistroFix, f.Advisory
 }
-
-// noFix reports whether f is open and its vendor has no fix, or will not fix it.
-func noFix(f findings.Finding) bool {
-	return f.Open() && (f.FixState == findings.FixNone || f.FixState == findings.FixWontFix)
-}
-
-func rows(list []findings.Finding) []row { return groupRows(list, grouping{noFix: true}) }
 
 // vulnerabilities groups list as the HTML report's rows and every count do:
 // one package version and one vulnerability wherever it was found, for RPMs
 // all the ids of one advisory, and the binary packages of one distribution
 // source package together.
-func vulnerabilities(list []findings.Finding) []row { return groupRows(list, grouping{source: true}) }
-
-// grouping says which findings share a row beyond one package version and
-// vulnerability.
-type grouping struct {
-	// noFix puts all the open vulnerabilities of a package without a fix in
-	// one row, as the terminal table does to stay short.
-	noFix bool
-	// source puts the binary packages of one distribution source package in
-	// one row, as curl and libcurl4: one update fixes them all.
-	source bool
-}
-
-func groupRows(list []findings.Finding, by grouping) []row {
+func vulnerabilities(list []findings.Finding) []row {
 	locate := locator(list)
 	index := map[string]int{}
 	ids := map[int]map[string]bool{}
-	wontFix := map[int]int{}
 	var out []row
 	for fi, f := range list {
 		group := f.ID
-		switch {
-		case by.noFix && noFix(f):
-			group = "no fix\x00" + f.Severity.String()
-		case f.Advisory != "" && f.Ecosystem == "rpm":
+		if f.Advisory != "" && f.Ecosystem == "rpm" {
 			group = f.Advisory
 		}
 		name := f.Package
-		if by.source && distroEcosystems[f.Ecosystem] && f.SourcePackage != "" {
+		if distroEcosystems[f.Ecosystem] && f.SourcePackage != "" {
 			name = f.SourcePackage
 		}
 		key := f.Ecosystem + "\x00" + name + "\x00" + f.Version + "\x00" + group
@@ -466,9 +444,6 @@ func groupRows(list []findings.Finding, by grouping) []row {
 		r.members = append(r.members, fi)
 		if f.Package != r.pkg && !slices.Contains(r.pkgs, f.Package) {
 			r.pkgs = append(r.pkgs, f.Package)
-		}
-		if !ids[i][f.ID] && f.FixState == findings.FixWontFix {
-			wontFix[i]++
 		}
 		ids[i][f.ID] = true
 		r.severity = max(r.severity, f.Severity)
@@ -495,17 +470,7 @@ func groupRows(list []findings.Finding, by grouping) []row {
 			}
 		}
 		r.others = len(all) - 1
-		describe(r, list, locate, by)
-		if strings.HasPrefix(r.fix, "no fix") || r.fix == "won't fix" {
-			switch n := wontFix[i]; {
-			case n == len(all):
-				r.fix = "won't fix"
-			case n > 0:
-				r.fix = fmt.Sprintf("no fix yet · %d won't fix", n)
-			default:
-				r.fix = "no fix yet"
-			}
-		}
+		describe(r, list, locate)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].severity != out[j].severity {
@@ -748,8 +713,8 @@ func severityColor(s findings.Severity) string {
 }
 
 // Terminal prints, in grm's style: the header, what a source scan read, the
-// findings grouped by severity, the upgrades that fix the most, and the result
-// line last. Lines longer than width columns are cut; 0 cuts none.
+// fix plan, the packages with no fix yet, the vulnerabilities not counted, and
+// the result line last. Lines longer than width columns are cut; 0 cuts none.
 func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Finding) error {
 	h, list = cleanHeader(h), cleanFindings(list)
 	p := painter(color)
@@ -760,38 +725,10 @@ func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Find
 	}
 	b.WriteString("\n")
 	writeScanned(&b, p, h)
-	rs := rows(list)
-	pkgW, idW, fixW := 0, 0, 0
-	for _, r := range rs {
-		pkgW = max(pkgW, utf8.RuneCountInString(r.pkg+" "+r.version))
-		idW = max(idW, utf8.RuneCountInString(idText(r)))
-		fixW = max(fixW, utf8.RuneCountInString(r.fix))
-	}
-	pkgW, idW, fixW = min(pkgW, 44), min(idW, 30), min(fixW, 26)
-	pkgW, idW, fixW = max(pkgW, len("Package")), max(idW, len("Vulnerability")), max(fixW, len("Status"))
-	if len(rs) > 0 {
-		b.WriteString("\n" + p.paint(ansiDim, "    "+pad("Package", pkgW)+"  "+pad("Vulnerability", idW)+"  "+pad("Status", fixW)+"  Found in") + "\n")
-	}
-	sections := map[findings.Severity][]row{}
-	for _, r := range rs {
-		sections[r.severity] = append(sections[r.severity], r)
-	}
-	for s := findings.Critical; s >= findings.Unknown; s-- {
-		group := sections[s]
-		if len(group) == 0 {
-			continue
-		}
-		b.WriteString("\n  " + p.paint(severityColor(s), s.String()) + " " + display.Count(len(group)) + "\n")
-		for _, r := range group {
-			id := p.link(URL(r.id), idText(r))
-			id += strings.Repeat(" ", max(0, idW-utf8.RuneCountInString(idText(r))))
-			line := "    " + pad(r.pkg+" "+r.version, pkgW) + "  " + id + "  " + pad(r.fix, fixW) + "  " + where(p, r)
-			if !r.open {
-				line = p.paint(ansiDim, line)
-			}
-			b.WriteString(line + "\n")
-		}
-	}
+	vs := vulnerabilities(list)
+	pl := planOf(vs, list)
+	writePlan(&b, p, vs, pl)
+	writeNotCounted(&b, p, vs)
 	b.WriteString("\n" + resultLine(p, h, Count(list)) + "\n")
 	out := b.String()
 	if width > 0 {
@@ -1132,15 +1069,18 @@ func locationText(r row) string {
 	return r.locations[0] + " and " + display.Count(len(r.locations)-1) + " other " + noun
 }
 
+// resultLine leads with the fixable vulnerabilities, the number to keep at
+// 0: the line is green when there are none, also with open ones that have no
+// fix yet.
 func resultLine(p painter, h Header, c Counts) string {
 	text := display.Plural(c.Open, "open vulnerabilities")
 	if t := WhereText(h, c); t != "" {
 		text += " " + t
 	}
-	var extra []string
-	if c.Fixable > 0 {
-		extra = append(extra, display.Count(c.Fixable)+" with a fix")
+	if c.Open > 0 {
+		text = FixableText(c) + " · " + text
 	}
+	var extra []string
 	if c.KEV > 0 {
 		extra = append(extra, display.Count(c.KEV)+" known exploited")
 	}
@@ -1162,10 +1102,23 @@ func resultLine(p painter, h Header, c Counts) string {
 	if len(extra) > 0 {
 		text += " · " + strings.Join(extra, " · ")
 	}
-	if c.Open == 0 {
+	if c.Fixable == 0 {
 		return p.paint(ansiBold+ansiGreen, "  ✓ "+text)
 	}
 	return p.paint(ansiYellow, "  ! "+text)
+}
+
+// FixableText counts the fixable vulnerabilities, the changes that fix them
+// and those with no fix yet: "53 fixable by 14 changes · 143 with no fix yet".
+func FixableText(c Counts) string {
+	text := display.Count(c.Fixable) + " fixable"
+	if c.Fixable > 0 {
+		text += " by " + display.Plural(c.Changes, "changes")
+	}
+	if c.NoFixYet > 0 {
+		text += " · " + display.Count(c.NoFixYet) + " with no fix yet"
+	}
+	return text
 }
 
 func pad(s string, n int) string {
@@ -1177,7 +1130,7 @@ func pad(s string, n int) string {
 }
 
 // TSVHeader names the columns of TSV output.
-var TSVHeader = []string{"severity", "id", "aliases", "ecosystem", "package", "version", "fixed_in", "fix_state", "advisory", "reachability", "shipped", "open", "kev", "epss", "data", "matchers", "location", "paths", "inventory", "url", "rpm"}
+var TSVHeader = []string{"severity", "id", "aliases", "ecosystem", "package", "version", "fixed_in", "fix_state", "advisory", "reachability", "shipped", "open", "kev", "epss", "data", "matchers", "location", "paths", "inventory", "url", "rpm", "fixable"}
 
 // TSV prints one tab-separated row per finding, with a header row, for CI logs
 // and pipes. Lists are comma-separated; fields never contain
@@ -1190,6 +1143,7 @@ func TSV(w io.Writer, list []findings.Finding) error {
 			strings.ToLower(f.Severity.String()), f.ID, strings.Join(f.Aliases, ","), f.Ecosystem, f.Package, f.Version,
 			f.FixedIn, fixState(f), f.Advisory, reach(f), strconv.FormatBool(f.Shipped), strconv.FormatBool(isOpen(f)),
 			strconv.FormatBool(f.KEV), strconv.FormatFloat(f.EPSS, 'f', -1, 64), f.Data, strings.Join(f.Matchers, ","), f.Location, strings.Join(f.Paths, ","), f.Inventory, URL(f.ID), f.RPM,
+			strconv.FormatBool(isOpen(f) && fixRoute(f) != ""),
 		}
 		for i := range fields {
 			fields[i] = clean(fields[i])
@@ -1288,15 +1242,29 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	if len(h.Details) > 0 {
 		b.WriteString(mdEscape(strings.Join(h.Details, " · ")) + "\n\n")
 	}
-	b.WriteString("| Severity | Open |\n|---|---:|\n")
-	for s := findings.Critical; s >= findings.Unknown; s-- {
-		if n := c.BySeverity[s]; n > 0 {
-			fmt.Fprintf(&b, "| %s | %s |\n", s, display.Count(n))
-		}
-	}
-	fmt.Fprintf(&b, "| **Total** | **%s** |\n\n", display.Count(c.Open))
+	vs := vulnerabilities(list)
+	pl := planOf(vs, list)
+	fmt.Fprintf(&b, "**Fixable: %s**", display.Count(c.Fixable))
 	if c.Fixable > 0 {
-		fmt.Fprintf(&b, "%s of them with a fix.\n\n", display.Count(c.Fixable))
+		fmt.Fprintf(&b, " by %s", display.Plural(c.Changes, "changes"))
+	}
+	fmt.Fprintf(&b, " · no fix yet: %s · open: %s\n\n", display.Count(c.NoFixYet), display.Count(c.Open))
+	if c.Open > 0 {
+		fixable, noFix := map[findings.Severity]int{}, map[findings.Severity]int{}
+		for i, r := range vs {
+			if pl.change[i] >= 0 {
+				fixable[r.severity]++
+			} else if pl.wait[i] >= 0 {
+				noFix[r.severity]++
+			}
+		}
+		b.WriteString("| Severity | Fixable | No fix yet |\n|---|---:|---:|\n")
+		for s := findings.Critical; s >= findings.Unknown; s-- {
+			if c.BySeverity[s] > 0 {
+				fmt.Fprintf(&b, "| %s | %s | %s |\n", s, display.Count(fixable[s]), display.Count(noFix[s]))
+			}
+		}
+		fmt.Fprintf(&b, "| **Total** | **%s** | **%s** |\n\n", display.Count(c.Fixable), display.Count(c.NoFixYet))
 	}
 	if len(h.Notes) > 0 {
 		for _, n := range h.Notes {
@@ -1351,28 +1319,33 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 		}
 		b.WriteString("\n</details>\n\n")
 	}
-	// One line per vulnerability, as the counts above, so the two agree.
-	var top []row
-	for _, r := range vulnerabilities(list) {
-		if r.open && r.severity >= findings.High {
-			top = append(top, r)
-		}
-	}
-	if len(top) > 0 {
-		fmt.Fprintf(&b, "<details><summary>Critical and high vulnerabilities (%d)</summary>\n\n", len(top))
-		b.WriteString("| Severity | Package | Vulnerability | Status | Found in |\n|---|---|---|---|---|\n")
-		for i, r := range top {
+	// One line per change and per package, counting the vulnerabilities as
+	// the table above does, so the two agree.
+	if len(pl.changes) > 0 {
+		fmt.Fprintf(&b, "<details open><summary>Fix plan: %s</summary>\n\n", display.Plural(len(pl.changes), "changes"))
+		b.WriteString("| Change | Step | Fixes | Worst | Found in |\n|---|---|---:|---|---|\n")
+		for i, ch := range pl.changes {
 			if i == maxSummaryRows {
-				fmt.Fprintf(&b, "\n%d more in the full output.\n", len(top)-maxSummaryRows)
+				fmt.Fprintf(&b, "\n%d more in the full output.\n", len(pl.changes)-maxSummaryRows)
 				break
 			}
-			id := mdEscape(idText(r))
-			if u := URL(r.id); u != "" {
-				id = "[" + id + "](" + u + ")"
-			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", r.severity, mdEscape(r.pkg+" "+r.version), id, mdEscape(r.fix), mdEscape(where(painter(false), r)))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", mdEscape(ch.title()), ch.step, display.Count(len(ch.rows)),
+				worstText(vs, ch.rows), mdEscape(where(painter(false), groupRow(vs, ch.rows, ch.ecosystem))))
 		}
-		b.WriteString("\n</details>\n")
+		b.WriteString("\n</details>\n\n")
+	}
+	if len(pl.waiting) > 0 {
+		fmt.Fprintf(&b, "<details><summary>No fix yet: %s</summary>\n\n", display.Plural(len(pl.waiting), "packages"))
+		b.WriteString("| Package | Waits for | Vulnerabilities | Worst | Found in |\n|---|---|---:|---|---|\n")
+		for i, wt := range pl.waiting {
+			if i == maxSummaryRows {
+				fmt.Fprintf(&b, "\n%d more in the full output.\n", len(pl.waiting)-maxSummaryRows)
+				break
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", mdEscape(wt.pkg+" "+wt.version), mdEscape(wt.text()), display.Count(len(wt.rows)),
+				worstText(vs, wt.rows), mdEscape(where(painter(false), groupRow(vs, wt.rows, wt.ecosystem))))
+		}
+		b.WriteString("\n</details>\n\n")
 	}
 	b.WriteString("\n")
 	if _, err := io.WriteString(w, b.String()); err != nil {

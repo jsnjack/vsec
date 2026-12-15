@@ -131,9 +131,10 @@ func TestPageCountsByEcosystem(t *testing.T) {
 		Locations  int            `json:"locations"`
 	}
 	type location struct {
-		Name string `json:"name"`
-		Open int    `json:"open"`
-		KEV  int    `json:"kev"`
+		Name    string `json:"name"`
+		Open    int    `json:"open"`
+		Fixable int    `json:"fixable"`
+		KEV     int    `json:"kev"`
 	}
 	var got struct {
 		All, RPM          counts
@@ -164,7 +165,7 @@ console.log(JSON.stringify({ All: countsOf(rows), RPM: countsOf(rpm), AllPlaces:
 		t.Errorf("rpm: %d open on the page, %d hidden; want 1 and 2", got.RPM.Open, hidden)
 	}
 	for i, l := range got.AllPlaces {
-		if i >= len(d.Locations) || l.Name != d.Locations[i].Name || l.Open != d.Locations[i].Open || l.KEV != d.Locations[i].KEV {
+		if i >= len(d.Locations) || l.Name != d.Locations[i].Name || l.Open != d.Locations[i].Open || l.Fixable != d.Locations[i].Fixable || l.KEV != d.Locations[i].KEV {
 			t.Errorf("every ecosystem: location %d is %+v, want %+v as the data", i, l, d.Locations[i])
 		}
 	}
@@ -215,5 +216,43 @@ func TestPagePackageRows(t *testing.T) {
 		if i >= len(got) || !reflect.DeepEqual(got[i], c.want) {
 			t.Errorf("packageRows(%s) = %q, want %q", c.state, got[i], c.want)
 		}
+	}
+}
+
+// Fixable and No fix yet split the open rows, every row of either names its
+// entry in the fix plan or the No fix yet list, and the page's own filter
+// agrees with both.
+func TestPagePlan(t *testing.T) {
+	list := append(sample(), findings.Finding{Location: "api", Ecosystem: "npm", Package: "ws", Version: "8.0.0", ID: "GHSA-w", Severity: findings.Medium, Shipped: true,
+		FixState: findings.FixAvailable, FixedIn: "8.0.1"})
+	d := pageDataOf(Header{Title: "app v1", Unit: "locations"}, list, Page{})
+	data, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Fixable, NoFix, Open, All int
+		Plan, Waits               []int
+	}
+	runNode(t, "const rows = "+string(data)+".rows;\n"+pageScript(t, "stateIs")+
+		`const n = (s) => rows.filter((r) => stateIs(r, s)).length;
+const at = (s, key) => rows.filter((r) => stateIs(r, s)).map((r) => r[key] === undefined ? -1 : r[key]);
+console.log(JSON.stringify({ Fixable: n("fixable"), NoFix: n("no-fix"), Open: n("open"), All: n("all"), Plan: at("fixable", "plan"), Waits: at("no-fix", "nofix") }));`, &got)
+	c := Count(list)
+	if got.Fixable != c.Fixable || got.NoFix != c.NoFixYet || got.Open != c.Open || got.All != len(d.Rows) || c.Fixable == 0 || c.NoFixYet == 0 {
+		t.Errorf("the page shows %d fixable, %d no fix yet, %d open, %d in all; Count says %d, %d, %d of %d", got.Fixable, got.NoFix, got.Open, got.All, c.Fixable, c.NoFixYet, c.Open, len(d.Rows))
+	}
+	for _, i := range got.Plan {
+		if i < 0 || i >= len(d.Plan) {
+			t.Errorf("a fixable row names change %d of %d", i, len(d.Plan))
+		}
+	}
+	for _, i := range got.Waits {
+		if i < 0 || i >= len(d.NoFix) {
+			t.Errorf("a row with no fix yet names package %d of %d", i, len(d.NoFix))
+		}
+	}
+	if len(d.Plan) != c.Changes {
+		t.Errorf("%d changes on the page, Count says %d", len(d.Plan), c.Changes)
 	}
 }

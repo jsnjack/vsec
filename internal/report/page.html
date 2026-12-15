@@ -16,18 +16,18 @@
 </header>
 <main>
   <section id="summary" class="cards" aria-label="Summary"></section>
-  <section id="locations-panel" class="panel" hidden>
-    <details id="locations-box">
-      <summary><h2>Where</h2><span id="locations-hint" class="muted"></span></summary>
-      <table id="locations" class="grid compact"></table>
+  <section id="plan-panel" class="panel" hidden>
+    <details id="plan-box" open>
+      <summary><h2>Fix plan</h2><span id="plan-hint" class="muted"></span></summary>
+      <div class="table-wrap">
+        <table id="plan" class="grid compact plan">
+          <thead><tr><th>Change</th><th title="How far the version moves: a major version may need code changes">Step</th><th class="num">Fixes</th><th>Worst</th><th>Found in</th><th>How</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </details>
   </section>
-  <section id="guide-panel" class="panel">
-    <details id="guide-box">
-      <summary><h2>How to read this page</h2><span id="guide-hint" class="muted"></span></summary>
-      <div id="guide" class="guide"></div>
-    </details>
-  </section>
+  <section id="risk-panel" class="panel risk-panel" hidden></section>
   <section id="findings-panel" class="panel findings-panel" aria-label="Findings">
     <div class="toolbar">
       <div class="search">
@@ -72,6 +72,23 @@
       <p id="empty" class="empty" hidden></p>
     </div>
   </section>
+  <section id="nofix-panel" class="panel" hidden>
+    <details id="nofix-box">
+      <summary><h2>No fix yet</h2><span id="nofix-hint" class="muted"></span></summary>
+      <div class="table-wrap">
+        <table id="nofix" class="grid compact plan">
+          <thead><tr><th>Package</th><th>Waits for</th><th class="num">Vulnerabilities</th><th>Worst</th><th>Found in</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+  <section id="locations-panel" class="panel" hidden>
+    <details id="locations-box">
+      <summary><h2>Where</h2><span id="locations-hint" class="muted"></span></summary>
+      <table id="locations" class="grid compact"></table>
+    </details>
+  </section>
   <section id="packages-panel" class="panel" hidden>
     <details id="packages-box">
       <summary><h2>Packages</h2><span id="packages-hint" class="muted"></span></summary>
@@ -104,6 +121,12 @@
     <details>
       <summary><h2>Scanned</h2><span id="files-hint" class="muted"></span></summary>
       <div id="scanned"></div>
+    </details>
+  </section>
+  <section id="guide-panel" class="panel">
+    <details id="guide-box">
+      <summary><h2>How to read this page</h2><span id="guide-hint" class="muted"></span></summary>
+      <div id="guide" class="guide"></div>
     </details>
   </section>
 </main>

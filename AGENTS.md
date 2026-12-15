@@ -24,8 +24,8 @@ what third-party RPMs hold.
 It is used by developers and support to answer customer scan reports and to
 produce ISO 27001 evidence.
 
-Status: first implementation. All six commands work; the documents below
-describe the system, and [docs/roadmap.md](docs/roadmap.md) what comes later.
+The documents below describe the system, and
+[docs/roadmap.md](docs/roadmap.md) what comes later.
 
 ---
 
@@ -167,8 +167,7 @@ vsec reads the logins `podman login` and `docker login` already saved.
   because a host ships installed packages, not lockfiles
   ([docs/scan.md](docs/scan.md#the-host)). It skips home directories, so
   every user gets the same result, and it is printed only, because a host
-  changes with every upgrade. A directory scan of `/` read every user's
-  clones and never finished.
+  changes with every upgrade.
 - `--ecosystem` filters what is shown, never what is read: inventories
   are always taken whole, because `rescan` and releases need them whole, and
   skipping catalogers would save little next to walking the files. The
@@ -241,8 +240,7 @@ vsec reads the logins `podman login` and `docker login` already saved.
   whether its SBOM came from the archive (with the date and key) or was taken
   now. A stored list of findings is out of date the next day, and a diff of
   two stored lists counted CVEs published between the scans as new in the
-  later release. Result files per scan were designed and dropped for that
-  reason; the findings history keeps first and last seen.
+  later release; the findings history keeps first and last seen.
 - `diff` matches a vulnerability by package and any id the two sides share
   (aliases, the golang/vulndb issue; for distribution packages the CVEs, not
   the per-release advisory), whatever the version, and
@@ -285,21 +283,23 @@ vsec reads the logins `podman login` and `docker login` already saved.
   version and one vulnerability wherever it was found (`report.Count`). The
   result line, the `result=` fields, the CI summary and every card, tab, chip
   and Where row of the page agree; only the `result=` line adds `found`, how
-  often the open ones occur across locations. The cards once counted per
-  image: 806 beside the table's 50 rows.
+  often the open ones occur across locations.
+- Every output leads with Fixable, the open vulnerabilities the product can
+  fix now and the number to keep at 0, grouped by the change that fixes them
+  (`report.planOf`); No fix yet is the rest of Open. The result is a warning
+  only while something is fixable: most open ones wait for a distribution,
+  and a warning nobody can clear is ignored.
 - `explain` takes its verdicts from the matchers' own reads: Grype's
   matchers read every record of a package and then compare versions, so a
   provider wrapper records what they read and a record is in range when
   they matched it. No second version comparison can drift from Grype's.
   The scan page carries them, compressed, for its filter box.
 - The HTML report gives no verdict or score for urgency. It shows severity,
-  impact and probability (EPSS, KEV), sorts by probability and maps open rows
-  by severity × probability ([docs/matching.md](docs/matching.md#risk)). A
-  rule-based "act now" label was tried and dropped: it hid the facts it came
-  from. Impact holds only the CVSS facts, which describe the vulnerability
-  anywhere; a separate Affected column holds the evidence about the product
-  (govulncheck's call or linked function, or unknown), because the
-  two in one cell read as one claim.
+  impact and probability (EPSS, KEV), sorts by probability and maps rows by
+  both ([docs/matching.md](docs/matching.md#risk)). A rule-based "act now"
+  label hid the facts it came from. Impact holds only the CVSS facts, which
+  describe the vulnerability anywhere; a separate Affected column holds the
+  evidence about the product, because the two in one cell read as one claim.
 - Company-specific settings (registries, products, customers) live in the
   product repository's `.vsec.toml` or the user config, never in this
   repository.

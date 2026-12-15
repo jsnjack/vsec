@@ -18,18 +18,19 @@ Each release is inventoried once and rescanned daily, without pulling its images
 $ vsec report product-a@v1.4.2
   product-a v1.4.2 · commit aaa2dfb · 20 images · scanned 2026-12-08 · stored findings, last matched 2026-12-08 12:40 UTC
 
-    Package                   Vulnerability            Status                  Found in
+  Fixable 24 · 4 changes
+    Change                                                 Step     Fixes  Worst     Found in
+    certifi 2026.6.17 → 2026.10.18                         minor        1  Critical  python · worker  GHSA-6q48-6c7w-9gw2
+    Build with Go 1.27.5                                   patch       12  High      go-stdlib · gateway and 6 other images  CVE-2026-56857…
+    Rebuild with the distribution's updates: curl, expat   rebuild     10  High      rpm · worker and 11 other images  FEDORA-2026-2f88b83676…
+    glob 13.0.6 → 14.0.6                                   major        1  Medium    npm · web  CVE-2026-118773
 
-  Critical 1
-    certifi 2026.6.17         GHSA-6q48-6c7w-9gw2      fixed in 2026.10.18     python · worker
+  No fix yet 14 · 2 packages
+    Package                 Waits for                                               Vulns  Worst  Found in
+    libxml2 2.12.10-6.fc44  a Fedora update, fixed upstream in 2.15.4                   9  High   rpm · worker and 19 other images  CVE-2026-6732…
+    tar 7.5.22              an RPM update of nodejs22-npm, fixed upstream in 8.0.2      5  High   npm · web  CVE-2026-59873…
 
-  High 21
-    curl 8.18.0-6.fc44        CVE-2026-11352 +8 more   fixed in 8.18.0-9.fc44  rpm · FEDORA-2026-2f88b83676 · worker and 11 other images
-    golang.org/x/net v0.59.0  GO-2026-6603             not affected            go · gateway
-    expat 2.7.3-2.fc44        CVE-2026-137992 +1 more  no fix yet              rpm · worker
-    …
-
-  ! 38 open vulnerabilities in 20 images · 24 with a fix · 3 not shipped · 8 not affected (vulnerable code not used)
+  ! 24 fixable by 4 changes · 14 with no fix yet · 38 open vulnerabilities in 20 images · 8 not affected (vulnerable code not used)
 ```
 
 vsec helps developers and support answer a customer's scan report: is this

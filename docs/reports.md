@@ -13,59 +13,77 @@ whether it was saved. Each part of the release is named as the release
 names it ([scan.md](scan.md#releases)), also when another release or an
 image pattern read the same image under another name.
 
-Layout, in grm's style: a header with the release and data snapshot, the
-column headings, one section per severity with its count, then the result
-line.
+The report leads with what the product can fix. *Fixable* is an open
+vulnerability with a released fix the product can take: an upgrade of a
+package it pins, a newer Go toolchain, a rebuild of an RPM it builds itself,
+or a rebuild of the image with the distribution's updates. That is the number
+to keep at 0. *No fix yet* is every other open vulnerability: the
+distribution has not shipped its fix, the package is bundled in someone
+else's RPM and waits for that RPM's update, or nobody has released a fix.
+Together they are the open vulnerabilities, in every output.
+
+Layout, in grm's style: a header with the release and data snapshot, the fix
+plan, what has no fix yet, what does not count, then the result line.
 
 ```
   product-a v1.4.2 · commit aaa2dfb · 20 images · snapshot 2026-12-08 12:40 UTC
 
-    Package                   Vulnerability            Status                  Found in
+  Fixable 24 · 4 changes
+    Change                                                 Step     Fixes  Worst     Found in
+    certifi 2026.6.17 → 2026.10.18                         minor        1  Critical  python · worker  GHSA-6q48-6c7w-9gw2
+    Build with Go 1.27.5                                   patch       12  High      go-stdlib · gateway and 6 other images  CVE-2026-56857…
+    Rebuild with the distribution's updates: curl, expat   rebuild     10  High      rpm · worker and 11 other images  FEDORA-2026-2f88b83676…
+    glob 13.0.6 → 14.0.6                                   major        1  Medium    npm · web  CVE-2026-118773
 
-  Critical 1
-    certifi 2026.6.17         GHSA-6q48-6c7w-9gw2      fixed in 2026.10.18     python · worker
+  No fix yet 14 · 2 packages
+    Package                 Waits for                                               Vulns  Worst  Found in
+    libxml2 2.12.10-6.fc44  a Fedora update, fixed upstream in 2.15.4                   9  High   rpm · worker and 19 other images  CVE-2026-6732…
+    tar 7.5.22              an RPM update of nodejs22-npm, fixed upstream in 8.0.2      5  High   npm · web  CVE-2026-59873…
 
-  High 21
-    curl 8.18.0-6.fc44        CVE-2026-11352 +8 more   fixed in 8.18.0-9.fc44  rpm · FEDORA-2026-2f88b83676 · worker and 11 other images
-    golang.org/x/net v0.59.0  GO-2026-6603             not affected            go · gateway
-    gorilla/websocket v1.5.3  GO-2026-6278             fix not released yet    go · gateway
-    expat 2.7.3-2.fc44        CVE-2026-137992 +1 more  no fix yet              rpm · worker
-    …
+  Not counted 1 · not shipped, not used or not affected
+    Package                   Vulnerability  Status        Found in
+    golang.org/x/net v0.59.0  GO-2026-6603   not affected  go · gateway
 
-  ! 38 open vulnerabilities in 20 images · 24 with a fix · 3 not shipped · 8 not affected (vulnerable code not used)
+  ! 24 fixable by 4 changes · 14 with no fix yet · 38 open vulnerabilities in 20 images · 1 not affected (vulnerable code not used)
 ```
 
-- One line per vulnerability and package version. RPM findings fixed by the
-  same update (`FEDORA-…`, AlmaLinux's `ALSA-…`) share a line, and so do the
-  findings of a package version that has no fix; "+8 more" counts the other
-  ids, which the TSV lists.
-- The result line counts open vulnerabilities as the HTML report's rows do:
-  one package version and one vulnerability wherever it was found, an RPM
-  update's ids together and the binary packages of one source package
-  together. The CI summary and the `result=` line count the same way; the
-  table can have fewer lines, because it puts a package's vulnerabilities
-  without a fix on one line.
+- A change is one thing to do, with every vulnerability it fixes. It names
+  the version that fixes all of them, the highest of their fixed versions.
+  One upgrade of a package covers each version of it found, and one newer Go
+  every binary built with an older one. All distribution updates are one
+  change, because one rebuild installs them.
+- Step says how far the version moves: `patch`, `minor` or `major`, the
+  largest of the versions found, or `rebuild`.
+- No fix yet has one line per package version, with what the fix waits for:
+  a Fedora update, an update of the RPM that bundles the package, a release
+  (the fix is a Go commit no release contains), or a fix nobody has
+  published. "fixed upstream in" names the upstream version when the data
+  has one, and "N won't fix" counts those the distribution has decided not
+  to fix.
+- Both are ordered by known exploited, then the worst severity, then how
+  many vulnerabilities they hold.
+- Every count is of the HTML report's rows: one package version and one
+  vulnerability wherever it was found, an RPM update's ids together and the
+  binary packages of one source package together. The CI summary and the
+  `result=` line count the same way.
+- The result line is a pass (✓) when nothing is fixable, also with
+  vulnerabilities that have no fix yet, and a warning (!) otherwise.
 - Ids link to their explanation, on terminals that support links (OSC 8) and
   in the Markdown summary: CVE ids to NVD, `GHSA-` to GitHub, `GO-` to
   pkg.go.dev, `FEDORA-` to Bodhi, Red Hat errata to Red Hat, any other id to
   OSV.
-- Status: "fixed in" names the version that fixes this vulnerability; "fix not
-  released yet" means the only fix is a Go commit that no release contains (a
-  pseudo-version, kept in the TSV); "no fix yet" adds "N won't fix" when the
-  distribution has decided not to fix some; "no Fedora fix yet" is a CVE
-  that someone names for a Fedora RPM and no Fedora update for the release
-  fixes, with "fixed upstream in" the version NVD names
+- "no Fedora fix yet" in the HTML report is a CVE that someone names for a
+  Fedora RPM and no Fedora update for the release fixes
   ([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)); the
-  TSV has `fix_state` `no-fix` with `data` `fedora` for it; "not affected" is govulncheck's
-  finding that the vulnerable code is not used, "not shipped" a package
-  only tests or development use, and "not used" a package on a host that
-  nothing uses, such as a kernel that does not run
-  ([matching.md](matching.md#labels)): all three are shown but not counted
-  as open; "fix unknown" means the data has no fix state.
-- Found in: the ecosystem, the advisory of an RPM fix, "NVD" for findings from
-  NVD data, and the files or images: two by name, or the first and how many
-  other files or images. When every finding has the same one, as in a scan of
-  one image, it is left out, because the header names it.
+  TSV has `fix_state` `no-fix` with `data` `fedora` for it.
+- Not counted: "not affected" is govulncheck's finding that the vulnerable
+  code is not used, "not shipped" a package only tests or development use,
+  and "not used" a package on a host that nothing uses, such as a kernel that
+  does not run ([matching.md](matching.md#labels)).
+- Found in: the ecosystem and the files or images: two by name, or the first
+  and how many other files or images, then the ids, an RPM fix's advisory
+  first. When every finding has the same place, as in a scan of one image, it
+  is left out, because the header names it.
 - A vulnerability open in one image and not open in another, such as one
   whose code govulncheck found unused there, is open: its status, advisory
   and places are those of its open findings, and only those places count in
@@ -101,9 +119,9 @@ vsec report shop@v1.4.2 --ecosystem go,python
   summary and the `result=` line (`ecosystems=rpm hidden_open=412`), so a
   filtered report never looks complete.
 - The HTML report holds every row and opens with those ecosystems selected
-  in its Ecosystem filter; Clear filters shows the others. Its cards, risk
-  map and Where table count the ecosystems the filter shows, so they open
-  with the result line's numbers.
+  in its Ecosystem filter; Clear filters shows the others. Its cards, fix
+  plan, risk map and Where table count the ecosystems the filter shows, so
+  they open with the result line's numbers.
 - The names are those of the ecosystem column: `rpm`, `python`, `npm`, `go`,
   `go-stdlib` and the others in [inventory.md](inventory.md), or a Syft
   package type such as `terraform`. `go` includes `go-stdlib`. Several are
@@ -151,13 +169,34 @@ writes the same page for a comparison ([diff.md](diff.md#the-html-page)). To
 keep the page and still see the table, write it to a file with `-o`
 ([Writing the findings to files](#writing-the-findings-to-files)).
 
-The page is for security engineers deciding what to fix first. Each row
-answers what the vulnerability is, what an attack does, how likely an attack
-is and how to fix it; a click opens the evidence behind it. It gives no
-verdict such as "act now" ([matching.md](matching.md#risk)). Its rows differ from the
-table's in two ways: each vulnerability has its own row, also without a fix,
-so each shows its own impact; and the binary packages of one distribution
-source package share a row (curl and libcurl4), because one update fixes them.
+The page is for security engineers deciding what to fix first. From the top:
+
+- Cards: Fixable, with the number of changes that fix them and the goal 0;
+  No fix yet; Overdue (with deadlines); and Not affected, each with its rows
+  by severity. A click shows a card's rows in the table.
+- Fix plan: the changes of the terminal's layout, with the command that makes
+  each one and a copy button. A Go toolchain, an RPM the product builds and
+  a rebuild have no single command, so they say what to do. A click shows
+  the vulnerabilities a change fixes.
+- A risk map: the rows of the chosen status by severity and probability
+  (likely, possible, unlikely, not scored; [matching.md](matching.md#risk)),
+  so the fixable ones unless another status is chosen. A click on a cell
+  shows its rows.
+- The table of vulnerabilities, which opens with the fixable ones.
+- No fix yet: the packages that wait for a fix, and for what. A click shows
+  their vulnerabilities.
+- Where, Packages, Scanned and How to read this page, described below.
+
+Cards, plan, statuses, chips and risk map all count table rows, so each number
+matches the rows a click shows. They count the ecosystems the Ecosystem
+filter shows, and change with it.
+
+Each row of the table answers what the vulnerability is, what an attack does,
+how likely an attack is and how to fix it; a click opens the evidence behind
+it. It gives no verdict such as "act now" ([matching.md](matching.md#risk)).
+The binary packages of one distribution source package share a row (curl and
+libcurl4), because one update fixes them. The columns and the sections below
+the table:
 
 - Severity, as the record that matched rates it, with who rated it on hover
   (Debian, GitHub, Fedora, NVD), and the CVSS base score. When the score
@@ -198,23 +237,16 @@ source package share a row (curl and libcurl4), because one update fixes them.
 - With deadlines set ([config.md](config.md#priority)), the deadline of each
   open finding of a saved scan, counted from when the findings history first
   had it, and whether it is overdue.
-- Cards for the open vulnerabilities by severity, known exploited, overdue
-  (with deadlines), with a released fix, and not affected. Like the tabs,
-  chips and risk map they count table rows, as the result line does, so each
-  number matches the rows a click shows. They count the ecosystems the
-  Ecosystem filter shows, and change with it.
-- A risk map: the open rows by severity and probability (likely, possible,
-  unlikely, not scored; [matching.md](matching.md#risk)). A click on a cell
-  shows its rows.
-- Where: each image and the source files with their exposure and open rows
-  by severity, the worst first, then by name; a click shows only that
-  location, with as many open rows as the panel counts. An image is named by
+- Where: each image and the source files with their exposure, fixable and
+  open rows, and the open ones by severity, the worst first, then by name; a
+  click shows only that location. An image is named by
   the end of its path, `web:1`, or by as much more of it as tells apart
   images whose names end the same, `a/web:1` and `b/web:1`, here and in
   Found in.
 - How to read this page: what each column means, and the EPSS threshold,
   exposure and deadlines in force.
-- Filters by text, status (open by default), probability, severity,
+- Filters by text, status (Fixable by default, No fix yet, All open, Not
+  shipped, Not affected, All), probability, severity,
   affected, kind of scan (Repo, Images, Files, Host; when the scan read more than
   one), ecosystem, fix route, known exploited, overdue and location, with
   counts. A click on a chip shows only its rows, such as only rpm; more

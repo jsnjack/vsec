@@ -91,9 +91,9 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; display: inline; }
 .details .side.both { margin-top: 6px; }
 
 /* Summary cards */
-.cards { display: grid; grid-template-columns: minmax(280px, 1.6fr) minmax(430px, 2.6fr) repeat(var(--n, 3), minmax(120px, 1fr)); gap: 14px; margin: 18px 0; }
+.cards { display: grid; grid-template-columns: minmax(300px, 1.5fr) repeat(var(--n, 2), minmax(180px, 1fr)); gap: 14px; margin: 18px 0; }
 .cards.diff-cards { grid-template-columns: repeat(3, minmax(170px, 1fr)); }
-@media (max-width: 1400px) { .cards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } .card.main, .card.riskmap { grid-column: 1 / -1; } }
+@media (max-width: 1000px) { .cards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } .card.main { grid-column: 1 / -1; } }
 .card {
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
   padding: 16px 18px; text-align: left; display: flex; flex-direction: column; gap: 6px; min-width: 0;
@@ -202,6 +202,7 @@ td.change { font-weight: 600; white-space: nowrap; }
 .col-impact { width: 175px; }
 .col-prob { width: 130px; }
 .findings td.sev .sev-pill, .findings td.sev .score { white-space: nowrap; display: inline-block; }
+.findings td.sev .mark { white-space: nowrap; }
 table.no-found .col-found { display: none; }
 .caret { display: inline-block; width: 12px; color: var(--faint); font-size: 10px; transition: transform .12s; }
 .open-row .caret { transform: rotate(90deg); }
@@ -363,3 +364,17 @@ footer { color: var(--faint); font-size: 12px; padding-top: 6px; padding-bottom:
   .findings th { position: static; }
   .findings-panel { min-height: 0 !important; }
 }
+
+/* The fix plan and the packages with no fix yet. */
+.risk-panel { padding: 14px 18px 18px; }
+.riskmap .label { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+button.card { text-align: left; font: inherit; color: inherit; }
+.card .legend span { margin-right: 12px; }
+.card .legend b { margin-left: 5px; }
+table.plan td { vertical-align: top; }
+table.plan .change-name { font-weight: 600; max-width: 460px; overflow-wrap: anywhere; }
+table.plan .change-name .ver, table.plan .change-name .also { font-weight: 400; }
+table.plan .cmd { margin: 0; }
+table.plan .worst { white-space: nowrap; }
+.riskmap .heat { width: 100%; max-width: 960px; table-layout: fixed; }
+.riskmap .heat th:first-child { width: 110px; }

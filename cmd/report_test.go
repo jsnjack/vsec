@@ -84,8 +84,9 @@ func TestReportResult(t *testing.T) {
 			t.Errorf("vsec report: %v", err)
 		}
 	})
-	if !strings.Contains(got, "result=warning product=shop release=v1") || !strings.Contains(got, " open=1 ") {
-		t.Errorf("stderr lacks result=warning with the open finding:\n%s", got)
+	// The open finding has no fix: nothing to fix is a pass.
+	if !strings.Contains(got, "result=ok product=shop release=v1") || !strings.Contains(got, " open=1 fixable=0 changes=0 no_fix_yet=1 ") {
+		t.Errorf("stderr lacks result=ok with the open finding that has no fix:\n%s", got)
 	}
 	tsv, err := os.ReadFile(out.Name())
 	if err != nil {

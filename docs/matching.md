@@ -304,8 +304,9 @@ name the vulnerable function. It is evidence, not a verdict, and it does not cha
 order of the rows.
 
 The rows sort by probability: known exploited first, then by EPSS, then by
-severity. A risk map above the table counts the open rows by severity and
-probability, and a click on a cell shows its rows:
+severity. A risk map above the table counts the rows of the chosen status, the
+fixable ones by default, by severity and probability, and a click on a cell
+shows its rows:
 
 | Probability | When |
 |---|---|

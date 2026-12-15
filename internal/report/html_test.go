@@ -274,10 +274,6 @@ func TestPageRows(t *testing.T) {
 	if c := d.Counts; c.Rejected != 1 || c.Open != 4 || bySeverity != 4 {
 		t.Errorf("counts: rejected %d, open %d, %d by severity; want 4 open rows: curl with libcurl4 once, the rejected CVE left out", c.Rejected, c.Open, bySeverity)
 	}
-	// The terminal table still keeps the vulnerabilities without a fix in one row.
-	if n := len(rows(list)); n != 5 {
-		t.Errorf("terminal rows = %d, want curl, libcurl4, jinja2 and one row of each severity without a fix", n)
-	}
 }
 
 func TestVersionStep(t *testing.T) {

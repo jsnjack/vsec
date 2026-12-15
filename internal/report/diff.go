@@ -458,6 +458,8 @@ func DiffHTML(w io.Writer, d Diff, a, b []findings.Finding, p Page) error {
 	out.Notes = append(slices.Clone(d.A.Notes), d.B.Notes...)
 	out.Diff = &pageDiff{A: pageSide{d.A.Title, d.A.Details}, B: pageSide{d.B.Title, d.B.Details}, Matched: d.Matched, Fixed: fixed, New: added, Open: open}
 	out.Rows = []pageRow{}
+	// The fix plan and the Packages section belong to one scan's page.
+	out.Plan, out.NoFix, out.Packages = nil, nil, nil
 	var rowsA, rowsB []pageRow
 	for _, c := range d.Changes {
 		from := pb.Rows
@@ -466,6 +468,7 @@ func DiffHTML(w io.Writer, d Diff, a, b []findings.Finding, p Page) error {
 		}
 		r := from[c.row]
 		r.Change, r.Versions, r.Note = c.Kind, c.versions(), c.Note
+		r.Plan, r.NoFix = nil, nil
 		out.Rows = append(out.Rows, r)
 		if c.fromA {
 			rowsA = append(rowsA, r)
@@ -493,6 +496,7 @@ func mergeLocations(a, b []pageLocation) []pageLocation {
 		}
 		m := &out[i]
 		m.Open += l.Open
+		m.Fixable += l.Fixable
 		m.KEV += l.KEV
 		for s, n := range l.BySeverity {
 			m.BySeverity[s] += n

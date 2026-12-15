@@ -199,12 +199,9 @@ func writeHTML(h report.Header, list []findings.Finding, page report.Page, name 
 	}
 	shown, _ := report.FilterEcosystems(list, h.Ecosystems)
 	c := report.Count(shown)
-	mark, text := display.OK, resultText(c, h)
-	switch {
-	case failed:
+	mark, text := resultMark(c), resultText(c, h)
+	if failed {
 		mark, text = display.Failed, text+" · some parts could not be read; see the failed lines above"
-	case c.Open > 0:
-		mark = display.Warning
 	}
 	writeStderr(mark, text)
 	return showPage(path)

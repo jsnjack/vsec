@@ -28,9 +28,11 @@
   const POSSIBLE = LIKELY > 0.01 ? 0.01 : LIKELY / 10;
   // Rows of the risk map: severities, with the lowest ones together.
   const SEV_GROUPS = [["critical", ["critical"]], ["high", ["high"]], ["medium", ["medium"]], ["lower", ["low", "negligible", "unknown"]]];
-  const STATES = [["open", "Open"], ["not-shipped", "Not shipped"], ["not-used", "Not used"], ["not-affected", "Not affected"], ["all", "All"]];
-  const FIXES = [["", "Any fix state"], ["released", "Released fix"], ["rebuild", "Rebuild with updates"], ["patch", "Patch upgrade"],
-    ["minor", "Minor upgrade"], ["major", "Major upgrade"], ["none", "No released fix"]];
+  // Fixable and No fix yet split Open: a fix the product can take, or none yet.
+  const STATES = [["fixable", "Fixable"], ["no-fix", "No fix yet"], ["open", "All open"], ["not-shipped", "Not shipped"], ["not-used", "Not used"], ["not-affected", "Not affected"], ["all", "All"]];
+  // The diff page has no statuses, so there the two are fix filters.
+  const FIXES = [["", "Any fix"], ...(DIFF ? [["fixable", "Fixable"], ["no-fix", "No fix yet"]] : []), ["rebuild", "Rebuild with updates"], ["patch", "Patch upgrade"],
+    ["minor", "Minor upgrade"], ["major", "Major upgrade"], ["upgrade", "Upgrade"]];
   const ROUTE_LABEL = { rebuild: "rebuild", patch: "patch", minor: "minor", major: "major", upgrade: "upgrade" };
   const ROUTE_HINT = {
     rebuild: "A distribution package: rebuilding the image with today's updates fixes it",
@@ -267,6 +269,8 @@
   }));
   const ecosystems = [...new Set(rows.map((r) => r.ecosystem))].sort();
   const locations = D.locations;
+  // A location's short name, without its kind: "proxy".
+  const placeLabel = Object.fromEntries(locations.map((l) => [l.name, l.label]));
   // The locations with the counts the Where table and the location filter
   // show: those of the summary on a scan's page.
   let placed = locations;
@@ -274,7 +278,8 @@
   const locationLabel = Object.fromEntries(locations.map((l) => [l.name, l.kind === "repo" ? l.label : l.kind + " " + l.label]));
   const kinds = KINDS.filter((k) => rows.some((r) => r.kinds.includes(k)));
 
-  const defaults = () => ({ q: "", state: "open", prob: new Set(PROB), sev: new Set(SEV), aff: new Set(AFF), kind: new Set(KINDS), eco: new Set(ecosystems), kev: false, overdue: false,
+  // A scan opens on what the product can fix now, the number to keep at 0.
+  const defaults = () => ({ q: "", state: DIFF ? "open" : "fixable", prob: new Set(PROB), sev: new Set(SEV), aff: new Set(AFF), kind: new Set(KINDS), eco: new Set(ecosystems), kev: false, overdue: false,
     fix: "", loc: "", change: "all", sort: DIFF ? "change" : "epss", dir: -1 });
   let state = defaults();
   const expanded = new Set();
@@ -303,7 +308,7 @@
     const p = new URLSearchParams(location.hash.slice(1));
     const s = defaults();
     if (p.has("q")) s.q = p.get("q");
-    if (STATES.some(([k]) => k === p.get("state"))) s.state = p.get("state");
+    if (!DIFF && STATES.some(([k]) => k === p.get("state"))) s.state = p.get("state");
     if (p.has("prob")) s.prob = new Set(p.get("prob").split(",").filter((x) => PROB.includes(x)));
     if (p.has("sev")) s.sev = new Set(p.get("sev").split(",").filter((x) => SEV.includes(x)));
     if (p.has("aff")) s.aff = new Set(p.get("aff").split(",").filter((x) => AFF.includes(x)));
@@ -312,8 +317,10 @@
     s.kev = p.get("kev") === "1";
     s.overdue = p.get("due") === "1" && hasDeadlines;
     if (p.has("fix")) {
-      const v = p.get("fix") === "1" ? "released" : p.get("fix"); // fix=1: links from before the fix routes
+      // Links from before these had names.
+      const v = { 1: "fixable", released: "fixable", none: "no-fix" }[p.get("fix")] || p.get("fix");
       if (FIXES.some(([k]) => k === v)) s.fix = v;
+      else if (STATES.some(([k]) => k === v)) s.state = v;
     }
     if (p.has("loc") && locationLabel[p.get("loc")] !== undefined) s.loc = p.get("loc");
     if (DIFF && CHANGES.some(([k]) => k === p.get("change"))) s.change = p.get("change");
@@ -326,11 +333,16 @@
   }
 
   function fixPasses(r, fix) {
-    switch (fix) {
-      case "": return true;
-      case "released": return r.fixable;
-      case "none": return r.state === "open" && !r.fixable;
-      default: return r.fix_route === fix;
+    return !fix || (fix === "fixable" || fix === "no-fix" ? stateIs(r, fix) : r.fix_route === fix);
+  }
+
+  // stateIs reports whether r shows under status s.
+  function stateIs(r, s) {
+    switch (s) {
+      case "all": return true;
+      case "fixable": return r.state === "open" && Boolean(r.fixable);
+      case "no-fix": return r.state === "open" && !r.fixable;
+      default: return r.state === s;
     }
   }
 
@@ -338,7 +350,7 @@
   // chips of that filter count the rows each of its choices would show.
   function passes(r, skip) {
     if (skip !== "change" && DIFF && state.change !== "all" && r.change !== state.change) return false;
-    if (skip !== "state" && state.state !== "all" && r.state !== state.state) return false;
+    if (skip !== "state" && !stateIs(r, state.state)) return false;
     if (skip !== "prob" && !state.prob.has(r.prob)) return false;
     if (skip !== "sev" && !state.sev.has(r.severity)) return false;
     if (skip !== "aff" && !state.aff.has(r.affected)) return false;
@@ -481,13 +493,14 @@
   // locationsOf counts the open rows of rs in each location, the most severe
   // first, as the Where table shows them; equal ones keep the data's order.
   function locationsOf(rs) {
-    const by = new Map(locations.map((l) => [l.name, Object.assign({}, l, { open: 0, by_severity: {}, kev: 0 })]));
+    const by = new Map(locations.map((l) => [l.name, Object.assign({}, l, { open: 0, fixable: 0, by_severity: {}, kev: 0 })]));
     for (const r of rs) {
       if (r.state !== "open") continue;
       for (const name of r.locations) {
         const l = by.get(name);
         if (!l) continue;
         l.open++;
+        if (r.fixable) l.fixable++;
         l.by_severity[r.severity] = (l.by_severity[r.severity] || 0) + 1;
         if (r.kev) l.kev++;
       }
@@ -514,42 +527,48 @@
     const shown = rows.filter((r) => state.eco.has(r.ecosystem));
     const c = countsOf(shown);
     placed = locationsOf(shown);
-    const legend = el("div", { class: "legend" });
-    for (const s of SEV) {
-      const n = c.by_severity[s] || 0;
-      if (!n) continue;
-      const dot = el("span", { class: "dot" });
-      dot.style.background = sevColor(s);
-      legend.append(el("button", { title: "Show only " + SEV_LABEL[s].toLowerCase() + " findings", onclick: changed(() => { state.sev = new Set([s]); state.state = "open"; }) }, dot, SEV_LABEL[s], el("b", { text: fmt(n) })));
-    }
-    const where = D.unit && c.open > 0 ? "in " + plural(c.locations, D.unit.replace(/s$/, ""), D.unit) : "";
-    const main = el("div", { class: "card main" + (c.open ? "" : " good") },
-      el("span", { class: "label", text: "Open vulnerabilities" }),
-      el("span", { class: "value", text: fmt(c.open) }),
-      where ? el("span", { class: "hint", text: where }) : el("span", { class: "hint", text: c.open ? "" : "Nothing to fix." }),
-      c.open ? bar(c.by_severity, SEV, c.open, sevColor) : null, legend);
-    const card = (label, value, hint, cls, onclick, pressed) => {
-      const b = el("button", { class: "card " + (value ? cls : "zero"), onclick: changed(onclick), title: hint },
-        el("span", { class: "label", text: label }), el("span", { class: "value", text: fmt(value) }), el("span", { class: "hint", text: hint }));
-      cards.push([b, pressed]);
+    // A card per status, with its rows by severity; a click shows them.
+    const card = (label, value, hint, cls, status, mine) => {
+      const by = {};
+      for (const r of mine) by[r.severity] = (by[r.severity] || 0) + 1;
+      const legend = el("div", { class: "legend" });
+      for (const s of SEV) {
+        if (!by[s]) continue;
+        const dot = el("span", { class: "dot" });
+        dot.style.background = sevColor(s);
+        legend.append(el("span", null, dot, SEV_LABEL[s], el("b", { text: fmt(by[s]) })));
+      }
+      const b = el("button", { class: "card " + (value ? cls : "zero"), title: hint, onclick: changed(() => { state.state = state.state === status ? defaults().state : status; }) },
+        el("span", { class: "label", text: label }), el("span", { class: "value", text: fmt(value) }), el("span", { class: "hint", text: hint }),
+        value ? bar(by, SEV, value, sevColor) : null, value ? legend : null);
+      cards.push([b, () => state.state === status]);
       return b;
     };
-    const list = [riskMap(shown), card("Known exploited", c.kev, "in CISA's catalog of exploited vulnerabilities", "kev", () => { state.kev = !state.kev; if (state.kev) state.state = "open"; }, () => state.kev)];
+    const fixable = shown.filter((r) => stateIs(r, "fixable")), noFix = shown.filter((r) => stateIs(r, "no-fix"));
+    const exploited = (rs) => { const n = rs.filter((r) => r.kev).length; return n ? " · " + fmt(n) + " known exploited" : ""; };
+    const changes = new Set(fixable.map((r) => r.plan)).size;
+    const packages = new Set(noFix.map((r) => r.nofix)).size;
+    const spots = new Set(fixable.flatMap((r) => r.locations)).size;
+    const where = D.unit && spots ? " · in " + plural(spots, D.unit.replace(/s$/, ""), D.unit) : "";
+    const list = [
+      card("Fixable", fixable.length, fixable.length ? "by " + plural(changes, "change", "changes") + exploited(fixable) + where + ". Goal: 0" : "Nothing to fix now. Goal: 0", "main" + (fixable.length ? "" : " good"), "fixable", fixable),
+      card("No fix yet", noFix.length, noFix.length ? "in " + plural(packages, "package", "packages") + ", waiting for a fix" + exploited(noFix) : "every open vulnerability has a fix", "", "no-fix", noFix)];
     if (hasDeadlines) {
-      list.push(card("Overdue", c.overdue, "open past the deadline for their severity", "overdue", () => { state.overdue = !state.overdue; if (state.overdue) state.state = "open"; }, () => state.overdue));
+      const b = el("button", { class: "card " + (c.overdue ? "overdue" : "zero"), title: "Open past the deadline for their severity", onclick: changed(() => { state.overdue = !state.overdue; if (state.overdue) state.state = "open"; }) },
+        el("span", { class: "label", text: "Overdue" }), el("span", { class: "value", text: fmt(c.overdue) }), el("span", { class: "hint", text: "open past the deadline for their severity" }));
+      cards.push([b, () => state.overdue]);
+      list.push(b);
     }
-    list.push(
-      card("With a released fix", c.fixable, "of the open vulnerabilities", "", () => { state.fix = state.fix === "released" ? "" : "released"; if (state.fix) state.state = "open"; }, () => state.fix === "released"),
-      card("Not affected", c.not_present + (c.rejected || 0), notAffectedHint(c), "",
-        () => { state.state = state.state === "not-affected" ? "open" : "not-affected"; }, () => state.state === "not-affected"));
+    list.push(card("Not affected", c.not_present + (c.rejected || 0), notAffectedHint(c), "", "not-affected", shown.filter((r) => r.state === "not-affected")));
     $("summary").style.setProperty("--n", list.length - 1);
-    $("summary").replaceChildren(main, ...list);
+    $("summary").replaceChildren(...list);
+    renderPlan(shown);
 
     if (placed.length > 1) {
       $("locations-panel").hidden = false;
       const worst = placed[0];
       $("locations-hint").textContent = plural(placed.length, "location", "locations") + (worst.open ? " · most severe first: " + worst.label : "");
-      const head = el("thead", null, el("tr", null, el("th", { text: "Location" }), el("th", { text: "Exposure" }), el("th", { class: "num", text: "Open" }), el("th", { text: "" }),
+      const head = el("thead", null, el("tr", null, el("th", { text: "Location" }), el("th", { text: "Exposure" }), el("th", { class: "num", text: "Fixable" }), el("th", { class: "num", text: "Open" }), el("th", { text: "" }),
         ...["critical", "high", "medium", "low"].map((s) => el("th", { class: "num", text: SEV_LABEL[s] })), el("th", { class: "num", text: "KEV" })));
       const body = el("tbody");
       for (const l of placed) {
@@ -564,7 +583,7 @@
         }
         const num = (n) => el("td", { class: "num" + (n ? "" : " zero"), text: n ? fmt(n) : "–" });
         body.append(el("tr", { class: "pick", title: "Show the findings in " + locationLabel[l.name], onclick: changed(() => { state.loc = l.name; $("findings").scrollIntoView({ behavior: "smooth" }); }) },
-          el("td", { text: locationLabel[l.name] }), el("td", { class: l.exposure ? "exposure-" + l.exposure : "muted", text: EXPOSURE_LABEL[l.exposure] || "not set" }), num(l.open), el("td", { class: "loc-bar-cell" }, lb),
+          el("td", { text: locationLabel[l.name] }), el("td", { class: l.exposure ? "exposure-" + l.exposure : "muted", text: EXPOSURE_LABEL[l.exposure] || "not set" }), num(l.fixable), num(l.open), el("td", { class: "loc-bar-cell" }, lb),
           ...["critical", "high", "medium", "low"].map((s) => num(l.by_severity[s] || 0)), num(l.kev || 0)));
       }
       $("locations").replaceChildren(head, body);
@@ -780,7 +799,7 @@
         el("td", { class: "ver" }, versionBreaks(r.v)),
         el("td", { class: "muted", text: r.e }),
         el("td", { class: "num" }, r.open ? el("button", { class: "pkg-open", title: "Show its open vulnerabilities in the table above", text: fmt(r.open),
-          onclick: () => { state = defaults(); state.q = "package:" + r.n; saveHash(); render(); $("findings-panel").scrollIntoView({ behavior: "smooth", block: "start" }); } }) : ""),
+          onclick: () => { state = defaults(); state.state = "open"; state.q = "package:" + r.n; saveHash(); render(); $("findings-panel").scrollIntoView({ behavior: "smooth", block: "start" }); } }) : ""),
         el("td", { class: "muted", title: where.length > 3 ? where.join("\n") : null, text: P.places.length > 1 ? whereText : "" }),
         el("td", { class: "file", title: files.length > 2 ? files.join("\n") : null },
           ...files.slice(0, 2).flatMap((f, i) => i ? [", ", ...breakable(f)] : breakable(f)), files.length > 2 ? " and " + fmt(files.length - 2) + " more" : null)));
@@ -812,30 +831,91 @@
 
   // riskMap counts the open rows of rs by severity and probability. A click
   // on a cell shows its rows; a second click shows all again.
-  function riskMap(rs) {
-    const open = rs.filter((r) => r.state === "open");
-    const box = el("div", { class: "card riskmap" }, el("span", { class: "label", text: "Risk: severity × probability of exploitation" }));
+  // renderRisk draws the risk map of the rows the status shows: the fixable
+  // ones unless another status is chosen.
+  function renderRisk() {
+    if (DIFF) return;
+    for (let i = cards.length - 1; i >= 0; i--) if (cards[i][2]) cards.splice(i, 1);
+    const label = STATES.find(([k]) => k === state.state)[1];
+    const open = rows.filter((r) => state.eco.has(r.ecosystem) && stateIs(r, state.state));
+    $("risk-panel").hidden = false;
+    const box = el("div", { class: "riskmap" }, el("span", { class: "label", text: label + ": severity × probability of exploitation" }));
     const t = el("table", { class: "heat" });
     t.append(el("tr", null, el("th"), ...PROB.map((p) => el("th", { title: PROB_HINT[p], text: PROB_LABEL[p] }))));
     for (const [g, sevs] of SEV_GROUPS) {
       const tr = el("tr", null, el("th", { class: "row", text: g === "lower" ? "Low & other" : SEV_LABEL[g] }));
       for (const p of PROB) {
         const n = open.filter((r) => sevs.includes(r.severity) && r.prob === p).length;
-        const pick = () => state.state === "open" && state.prob.size === 1 && state.prob.has(p) && state.sev.size === sevs.length && sevs.every((x) => state.sev.has(x));
-        const b = el("button", { class: "cell" + (n ? "" : " none"), title: fmt(n) + " open " + (n === 1 ? "row" : "rows") + ": " + (g === "lower" ? "low or other" : g) + " severity, " + PROB_HINT[p].toLowerCase(),
+        const pick = () => state.prob.size === 1 && state.prob.has(p) && state.sev.size === sevs.length && sevs.every((x) => state.sev.has(x));
+        const b = el("button", { class: "cell" + (n ? "" : " none"), title: plural(n, "row", "rows") + ": " + (g === "lower" ? "low or other" : g) + " severity, " + PROB_HINT[p].toLowerCase(),
           onclick: changed(() => {
             if (pick()) { state.prob = new Set(PROB); state.sev = new Set(SEV); return; }
-            state.prob = new Set([p]); state.sev = new Set(sevs); state.state = "open";
+            state.prob = new Set([p]); state.sev = new Set(sevs);
           }) }, n ? fmt(n) : "–");
         b.style.setProperty("--c", "var(" + riskVar(g, p) + ")");
         b.style.setProperty("--a", n ? Math.min(60, 14 + Math.sqrt(n) * 3) + "%" : "0%");
-        cards.push([b, pick]);
+        cards.push([b, pick, true]);
         tr.append(el("td", null, b));
       }
       t.append(tr);
     }
     box.append(t);
-    return box;
+    $("risk-panel").replaceChildren(box);
+  }
+
+  // renderPlan fills the Fix plan and No fix yet sections from rs, the rows
+  // of the ecosystems the filter shows: one line per change or package, with
+  // how many vulnerabilities it fixes or holds, the worst of them and where.
+  function renderPlan(rs) {
+    const groups = (key) => {
+      const by = new Map();
+      for (const r of rs) {
+        if (r[key] === undefined) continue;
+        if (!by.has(r[key])) by.set(r[key], []);
+        by.get(r[key]).push(r);
+      }
+      return [...by.keys()].sort((a, b) => a - b).map((k) => [k, by.get(k)]);
+    };
+    const line = (mine, first, second, eco, last) => {
+      const worst = SEV.find((s) => mine.some((r) => r.severity === s));
+      const kev = mine.filter((r) => r.kev).length;
+      const places = [...new Set(mine.flatMap((r) => r.locations))].map((n) => placeLabel[n] || n).sort();
+      const where = !places.length ? "" : places.length <= 2 ? places.join(", ") : D.unit ? plural(places.length, D.unit.replace(/s$/, ""), D.unit) : plural(places.length, "location", "locations");
+      return el("tr", { class: "pick", title: mine.map((r) => r.id).join("\n") }, first, second,
+        el("td", { class: "num", text: fmt(mine.length) }),
+        el("td", { class: "worst" }, pill(worst), kev ? el("span", { class: "badge kev", title: "In CISA's Known Exploited Vulnerabilities catalog", text: "KEV" }) : null),
+        el("td", { class: "muted", title: places.join("\n"), text: (eco ? eco + " · " : "") + where }), last || null);
+    };
+    const show = (status, q, fix) => () => {
+      const eco = state.eco;
+      state = Object.assign(defaults(), { state: status, q, fix, eco });
+      saveHash();
+      render();
+      $("findings-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    const plan = groups("plan"), waiting = groups("nofix");
+    $("plan-panel").hidden = !plan.length;
+    $("plan-hint").textContent = plural(plan.length, "change", "changes") + ", known exploited and most severe first";
+    $("plan").tBodies[0].replaceChildren(...plan.map(([k, mine]) => {
+      const c = D.plan[k];
+      const how = c.step === "rebuild" ? "rebuild with today's updates"
+        : c.rpm ? "rebuild the RPM " + c.rpm + " with it"
+        : c.package === "stdlib" ? "build with " + c.to + " or later"
+        : fixCommand({ ecosystem: c.ecosystem, package: c.package, fix_to: c.to });
+      const tr = line(mine, el("td", { class: "change-name" }, c.title), el("td", null, el("span", { class: "route route-" + c.step, title: ROUTE_HINT[c.step], text: ROUTE_LABEL[c.step] || c.step })),
+        c.step === "rebuild" ? "" : c.ecosystem, el("td", null, how ? (c.step === "rebuild" || c.rpm || c.package === "stdlib" ? el("span", { class: "muted", text: how }) : command(how)) : null));
+      tr.addEventListener("click", c.step === "rebuild" ? show("fixable", "", "rebuild") : show("fixable", "package:" + c.package.toLowerCase(), ""));
+      return tr;
+    }));
+    $("nofix-panel").hidden = !waiting.length;
+    $("nofix-hint").textContent = plural(waiting.length, "package", "packages") + "; a scan moves them to the fix plan once their fix ships";
+    $("nofix").tBodies[0].replaceChildren(...waiting.map(([k, mine]) => {
+      const w = D.nofix[k];
+      const tr = line(mine, el("td", { class: "change-name" }, w.package + " ", el("span", { class: "ver", text: w.version }), w.packages ? el("span", { class: "also", text: "also " + w.packages.join(", ") }) : null),
+        el("td", { class: "muted", text: w.waits_for }), w.ecosystem);
+      tr.addEventListener("click", show("no-fix", "package:" + w.package.toLowerCase() + " " + w.version.toLowerCase(), ""));
+      return tr;
+    }));
   }
 
   // renderGuide explains how to read the page, with the settings in force.
@@ -857,7 +937,11 @@
     add("Affected", "How strongly the product is affected. Confirmed: govulncheck traced a call from its Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. Unknown: nothing checked the code, and only the installed version is in the vulnerable range; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.");
     add("Found in", "Where the scan found it, by kind. repo: the repository's lockfiles and go.mod files at the scanned commit, which is what the code requires, including packages that never reach an image. image: a container image from the registry, including the distribution's packages. file: a single file or SBOM. A release scan reads the repository and every image of the release; the Repo and Images chips show one side.");
     add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
-    if (!DIFF) add("Risk map", "Open rows by severity and probability: " + (EPSS_OFF
+    if (!DIFF) {
+      add("Fixable", "Open vulnerabilities with a released fix the product can take: an upgrade of a package it pins, a newer Go, a rebuild of an RPM it builds itself, or a rebuild with the distribution's updates. This is the number to keep at 0. The Fix plan groups them by the change that fixes them; the version it names fixes all of them.");
+      add("No fix yet", "The other open vulnerabilities: the distribution has not shipped a fix, an RPM bundles the package and waits for its update, or nobody has released one. They count as open, and a scan moves them to Fixable once their fix ships.");
+    }
+    if (!DIFF) add("Risk map", "The rows of the chosen status by severity and probability: " + (EPSS_OFF
       ? "known exploited counts as likely, EPSS of at least " + percent(POSSIBLE) + " as possible"
       : "known exploited or EPSS of at least " + percent(LIKELY) + " counts as likely, " + percent(POSSIBLE) + " to " + percent(LIKELY) + " as possible") +
       ", less as unlikely. A click on a cell shows its rows. Set the EPSS that counts as likely with [priority] epss in .vsec.toml.");
@@ -911,7 +995,7 @@
         return el("button", { role: "radio", "aria-checked": String(state.change === k), title: CHANGE_HINT[k] || "", onclick: changed(() => { state.change = k; }) }, label, el("span", { class: "n", text: fmt(n) }));
       }));
     } else $("states").replaceChildren(...STATES.filter(([k]) => k !== "not-used" || rows.some((r) => r.state === k)).map(([k, label]) => {
-      const n = rows.filter((r) => (k === "all" || r.state === k) && passes(r, "state")).length;
+      const n = rows.filter((r) => stateIs(r, k) && passes(r, "state")).length;
       return el("button", { role: "radio", "aria-checked": String(state.state === k), onclick: changed(() => { state.state = k; }) }, label, el("span", { class: "n", text: fmt(n) }));
     }));
     const dot = (color) => el("span", { class: "dot", style: "background: " + color });
@@ -920,7 +1004,7 @@
     renderChips("severities", "sev", SEV, SEV.filter((s) => rows.some((r) => r.severity === s)), (r, s) => r.severity === s,
       (s) => ({ sev: s, kids: [dot(sevColor(s)), SEV_LABEL[s]] }));
     // Only the values the tab's rows have: Open has no "Code not used".
-    renderChips("affected", "aff", AFF, AFF.filter((a) => rows.some((r) => r.affected === a && (state.state === "all" || r.state === state.state))), (r, a) => r.affected === a,
+    renderChips("affected", "aff", AFF, AFF.filter((a) => rows.some((r) => r.affected === a && stateIs(r, state.state))), (r, a) => r.affected === a,
       (a) => ({ hint: AFF_HINT[a], kids: [dot("var(" + AFF_VAR[a] + ")"), AFF_CHIP[a]] }));
     // Repository or images: shown when the scan read both.
     renderChips("kinds", "kind", KINDS, kinds.length > 1 ? kinds : [], (r, k) => r.kinds.includes(k),
@@ -935,7 +1019,7 @@
     const fix = $("fix");
     fix.replaceChildren(...FIXES.map(([k, label]) => {
       const n = rows.filter((r) => fixPasses(r, k) && passes(r, "fix")).length;
-      if (k && k !== "released" && k !== "none" && !rows.some((r) => r.fix_route === k)) return null;
+      if (k && !rows.some((r) => r.fix_route === k)) return null;
       return el("option", { value: k, text: label + "  (" + fmt(n) + ")" });
     }).filter(Boolean));
     fix.value = state.fix;
@@ -1050,7 +1134,7 @@
   function severityCell(r) {
     const p = pill(r.severity);
     if (r.severity_from) p.title = SEV_LABEL[r.severity] + ", rated by " + r.severity_from;
-    const td = el("td", { class: "sev" }, el("span", { class: "caret", text: "▶" }), " ", p);
+    const td = el("td", { class: "sev" }, el("span", { class: "mark" }, el("span", { class: "caret", text: "▶" }), " ", p));
     const s = r.details.cvss_score;
     if (s) {
       const from = cvssFrom(r.details.cvss_source), off = scoreDisagrees(r);
@@ -1373,9 +1457,11 @@
     const empty = $("empty");
     empty.hidden = shown.length > 0;
     if (!shown.length) {
-      const none = DIFF ? rows.length === 0 : state.state === "open" && D.counts.open === 0;
-      empty.replaceChildren(el("b", { text: none ? "No open findings" : "No findings match these filters" }),
-        none ? (DIFF ? "Neither A nor B has an open vulnerability." : "Nothing shipped has a known vulnerability.") : "Clear the filters to see every finding.");
+      const none = DIFF ? rows.length === 0 : D.counts.open === 0;
+      const nothing = !none && !DIFF && state.state === "fixable" && D.counts.fixable === 0;
+      empty.replaceChildren(el("b", { text: none ? "No open findings" : nothing ? "Nothing to fix now" : "No findings match these filters" }),
+        none ? (DIFF ? "Neither A nor B has an open vulnerability." : "Nothing shipped has a known vulnerability.")
+          : nothing ? "The open vulnerabilities have no fix yet: choose No fix yet to see them." : "Clear the filters to see every finding.");
     }
     renderLookup(shown.length);
   }
@@ -1383,6 +1469,7 @@
   function render() {
     holdPlace();
     if (!DIFF && ecoKey() !== summaryFor) renderScanSummary();
+    renderRisk();
     renderControls();
     renderRows();
   }
@@ -1436,6 +1523,7 @@
     saveHash();
   }
   renderStatic();
+  renderRisk();
   renderControls();
   renderRows();
 })();

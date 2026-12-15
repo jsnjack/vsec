@@ -108,6 +108,10 @@ type pageData struct {
 	// Lookup is a pageLookup, packed by packedLookup.
 	Targets []string `json:"targets,omitempty"`
 	Lookup  string   `json:"lookup,omitempty"`
+	// The fix plan and the packages with no fix yet, as planOf orders them;
+	// each open row names its entry.
+	Plan  []pageChange `json:"plan,omitempty"`
+	NoFix []pageNoFix  `json:"nofix,omitempty"`
 }
 
 // pageDiff names the two sides of a comparison and counts its changes.
@@ -161,6 +165,8 @@ type pageRow struct {
 	Fixable      bool          `json:"fixable,omitempty"`
 	FixRoute     string        `json:"fix_route,omitempty"` // rebuild, patch, minor, major or upgrade
 	FixTo        string        `json:"fix_to,omitempty"`    // the fixed version FixRoute leads to
+	Plan         *int          `json:"plan,omitempty"`      // its change in the fix plan
+	NoFix        *int          `json:"nofix,omitempty"`     // its package in the list with no fix yet
 	Reach        string        `json:"reach,omitempty"`     // govulncheck's strongest reachability of its open findings
 	Affected     string        `json:"affected"`            // how strongly the product is affected: see affectedOf
 	FixDate      string        `json:"fix_date,omitempty"`  // when the fix was released
@@ -230,6 +236,7 @@ type pageLocation struct {
 	Label      string         `json:"label"`
 	Kind       string         `json:"kind"` // repo, image or file
 	Open       int            `json:"open"`
+	Fixable    int            `json:"fixable"`
 	BySeverity map[string]int `json:"by_severity"`
 	KEV        int            `json:"kev,omitempty"`
 	Exposure   string         `json:"exposure,omitempty"`
@@ -278,7 +285,15 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 	// One row per vulnerability, so each shows its own impact: the page
 	// filters and sorts, so it need not group those without a fix. The binary
 	// packages of one source package share a row, as one update fixes them.
-	for _, r := range vulnerabilities(list) {
+	vs := vulnerabilities(list)
+	pl := planOf(vs, list)
+	for _, c := range pl.changes {
+		d.Plan = append(d.Plan, pageChange{Title: c.title(), Ecosystem: c.ecosystem, Package: c.pkg, To: c.to, Step: c.step, RPM: c.rpm})
+	}
+	for _, w := range pl.waiting {
+		d.NoFix = append(d.NoFix, pageNoFix{Package: w.pkg, Version: w.version, Packages: w.pkgs, Ecosystem: w.ecosystem, WaitsFor: w.text()})
+	}
+	for i, r := range vs {
 		pr := pageRow{
 			Severity: severityKey(r.severity), Package: r.pkg, Version: displayVersion(r.version),
 			Ecosystem: r.ecosystem, Packages: r.pkgs, ID: r.id, Status: r.fix, KEV: r.kev,
@@ -308,9 +323,6 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 			pr.EPSS = max(pr.EPSS, f.EPSS)
 			if f.Severity == r.severity && pr.SeverityFrom == "" {
 				pr.SeverityFrom = f.SeverityFrom
-			}
-			if route := fixRoute(f); route != "" && (pr.FixRoute == "" || routeRank[route] < routeRank[pr.FixRoute]) {
-				pr.FixRoute, pr.FixTo = route, fixTarget(f, route)
 			}
 			if isOpen(f) {
 				pr.Reach = findings.Strongest(pr.Reach, f.Reachability)
@@ -348,6 +360,13 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 			pr.Overdue = due.Before(today)
 		}
 		pr.State, pr.Fixable = r.state(), r.fixable
+		pr.FixRoute, pr.FixTo = rowFix(r, list)
+		if pl.change[i] >= 0 {
+			pr.Plan = &pl.change[i]
+		}
+		if pl.wait[i] >= 0 {
+			pr.NoFix = &pl.wait[i]
+		}
 		switch {
 		case pr.State == stateNotAffected && r.rejected:
 			// A rejected CVE is no vulnerability: nothing to fix.
@@ -382,6 +401,26 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 	d.Files = h.Files
 	d.Packages = packagesOf(h.Packages, d.Rows)
 	return d
+}
+
+// pageChange is one change of the fix plan. Its vulnerabilities are the rows
+// that name it, so the page can count them under its filters.
+type pageChange struct {
+	Title     string `json:"title"`
+	Ecosystem string `json:"ecosystem"`
+	Package   string `json:"package,omitempty"` // "" for a rebuild
+	To        string `json:"to,omitempty"`
+	Step      string `json:"step"`
+	RPM       string `json:"rpm,omitempty"` // the third-party RPM it is built into
+}
+
+// pageNoFix is one package version with no fix the product can take yet.
+type pageNoFix struct {
+	Package   string   `json:"package"`
+	Version   string   `json:"version"`
+	Packages  []string `json:"packages,omitempty"`
+	Ecosystem string   `json:"ecosystem"`
+	WaitsFor  string   `json:"waits_for"`
 }
 
 // pagePackages lists every package a scan read for the Packages section,
@@ -532,6 +571,9 @@ func locationCounts(list []findings.Finding, rows []pageRow, kinds map[string]st
 		for _, name := range r.Locations {
 			l := byName[name]
 			l.Open++
+			if r.Fixable {
+				l.Fixable++
+			}
 			l.BySeverity[r.Severity]++
 			if r.KEV {
 				l.KEV++

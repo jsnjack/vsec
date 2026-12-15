@@ -9,7 +9,7 @@ tables:
 |---|---|
 | stderr | One logfmt line per finished task, a `progress` line every 30 s per running task, `warning` lines, and one `result=` line at the end |
 | stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`; the compared vulnerabilities for `diff`) |
-| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended by `scan`, `rescan` and `report`: counts by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), and the open critical and high findings with links. `update` and `diff` append none |
+| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended by `scan`, `rescan` and `report`: how many vulnerabilities are fixable and how many have no fix yet, by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), the fix plan, and the packages with no fix yet ([reports.md](reports.md#vsec-report)). `update` and `diff` append none |
 | Exit status | 0 on success, also with open findings; 1 on any error, a failed source, an image that could not be read, an inventory that could not be taken whole (a lockfile Syft cannot parse, a Go module or binary govulncheck cannot check), or stale data |
 
 wakeci runs tasks through pipes, so it always gets this output; a developer's
@@ -31,13 +31,13 @@ ok task=output:findings.html format=html duration=0.1s
 failed task=image:gateway error="401 unauthorized" fix="run podman login registry.example.com" duration=0.3s
 warning msg="Fedora 43: no data, Grype's Fedora data used instead; run vsec update, then vsec rescan"
 progress task=image:worker done=112 total=193 unit=MB status=cataloguing elapsed=30s
-result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 high=3 medium=7 low=2 negligible=0 unknown=0 found=58 locations=20 kev=0 not_shipped=4 not_used=0 not_present=9 rejected=0 new=2 gone=1 warnings=1 failures=0 snapshot=2026-12-08T12:40:00Z
+result=warning target="app v1.4.2" kind=release saved=true open=12 fixable=5 changes=2 no_fix_yet=7 critical=0 high=3 medium=7 low=2 negligible=0 unknown=0 found=58 locations=20 kev=0 not_shipped=4 not_used=0 not_present=9 rejected=0 new=2 gone=1 warnings=1 failures=0 snapshot=2026-12-08T12:40:00Z
 ```
 
 | Status | Meaning |
 |---|---|
-| `ok` | The task or command succeeded; `result=ok` also means no open findings |
-| `warning` | It finished with something to look at: open findings, or a missing image |
+| `ok` | The task or command succeeded; `result=ok` of a scan or report also means nothing is fixable: open vulnerabilities, if any, have no fix yet |
+| `warning` | It finished with something to look at: fixable vulnerabilities, or a missing image |
 | `failed` | It failed; `error` says why and `fix` what to run. The command exits 1 |
 | `cancelled` | Interrupted; the command exits 1 |
 | `progress` | A long task is still running |
@@ -45,7 +45,10 @@ result=warning target="app v1.4.2" kind=release saved=true open=12 critical=0 hi
 The `result=` line counts vulnerabilities, as the rows of the HTML report:
 one package version and one vulnerability wherever it was found, an RPM
 update's ids together ([reports.md](reports.md#vsec-report)). `open` and the
-severities count the open ones; `found` counts them once in each location
+severities count the open ones. `fixable` counts those with a released fix
+the product can take, the number to keep at 0, and `changes` how many
+changes fix them; `no_fix_yet` counts the rest, so `fixable` plus
+`no_fix_yet` is `open` ([reports.md](reports.md#vsec-report)). `found` counts them once in each location
 where they are open, and `locations` counts those locations; `not_shipped`,
 `not_used`, `not_present` and `rejected` (a rejected CVE) count the others by
 why. The TSV still has one row per finding in each location.
@@ -94,13 +97,15 @@ One row per finding, sorted by severity: all ecosystems, or those
 `--ecosystem` names ([reports.md](reports.md#showing-some-ecosystems)). Columns:
 
 ```
-severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory url rpm
+severity id aliases ecosystem package version fixed_in fix_state advisory reachability shipped open kev epss data matchers location paths inventory url rpm fixable
 ```
 
 `url` is the page that explains the id ([reports.md](reports.md#vsec-report)).
 `rpm` names the RPM that installs a language package, such as
 `nodejs22-npm` for the npm packages it bundles: only an update of that RPM
 fixes it ([matching.md](matching.md#filters)).
+`fixable` is `true` for an open finding the product can fix now, with the
+version in `fixed_in`: `awk -F'\t' '$22 == "true"'` lists what to fix.
 New columns are added at the end, so column numbers stay valid.
 
 Lists are comma-separated; values never contain tabs, newlines or other
