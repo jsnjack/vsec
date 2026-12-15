@@ -177,3 +177,43 @@ console.log(JSON.stringify({ All: countsOf(rows), RPM: countsOf(rpm), AllPlaces:
 		}
 	}
 }
+
+// The Packages section filters by words, ecosystem, place, file and open
+// vulnerabilities, and sorts by name unless asked otherwise.
+func TestPagePackageRows(t *testing.T) {
+	data := `{"places": ["web", "api"], "files": ["/app/package-lock.json", "/usr/lib/sysimage/rpm/rpmdb.sqlite", "/usr/lib/node_modules/npm/node_modules/semver/package.json"],
+	  "rows": [
+	    {"e": "npm", "n": "jest", "v": "29.0.0", "at": [[0, 0], [1, 0]]},
+	    {"e": "rpm", "n": "openssl-libs", "v": "1:3.5.9-1.fc44", "at": [[0, 1], [1, 1]], "open": 14},
+	    {"e": "npm", "n": "semver", "v": "7.6.0", "rpm": "nodejs22-npm", "at": [[0, 2]]},
+	    {"e": "binary", "n": "tool", "v": "1.0", "at": [[1, -1]]},
+	    {"e": "npm", "n": "semver", "v": "7.10.0", "at": [[1, 0]], "open": 1}]}`
+	cases := []struct {
+		state string
+		want  []string
+	}{
+		{`{}`, []string{"jest 29.0.0", "openssl-libs 1:3.5.9-1.fc44", "semver 7.6.0", "semver 7.10.0", "tool 1.0"}},
+		{`{"q": "SEMVER 7.1"}`, []string{"semver 7.10.0"}},
+		{`{"q": "nodejs22"}`, []string{"semver 7.6.0"}},
+		{`{"q": "package-lock"}`, []string{"jest 29.0.0", "semver 7.10.0"}},
+		{`{"eco": "npm", "place": 1}`, []string{"jest 29.0.0", "semver 7.10.0"}},
+		{`{"place": 0, "file": "/app/package-lock.json"}`, []string{"jest 29.0.0"}},
+		{`{"file": "/usr/lib/node_modules/"}`, []string{"semver 7.6.0"}},
+		{`{"file": ""}`, []string{"tool 1.0"}},
+		{`{"vulns": true}`, []string{"openssl-libs 1:3.5.9-1.fc44", "semver 7.10.0"}},
+		{`{"sort": "open", "dir": -1}`, []string{"openssl-libs 1:3.5.9-1.fc44", "semver 7.10.0", "jest 29.0.0", "semver 7.6.0", "tool 1.0"}},
+		{`{"sort": "where", "dir": -1}`, []string{"jest 29.0.0", "openssl-libs 1:3.5.9-1.fc44", "semver 7.6.0", "semver 7.10.0", "tool 1.0"}},
+	}
+	script := pageScript(t, "packageRows") + "const P = " + data + ";\nconst base = { q: \"\", eco: \"\", place: -1, file: null, vulns: false, sort: \"name\", dir: 1 };\nconsole.log(JSON.stringify(["
+	for _, c := range cases {
+		script += "packageRows(P, Object.assign({}, base, " + c.state + ")).map((r) => r.n + \" \" + r.v),\n"
+	}
+	script += "]));"
+	var got [][]string
+	runNode(t, script, &got)
+	for i, c := range cases {
+		if i >= len(got) || !reflect.DeepEqual(got[i], c.want) {
+			t.Errorf("packageRows(%s) = %q, want %q", c.state, got[i], c.want)
+		}
+	}
+}

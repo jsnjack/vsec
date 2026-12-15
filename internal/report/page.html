@@ -72,6 +72,34 @@
       <p id="empty" class="empty" hidden></p>
     </div>
   </section>
+  <section id="packages-panel" class="panel" hidden>
+    <details id="packages-box">
+      <summary><h2>Packages</h2><span id="packages-hint" class="muted"></span></summary>
+      <div class="toolbar">
+        <div class="search">
+          <input id="pkg-q" type="search" placeholder="Filter by words in a package, version, RPM or file" autocomplete="off" spellcheck="false">
+        </div>
+        <select id="pkg-eco" aria-label="Ecosystem"></select>
+        <select id="pkg-place" aria-label="Location"></select>
+        <button id="pkg-vulns" class="chip toggle" aria-pressed="false" title="Only package versions with open vulnerabilities">With open vulnerabilities</button>
+      </div>
+      <div class="showing"><span id="pkg-showing"></span><span id="pkg-file" class="pkg-file" hidden></span><button id="pkg-reset" class="link-button" hidden>Clear filters</button></div>
+      <div class="table-wrap">
+        <table id="packages" class="grid compact packages">
+          <thead><tr>
+            <th data-psort="name">Package</th>
+            <th data-psort="version">Version</th>
+            <th data-psort="eco">Ecosystem</th>
+            <th data-psort="open" class="num" title="Open vulnerabilities of this version: rows of the table above">Open</th>
+            <th data-psort="where">Where</th>
+            <th>Read from</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="showing"><button id="pkg-more" class="link-button" hidden></button></p>
+      </div>
+    </details>
+  </section>
   <section id="files-panel" class="panel" hidden>
     <details>
       <summary><h2>Scanned</h2><span id="files-hint" class="muted"></span></summary>

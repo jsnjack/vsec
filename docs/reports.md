@@ -251,6 +251,8 @@ source package share a row (curl and libcurl4), because one update fixes them.
     something: location, exposure, package, files (package databases are
     named as such, not listed), matchers and less precise data, whether the
     vulnerable code is used and, for a saved scan, when it was first seen.
+- The Packages section: every package the scan read
+  ([below](#the-packages-section)).
 - The Scanned section: what the scan read and what it found there.
 
 The page is self-contained: styles, script and data are inline, nothing loads
@@ -286,6 +288,24 @@ They are gzip-compressed in base64, about 60 KB where the JSON takes
 500 KB, and unpacked with the browser's `DecompressionStream` at the first
 search for an id. Only the page needs them: a scan that writes no page reads
 no records, and so takes no longer.
+
+### The Packages section
+
+The page lists every package the scan read, in every ecosystem: the
+packages each image installs, each lockfile pins and each Go binary links,
+and the software vsec found inside third-party RPMs. Each package version
+is one row, with its ecosystem, the RPM that installed it for a language
+package, whether only tests, development or the build use it, its open
+vulnerabilities (a click shows them in the table), where it was found and
+the files it was read from. 24 images shipped 4,657 packages but only 868
+package versions, so the list adds about 130 KB to the page.
+
+Filters by words in the name, version, RPM or a file, by ecosystem, by
+location and to the versions with open vulnerabilities; columns sort on a
+click. A file's package count in the Scanned section lists the packages
+read from that file, such as everything a `package-lock.json` pins. The
+list shows 300 rows until asked for all. `vsec report` rebuilds it from the
+release's saved inventories; `vsec diff` has none.
 
 ### The Scanned section
 

@@ -72,6 +72,7 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 		all.Roots = append(all.Roots, out.Roots...)
 		all.ListFiles = all.ListFiles && out.ListFiles
 		all.Files = append(all.Files, out.Files...)
+		all.Packages = append(all.Packages, out.Packages...)
 		all.ThirdParty = append(all.ThirdParty, out.ThirdParty...)
 		all.Records = append(all.Records, out.Records...)
 		all.SetAside = append(all.SetAside, out.SetAside...)

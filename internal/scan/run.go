@@ -43,6 +43,7 @@ type Outcome struct {
 	Inventories int
 	Roots       []report.Root          // the places the scan read
 	Files       []report.File          // the files it found packages in
+	Packages    []report.Installed     // every package it read, for the HTML report
 	ThirdParty  []report.ThirdPartyRPM // the RPMs the distributions did not build, which only what vsec found inside is checked for
 	ListFiles   bool                   // list every file in the terminal: a scan of directories and repositories
 	Policy      findings.Policy        // the product's priority settings, for the HTML report
@@ -66,7 +67,7 @@ func (o *Outcome) Header(snap *store.Snapshot) report.Header {
 	if snap != nil {
 		details = append(details, MatchedText(snap, cmp.Or(o.Matched, time.Now())))
 	}
-	return report.Header{Title: o.Title, Details: details, Unit: o.Unit, Roots: o.Roots, Files: o.Files, ListFiles: o.ListFiles}
+	return report.Header{Title: o.Title, Details: details, Unit: o.Unit, Roots: o.Roots, Files: o.Files, Packages: o.Packages, ListFiles: o.ListFiles}
 }
 
 func (o *Outcome) add(m matched, ch store.Change) {
@@ -203,7 +204,7 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 		var ch store.Change
 		if i < len(units) {
 			u := units[i]
-			out.read(report.Root{Location: u.Location, Kind: u.Kind, Read: u.Location, SBOM: cmp.Or(u.From, report.SBOMUnsaved)}, u.Kind, u.Packages, u.thirdParty())
+			out.read(report.Root{Location: u.Location, Kind: u.Kind, Read: u.Location, SBOM: cmp.Or(u.From, report.SBOMUnsaved)}, u.Kind, u.Packages, u.ThirdParty.Packages(), u.thirdParty())
 			var err error
 			if res, err = d.match(ctx, u); err != nil {
 				return err
@@ -218,7 +219,7 @@ func matchAll(ctx context.Context, env *Env, d *Data, units []unit, manifests []
 			if !env.Started.IsZero() && !m.Created.Before(env.Started) {
 				root.SBOM, root.Saved = report.SBOMNew, ""
 			}
-			out.read(root, m.Kind, u.Packages, u.thirdParty())
+			out.read(root, m.Kind, u.Packages, u.ThirdParty.Packages(), u.thirdParty())
 			if res, err = d.match(ctx, u); err != nil {
 				return fmt.Errorf("match %s: %w", m.ID, err)
 			}
@@ -374,6 +375,7 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 	}
 	out.Roots = []report.Root{{Location: "source", Kind: inventory.KindSource, Read: tildePath(dir), Skipped: shownPaths(dir, t.exclude)}}
 	out.Files = describeFiles(found, pkgs, bases)
+	out.Packages = installedOf("source", inventory.KindSource, pkgs)
 	return out, matchAll(ctx, env, d, units, append(manifests, images...), out)
 }
 

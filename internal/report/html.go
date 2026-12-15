@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -96,6 +97,7 @@ type pageData struct {
 	Locations []pageLocation    `json:"locations"`
 	Roots     []Root            `json:"roots,omitempty"`
 	Files     []File            `json:"files,omitempty"`
+	Packages  *pagePackages     `json:"packages,omitempty"`
 	URLs      map[string]string `json:"urls"`
 	Policy    pagePolicy        `json:"policy"`
 	// Ecosystems are the ecosystems the page opens with, from --ecosystem.
@@ -378,7 +380,91 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 	}
 	d.Roots = SortRoots(h.Roots)
 	d.Files = h.Files
+	d.Packages = packagesOf(h.Packages, d.Rows)
 	return d
+}
+
+// pagePackages lists every package a scan read for the Packages section,
+// once per package version, with the places and files it was read from.
+// Places and files are named once and referred to by index: 24 images ship
+// 4,657 packages but only 868 package versions.
+type pagePackages struct {
+	Places []string      `json:"places"`
+	Files  []string      `json:"files"`
+	Rows   []pagePackage `json:"rows"`
+}
+
+type pagePackage struct {
+	Ecosystem string   `json:"e"`
+	Name      string   `json:"n"`
+	Version   string   `json:"v"`
+	At        [][2]int `json:"at"`             // [place, file] indexes; file -1 when none is recorded
+	RPM       string   `json:"rpm,omitempty"`  // the RPM that installed it, in any place
+	Dev       bool     `json:"dev,omitempty"`  // used only for tests, development or the build, in every place
+	Open      int      `json:"open,omitempty"` // its open vulnerabilities: rows of the table that name this version
+}
+
+// packagesOf groups pkgs by package version for the page, and counts the
+// open rows of rows that name each.
+func packagesOf(pkgs []Installed, rows []pageRow) *pagePackages {
+	if len(pkgs) == 0 {
+		return nil
+	}
+	type key struct{ eco, name, version string }
+	open := map[key]int{}
+	for _, r := range rows {
+		if r.State != "open" {
+			continue
+		}
+		for _, name := range append([]string{r.Package}, r.Packages...) {
+			open[key{r.Ecosystem, name, r.Version}]++
+		}
+	}
+	out := &pagePackages{Places: []string{}, Files: []string{}, Rows: []pagePackage{}}
+	places, files := map[string]int{}, map[string]int{}
+	index := func(m map[string]int, list *[]string, s string) int {
+		i, ok := m[s]
+		if !ok {
+			i = len(*list)
+			m[s] = i
+			*list = append(*list, s)
+		}
+		return i
+	}
+	byKey := map[key]int{}
+	dev := map[key]bool{}
+	for _, p := range pkgs {
+		k := key{p.Ecosystem, p.Name, displayVersion(p.Version)}
+		i, ok := byKey[k]
+		if !ok {
+			i = len(out.Rows)
+			byKey[k] = i
+			out.Rows = append(out.Rows, pagePackage{Ecosystem: k.eco, Name: k.name, Version: k.version, At: [][2]int{}, Open: open[k]})
+			dev[k] = true
+		}
+		row := &out.Rows[i]
+		if row.RPM == "" {
+			row.RPM = p.RPM
+		}
+		dev[k] = dev[k] && p.Dev
+		place := index(places, &out.Places, p.Location)
+		if len(p.Files) == 0 {
+			row.At = append(row.At, [2]int{place, -1})
+		}
+		for _, f := range p.Files {
+			at := [2]int{place, index(files, &out.Files, f)}
+			if !slices.Contains(row.At, at) {
+				row.At = append(row.At, at)
+			}
+		}
+	}
+	for k, i := range byKey {
+		out.Rows[i].Dev = dev[k]
+	}
+	slices.SortFunc(out.Rows, func(a, b pagePackage) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Ecosystem, b.Ecosystem), strings.Compare(a.Version, b.Version))
+	})
+	return out
 }
 
 // fill takes the details of one of the row's findings where the row has none.

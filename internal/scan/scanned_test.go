@@ -122,9 +122,13 @@ func TestReleaseScanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots, files, err := ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"shop.cdx.json": m.ID}})
+	s, err := ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"shop.cdx.json": m.ID}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	roots, files := s.Roots, s.Files
+	if len(s.Packages) != 2 || s.Packages[0].Location != "shop.cdx.json" || s.Packages[0].Ecosystem != inventory.NPM {
+		t.Errorf("packages %+v, want the 2 npm packages of shop.cdx.json", s.Packages)
 	}
 	// The report says the SBOM came from the archive, when it was saved, and
 	// under which key and in which directory.
@@ -146,15 +150,16 @@ func TestReleaseScanned(t *testing.T) {
 	if n != 2 {
 		t.Errorf("files %+v hold %d packages, want 2", files, n)
 	}
-	if _, _, err := ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"web": "image:sha256:" + strings.Repeat("0", 64)}}); err == nil {
+	if _, err := ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"web": "image:sha256:" + strings.Repeat("0", 64)}}); err == nil {
 		t.Error("an inventory missing from the archive is no error")
 	}
 	// A release names its parts itself: the manifest keeps the name of the
 	// scan that saved the inventory, which another release may not share.
-	roots, files, err = ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"shop": m.ID}})
+	s, err = ReleaseScannedOf(ctx, env.Archive, &store.Release{Inventories: map[string]string{"shop": m.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	roots, files = s.Roots, s.Files
 	if len(roots) != 1 || roots[0].Location != "shop" || roots[0].Key != m.ID {
 		t.Errorf("roots %+v, want %s under shop", roots, m.ID)
 	}
@@ -182,5 +187,31 @@ func TestPackageFilesThirdParty(t *testing.T) {
 	}
 	if n := notes["/usr/lib/python3.14/site-packages/requests-2.32.0.dist-info"]; n != "belongs to the RPM python3-requests: only the RPM is checked" {
 		t.Errorf("distribution RPM's file: %q", n)
+	}
+}
+
+// The Packages section names each package's files as the Scanned section
+// does, writes an RPM's epoch as findings do and marks what is not shipped.
+func TestInstalledOf(t *testing.T) {
+	one := 1
+	pkgs := []inventory.Package{
+		{Ecosystem: inventory.RPM, Name: "openssl-libs", Version: "3.5.9-1.fc44", Epoch: &one, Shipped: true,
+			Paths: []string{"/usr/lib/sysimage/rpm/rpmdb.sqlite", "/usr/lib64/libssl.so.3"}},
+		{Ecosystem: inventory.Python, Name: "requests", Version: "2.32.3", Shipped: true, RPM: "python3-requests",
+			Paths: []string{"/usr/lib/python3.14/site-packages/requests-2.32.3.dist-info/METADATA"}},
+		{Ecosystem: inventory.NPM, Name: "jest", Version: "29.0.0", Paths: []string{"web/package-lock.json"}},
+	}
+	got := installedOf("web", inventory.KindImage, pkgs)
+	want := []report.Installed{
+		{Location: "web", Ecosystem: inventory.RPM, Name: "openssl-libs", Version: "1:3.5.9-1.fc44", Files: []string{"/usr/lib/sysimage/rpm/rpmdb.sqlite"}},
+		{Location: "web", Ecosystem: inventory.Python, Name: "requests", Version: "2.32.3", RPM: "python3-requests",
+			Files: []string{"/usr/lib/python3.14/site-packages/requests-2.32.3.dist-info"}},
+		{Location: "web", Ecosystem: inventory.NPM, Name: "jest", Version: "29.0.0", Files: []string{"/web/package-lock.json"}, Dev: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("installedOf image\n%+v\nwant\n%+v", got, want)
+	}
+	if src := installedOf("source", inventory.KindSource, pkgs[2:]); src[0].Files[0] != "web/package-lock.json" {
+		t.Errorf("a source inventory's file %q, want it relative to the repository", src[0].Files[0])
 	}
 }

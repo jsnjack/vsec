@@ -27,6 +27,9 @@ type Header struct {
 	Notes   []string // failures and warnings, listed in the CI summary
 	Roots   []Root   // the places the scan read, for the Scanned section
 	Files   []File   // the files it found packages in, for the Scanned section
+	// Packages are every package the scan read, for the HTML report's
+	// Packages section.
+	Packages []Installed
 	// ListFiles lists every file of the scanned directories and repositories
 	// in the terminal and the CI summary, as a directory scan does, instead
 	// of one line per ecosystem.
@@ -187,6 +190,17 @@ type File struct {
 	Files     int    `json:"files,omitempty"`    // the files a line stands for when it groups several, such as one RPM's; 0 for one
 	Note      string `json:"note,omitempty"`     // what else to know, such as the manifests a lockfile pins
 	Warn      bool   `json:"warn,omitempty"`     // its dependencies are not checked, or it could not be read
+}
+
+// Installed is a package a scan read in one place.
+type Installed struct {
+	Location  string   // the Root it is in
+	Ecosystem string   // as findings name it: rpm, npm, go, go-stdlib, …
+	Name      string   //
+	Version   string   // with the epoch, as findings write it
+	Files     []string // the files it was read from, as the Scanned section names them
+	RPM       string   // the RPM that installed it, for a language package
+	Dev       bool     // used only for tests, development or the build: not shipped
 }
 
 // Counts summarises a list of findings by vulnerability: one row of the HTML

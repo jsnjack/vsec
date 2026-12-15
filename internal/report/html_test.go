@@ -3,8 +3,10 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -409,5 +411,53 @@ func TestLocationLabels(t *testing.T) {
 	}
 	if !strings.Contains(term.String(), "npm · a/web:1, b/web:1") {
 		t.Errorf("terminal does not tell the images apart:\n%s", term.String())
+	}
+}
+
+// The Packages section keeps each package version once, with the places and
+// files it was read from, and counts the open rows of the table that name it.
+func TestPackagesOf(t *testing.T) {
+	rpmdb := "/usr/lib/sysimage/rpm/rpmdb.sqlite"
+	pkgs := []Installed{
+		{Location: "web", Ecosystem: "rpm", Name: "openssl-libs", Version: "1:3.5.9-1.fc44", Files: []string{rpmdb}},
+		{Location: "api", Ecosystem: "rpm", Name: "openssl-libs", Version: "1:3.5.9-1.fc44", Files: []string{rpmdb}},
+		{Location: "web", Ecosystem: "npm", Name: "jest", Version: "29.0.0", Files: []string{"/app/package-lock.json"}, Dev: true},
+		{Location: "api", Ecosystem: "npm", Name: "jest", Version: "29.0.0", Files: []string{"/app/package-lock.json"}},
+		{Location: "web", Ecosystem: "npm", Name: "semver", Version: "7.6.0", RPM: "nodejs22-npm", Files: []string{"/usr/lib/node_modules/npm/node_modules/semver/package.json"}},
+		{Location: "web", Ecosystem: "binary", Name: "tool", Version: "0:1.0"},
+	}
+	rows := []pageRow{
+		{Ecosystem: "rpm", Package: "openssl-devel", Packages: []string{"openssl-libs"}, Version: "1:3.5.9-1.fc44", State: "open"},
+		{Ecosystem: "rpm", Package: "openssl-libs", Version: "1:3.5.9-1.fc44", State: "open"},
+		{Ecosystem: "rpm", Package: "openssl-libs", Version: "1:3.5.9-1.fc44", State: "not-affected"},
+		{Ecosystem: "npm", Package: "jest", Version: "29.0.0", State: "not-shipped"},
+	}
+	p := packagesOf(pkgs, rows)
+	if !slices.Equal(p.Places, []string{"web", "api"}) || len(p.Files) != 3 {
+		t.Fatalf("places %q, files %q", p.Places, p.Files)
+	}
+	var got []string
+	for _, r := range p.Rows {
+		var at []string
+		for _, a := range r.At {
+			f := "none"
+			if a[1] >= 0 {
+				f = p.Files[a[1]]
+			}
+			at = append(at, p.Places[a[0]]+" "+f)
+		}
+		got = append(got, fmt.Sprintf("%s %s %s open=%d dev=%v rpm=%s at=%s", r.Ecosystem, r.Name, r.Version, r.Open, r.Dev, r.RPM, strings.Join(at, ",")))
+	}
+	want := []string{
+		"npm jest 29.0.0 open=0 dev=false rpm= at=web /app/package-lock.json,api /app/package-lock.json",
+		"rpm openssl-libs 1:3.5.9-1.fc44 open=2 dev=false rpm= at=web " + rpmdb + ",api " + rpmdb,
+		"npm semver 7.6.0 open=0 dev=false rpm=nodejs22-npm at=web /usr/lib/node_modules/npm/node_modules/semver/package.json",
+		"binary tool 1.0 open=0 dev=false rpm= at=web none",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("rows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if packagesOf(nil, rows) != nil {
+		t.Error("a page without packages has a Packages section")
 	}
 }

@@ -428,6 +428,7 @@
     renderGuide();
 
     renderScanned();
+    setupPackages();
 
     $("footer").textContent = "Generated " + D.generated + (D.version ? " by vsec " + D.version : "") +
       ".";
@@ -650,7 +651,9 @@
         body.append(el("tr", { class: f.warn ? "warn" : "" },
           many ? el("td", { class: "muted", text: loc === lastLoc ? "" : loc }) : null,
           el("td", { class: "file" }, dir ? el("span", { class: "dir", text: dir }) : null, f.path.slice(dir.length)),
-          el("td", { class: "num", text: f.packages >= 0 ? fmt(f.packages) : "" }),
+          el("td", { class: "num" }, f.packages > 0 && D.packages && isFile(f) && eco !== "image"
+            ? el("button", { class: "count-link", title: "List the packages read from it", text: fmt(f.packages), onclick: () => showPackagesOf(loc, f.path) })
+            : f.packages >= 0 ? fmt(f.packages) : ""),
           el("td", { class: "muted", text: f.note || "" })));
         lastLoc = loc;
       }
@@ -663,6 +666,138 @@
       d.open = open;
       box.append(d);
     }
+  }
+
+  // The Packages section lists every package the scan read, once per
+  // package version, with where it was found and the files it was read
+  // from; a file's count in the Scanned section lists the packages of that
+  // file. It shows PKG_LIMIT rows until asked for all.
+  const PKG_LIMIT = 300;
+  const pkgState = { q: "", eco: "", place: -1, file: null, vulns: false, sort: "name", dir: 1, all: false };
+
+  // packageRows filters and sorts the package versions of P as s says: every
+  // word in the name, version, ecosystem, RPM or a file; an ecosystem; a
+  // place; a file, the files under a directory when it ends in "/", or none
+  // recorded when it is ""; only those with open vulnerabilities.
+  function packageRows(P, s) {
+    const words = s.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const fileOK = (fi) => s.file === null ? true : s.file === "" ? fi < 0
+      : fi >= 0 && (s.file.endsWith("/") ? P.files[fi].startsWith(s.file) : P.files[fi] === s.file);
+    const out = [];
+    for (const r of P.rows) {
+      if (s.eco && r.e !== s.eco) continue;
+      if (s.vulns && !r.open) continue;
+      if ((s.place >= 0 || s.file !== null) && !r.at.some(([p, f]) => (s.place < 0 || p === s.place) && fileOK(f))) continue;
+      if (words.length) {
+        const text = [r.n, r.v, r.e, r.rpm || "", ...r.at.map(([, f]) => f >= 0 ? P.files[f] : "")].join(" ").toLowerCase();
+        if (!words.every((w) => text.includes(w))) continue;
+      }
+      out.push(r);
+    }
+    const places = (r) => new Set(r.at.map(([p]) => p)).size;
+    const key = { name: (r) => r.n, version: (r) => r.v, eco: (r) => r.e, open: (r) => r.open || 0, where: places }[s.sort] || ((r) => r.n);
+    const text = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+    out.sort((a, b) => {
+      const x = key(a), y = key(b);
+      return s.dir * (typeof x === "number" ? x - y : text(x, y)) || text(a.n, b.n) || text(a.v, b.v);
+    });
+    return out;
+  }
+
+  function setupPackages() {
+    const P = D.packages;
+    if (!P || !P.rows.length) return;
+    $("packages-panel").hidden = false;
+    const unit = D.unit || "places";
+    const names = new Set(P.rows.map((r) => r.e + " " + r.n)).size;
+    $("packages-hint").textContent = [plural(names, "package", "packages"), plural(P.rows.length, "version", "versions"),
+      P.places.length > 1 ? "in " + plural(P.places.length, unit.replace(/s$/, ""), unit) : null].filter(Boolean).join(" · ");
+    const ecos = [...new Set(P.rows.map((r) => r.e))].sort();
+    $("pkg-eco").replaceChildren(el("option", { value: "", text: "All ecosystems" }), ...ecos.map((e) => el("option", { value: e, text: e })));
+    $("pkg-eco").hidden = ecos.length < 2;
+    const places = P.places.map((p, i) => [p, i]).sort((a, b) => a[0].localeCompare(b[0]));
+    $("pkg-place").replaceChildren(el("option", { value: "-1", text: "Every " + unit.replace(/s$/, "") }), ...places.map(([p, i]) => el("option", { value: String(i), text: p })));
+    $("pkg-place").hidden = P.places.length < 2;
+    $("packages").classList.toggle("one-place", P.places.length < 2);
+    $("pkg-q").addEventListener("input", () => { pkgState.q = $("pkg-q").value; pkgState.all = false; renderPackages(); });
+    $("pkg-eco").addEventListener("change", () => { pkgState.eco = $("pkg-eco").value; pkgState.all = false; renderPackages(); });
+    $("pkg-place").addEventListener("change", () => { pkgState.place = Number($("pkg-place").value); pkgState.all = false; renderPackages(); });
+    $("pkg-vulns").addEventListener("click", () => { pkgState.vulns = !pkgState.vulns; pkgState.all = false; renderPackages(); });
+    $("pkg-more").addEventListener("click", () => { pkgState.all = true; renderPackages(); });
+    $("pkg-reset").addEventListener("click", () => {
+      Object.assign(pkgState, { q: "", eco: "", place: -1, file: null, vulns: false, all: false });
+      $("pkg-q").value = "";
+      renderPackages();
+    });
+    for (const th of document.querySelectorAll("#packages th[data-psort]")) {
+      th.addEventListener("click", () => {
+        const k = th.dataset.psort;
+        pkgState.dir = pkgState.sort === k ? -pkgState.dir : (k === "open" || k === "where" ? -1 : 1);
+        pkgState.sort = k;
+        renderPackages();
+      });
+    }
+    renderPackages();
+  }
+
+  // showPackagesOf opens the Packages section on the packages read from the
+  // file at path in place location.
+  function showPackagesOf(location, path) {
+    const P = D.packages;
+    Object.assign(pkgState, { q: "", eco: "", vulns: false, all: false, place: P.places.indexOf(location), file: path === "no file recorded" ? "" : path });
+    $("pkg-q").value = "";
+    $("packages-box").open = true;
+    renderPackages();
+    $("packages-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderPackages() {
+    const P = D.packages, s = pkgState;
+    const unit = D.unit || "places", one = unit.replace(/s$/, "");
+    const list = packageRows(P, s);
+    const shown = s.all ? list : list.slice(0, PKG_LIMIT);
+    $("pkg-eco").value = s.eco;
+    $("pkg-place").value = String(s.place);
+    $("pkg-eco").classList.toggle("active", !!s.eco);
+    $("pkg-place").classList.toggle("active", s.place >= 0);
+    $("pkg-vulns").setAttribute("aria-pressed", String(s.vulns));
+    for (const th of document.querySelectorAll("#packages th[data-psort]")) {
+      if (th.dataset.psort === s.sort) th.setAttribute("aria-sort", s.dir > 0 ? "ascending" : "descending");
+      else th.removeAttribute("aria-sort");
+    }
+    const body = el("tbody");
+    for (const r of shown) {
+      const at = r.at.filter(([p]) => s.place < 0 || p === s.place);
+      const where = [...new Set(r.at.map(([p]) => P.places[p]))].sort();
+      let whereText = where.join(", ");
+      if (P.places.length > 1 && where.length === P.places.length) whereText = "all " + plural(where.length, one, unit);
+      else if (where.length > 3) whereText = where.slice(0, 3).join(", ") + " and " + fmt(where.length - 3) + " more";
+      const files = [...new Set(at.map(([, f]) => f >= 0 ? P.files[f] : "no file recorded"))].sort();
+      body.append(el("tr", { class: r.dev ? "dev" : "" },
+        el("td", null, el("span", { class: "pkg", text: r.n }),
+          r.rpm ? el("span", { class: "also", text: "installed by the RPM " + r.rpm }) : null,
+          r.dev ? el("span", { class: "also", text: "for tests, development or the build only: not shipped" }) : null),
+        el("td", { class: "ver" }, versionBreaks(r.v)),
+        el("td", { class: "muted", text: r.e }),
+        el("td", { class: "num" }, r.open ? el("button", { class: "pkg-open", title: "Show its open vulnerabilities in the table above", text: fmt(r.open),
+          onclick: () => { state = defaults(); state.q = "package:" + r.n; saveHash(); render(); $("findings-panel").scrollIntoView({ behavior: "smooth", block: "start" }); } }) : ""),
+        el("td", { class: "muted", title: where.length > 3 ? where.join("\n") : null, text: P.places.length > 1 ? whereText : "" }),
+        el("td", { class: "file", title: files.length > 2 ? files.join("\n") : null },
+          ...files.slice(0, 2).flatMap((f, i) => i ? [", ", ...breakable(f)] : breakable(f)), files.length > 2 ? " and " + fmt(files.length - 2) + " more" : null)));
+    }
+    $("packages").tBodies[0].replaceWith(body);
+    const filtered = s.q || s.eco || s.place >= 0 || s.file !== null || s.vulns;
+    $("pkg-showing").textContent = (filtered ? fmt(list.length) + " of " : "") + plural(P.rows.length, "package version", "package versions") +
+      (shown.length < list.length ? ", the first " + fmt(shown.length) + " shown" : "");
+    $("pkg-reset").hidden = !filtered;
+    const fileBox = $("pkg-file");
+    fileBox.hidden = s.file === null;
+    if (s.file !== null) {
+      fileBox.replaceChildren("read from " + (s.file || "no file recorded"),
+        el("button", { class: "link-button", title: "Show the packages of every file", text: "×", onclick: () => { s.file = null; renderPackages(); } }));
+    }
+    $("pkg-more").hidden = shown.length >= list.length;
+    $("pkg-more").textContent = "Show all " + plural(list.length, "package version", "package versions");
   }
 
   // notAffectedHint says why findings are not affected, with numbers only when
@@ -1283,7 +1418,7 @@
     }));
   }
   document.addEventListener("keydown", (e) => {
-    if (e.key === "/" && document.activeElement !== $("q") && !e.ctrlKey && !e.metaKey) {
+    if (e.key === "/" && !["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName) && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       $("q").focus();
     }

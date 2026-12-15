@@ -218,10 +218,11 @@ func rootOf(m *inventory.Manifest) report.Root {
 	return r
 }
 
-// read records a place the scan read and the files it found packages in,
+// read records a place the scan read, the files it found packages in and
+// every package, with the software vsec found inside its third-party RPMs,
 // unless the scan recorded them itself, as a directory scan records its
 // lockfiles and what git ignores.
-func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package, tp []report.ThirdPartyRPM) {
+func (o *Outcome) read(r report.Root, kind string, pkgs, inside []inventory.Package, tp []report.ThirdPartyRPM) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if i := slices.IndexFunc(o.Roots, func(x report.Root) bool { return x.Location == r.Location }); i < 0 {
@@ -240,6 +241,26 @@ func (o *Outcome) read(r report.Root, kind string, pkgs []inventory.Package, tp 
 		o.Files = append(o.Files, thirdPartyFiles(tp)...)
 		o.ThirdParty = append(o.ThirdParty, tp...)
 	}
+	if !slices.ContainsFunc(o.Packages, func(p report.Installed) bool { return p.Location == r.Location }) {
+		o.Packages = append(o.Packages, installedOf(r.Location, kind, slices.Concat(pkgs, inside))...)
+	}
+}
+
+// installedOf lists the packages of one inventory for the HTML report's
+// Packages section, each with the files it was read from as the Scanned
+// section names them. kind is the inventory's kind: the paths of a source
+// inventory are relative to the repository.
+func installedOf(location, kind string, pkgs []inventory.Package) []report.Installed {
+	out := make([]report.Installed, 0, len(pkgs))
+	for _, p := range pkgs {
+		version := p.Version
+		if p.Epoch != nil && *p.Epoch != 0 {
+			version = fmt.Sprintf("%d:%s", *p.Epoch, version)
+		}
+		out = append(out, report.Installed{Location: location, Ecosystem: p.Ecosystem, Name: p.Name, Version: version,
+			Files: packagePaths(p, kind), RPM: p.RPM, Dev: !p.Shipped})
+	}
+	return out
 }
 
 // thirdPartyRPMs summarises the third-party RPMs of the inventory at
@@ -294,20 +315,29 @@ func thirdPartyFiles(tp []report.ThirdPartyRPM) []report.File {
 	return out
 }
 
+// Scanned is what the inventories of a saved release read: the places, the
+// files packages were found in and every package.
+type Scanned struct {
+	Roots    []report.Root
+	Files    []report.File
+	Packages []report.Installed
+}
+
 // ReleaseScannedOf returns what the inventories of the saved release r read,
-// for the Scanned section of its report, each under the name r gives it, as
-// its findings are (store.ReleaseFindings): the manifest keeps the name of
-// the scan that saved it.
-func ReleaseScannedOf(ctx context.Context, archive *inventory.Archive, r *store.Release) ([]report.Root, []report.File, error) {
+// for the Scanned and Packages sections of its report, each under the name r
+// gives it, as its findings are (store.ReleaseFindings): the manifest keeps
+// the name of the scan that saved it.
+func ReleaseScannedOf(ctx context.Context, archive *inventory.Archive, r *store.Release) (Scanned, error) {
 	names := r.Names()
 	return releaseScanned(ctx, archive, slices.Sorted(maps.Keys(names)), names)
 }
 
 // releaseScanned reads each inventory's SBOM, several at a time; names
 // replaces the name of an inventory, by id.
-func releaseScanned(ctx context.Context, archive *inventory.Archive, ids []string, names map[string]string) ([]report.Root, []report.File, error) {
+func releaseScanned(ctx context.Context, archive *inventory.Archive, ids []string, names map[string]string) (Scanned, error) {
 	roots := make([]report.Root, len(ids))
 	files := make([][]report.File, len(ids))
+	installed := make([][]report.Installed, len(ids))
 	err := parallel(ctx, len(ids), func(i int) error {
 		m, err := archive.Read(ids[i])
 		if err != nil {
@@ -336,12 +366,13 @@ func releaseScanned(ctx context.Context, archive *inventory.Archive, ids []strin
 		roots[i] = rootOf(m)
 		rpms := thirdPartyRPMs(m.Location, tp, unreadReason(m), pkgs)
 		files[i] = append(packageFiles(m.Location, m.Kind, pkgs, rpms), thirdPartyFiles(rpms)...)
+		installed[i] = installedOf(m.Location, m.Kind, slices.Concat(pkgs, tp.Packages()))
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return Scanned{}, err
 	}
-	return roots, slices.Concat(files...), nil
+	return Scanned{Roots: roots, Files: slices.Concat(files...), Packages: slices.Concat(installed...)}, nil
 }
 
 // shownPaths writes Syft exclusion patterns as the paths they skip, for the
