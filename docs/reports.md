@@ -52,6 +52,12 @@ plan, what has no fix yet, what does not count, then the result line.
   One upgrade of a package covers each version of it found, and one newer Go
   every binary built with an older one. All distribution updates are one
   change, because one rebuild installs them.
+- "held back by rimraf 5.0.5, which needs ^10.3.7" under a change to glob
+  means that rimraf does not allow the new version: the upgrade fails, or
+  leaves the old copy in place, until both move. vsec knows it for Python
+  packages installed in an image or pinned in `poetry.lock` or `pdm.lock`, and
+  for npm packages in `package-lock.json`, `yarn.lock` and `bun.lock`
+  ([inventory.md](inventory.md#what-needs-a-package)).
 - Step says how far the version moves: `patch`, `minor` or `major`, the
   largest of the versions found, or `rebuild`.
 - No fix yet has one line per package version, with what the fix waits for:
@@ -199,17 +205,26 @@ agent can read; its JSON was 17 KB.
 - `found_in` names the places as the TSV's `location` does, `source` for the
   repository, with the files the package was found in: the lockfile or
   `go.mod` for a repository, the installed file for an image.
+- `needed_by` names the packages that need the one the change upgrades, with
+  the range each declares in `requires` (`*` for any version).
+  `"allows_fix": false` means the range does not allow `to`, so that package
+  has to be upgraded as well. `allows_fix` is left out when it is not known:
+  `uv.lock` and `pnpm-lock.yaml` record no range, and a `marker` limits a
+  requirement to some environments. Without `needed_by`, nothing recorded
+  what needs the package, as for npm packages in an image; Go needs none,
+  because `go get` raises what the new version requires.
 - `no_fix_yet` holds the packages no change can fix yet. `severity` is the
   worst of their vulnerabilities.
-- `kev`, `epss`, `other_ids`, `rpm` and `files` are left out when empty.
+- `kev`, `epss`, `other_ids`, `rpm`, `files` and `needed_by` are left out
+  when empty.
 - With `--ecosystem`, `ecosystems` names those shown and `hidden_open` counts
   the open vulnerabilities left out.
 - Each change and each package is one line, so `head`, `grep` and tools that
   cut long files keep whole entries.
 - It has no advisory text: anyone can publish an advisory, and an agent could
   take instructions in one for its own. It has no install command either,
-  because one for the named package is wrong when another package pulls it in;
-  which of the two it is shows in the repository.
+  because which one is right depends on the project's package manager and on
+  what needs the package.
 
 `vsec --help` tells an agent how to work through it: make the first change,
 run the tests, scan again, until `fix` is empty. `vsec diff` has no JSON,
@@ -244,8 +259,9 @@ The page is for security engineers deciding what to fix first. From the top:
   by severity. A click shows a card's rows in the table.
 - Fix plan: the changes of the terminal's layout, with the command that makes
   each one and a copy button. A Go toolchain, an RPM the product builds and
-  a rebuild have no single command, so they say what to do. A click shows
-  the vulnerabilities a change fixes.
+  a rebuild have no single command, so they say what to do, and so does a
+  change another package holds back. Under the change stands which packages
+  need the one it upgrades. A click shows the vulnerabilities a change fixes.
 - A risk map: the rows of the chosen status by severity and probability
   (likely, possible, unlikely, not scored; [matching.md](matching.md#risk)),
   so the fixable ones unless another status is chosen. A click on a cell

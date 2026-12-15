@@ -287,8 +287,13 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 	// packages of one source package share a row, as one update fixes them.
 	vs := vulnerabilities(list)
 	pl := planOf(vs, list)
+	pl.readNeeds(vs, list, h.Packages)
 	for _, c := range pl.changes {
-		d.Plan = append(d.Plan, pageChange{Title: c.title(), Ecosystem: c.ecosystem, Package: c.pkg, To: c.to, Step: c.step, RPM: c.rpm})
+		pc := pageChange{Title: c.title(), Ecosystem: c.ecosystem, Package: c.pkg, To: c.to, Step: c.step, RPM: c.rpm, HeldBy: c.heldBack()}
+		for _, n := range c.neededBy {
+			pc.NeededBy = append(pc.NeededBy, n.pkg+" "+n.version)
+		}
+		d.Plan = append(d.Plan, pc)
 	}
 	for _, w := range pl.waiting {
 		d.NoFix = append(d.NoFix, pageNoFix{Package: w.pkg, Version: w.version, Packages: w.pkgs, Ecosystem: w.ecosystem, WaitsFor: w.text()})
@@ -412,6 +417,10 @@ type pageChange struct {
 	To        string `json:"to,omitempty"`
 	Step      string `json:"step"`
 	RPM       string `json:"rpm,omitempty"` // the third-party RPM it is built into
+	// NeededBy names the packages that need it, and HeldBy says which of them
+	// do not allow the version it moves to.
+	NeededBy []string `json:"needed_by,omitempty"`
+	HeldBy   []string `json:"held_by,omitempty"`
 }
 
 // pageNoFix is one package version with no fix the product can take yet.

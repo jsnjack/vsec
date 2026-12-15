@@ -71,11 +71,11 @@ For coding agents and scripts:
   To bring the fixable ones to 0: run vsec . --format json in the repository,
   make the first change in "fix", run the project's tests, and scan again,
   until "fix" is empty. "to" is the lowest version that fixes everything
-  listed: a newer one is fine, such as one another change requires. When
-  another package pulls in the one named, upgrade that package or refresh the
-  lockfile. Entries in "no_fix_yet" wait for a release that does not exist
-  yet: leave them. A scan of an image reads what was built, so it shows a fix
-  only after the image is built again.
+  listed: a newer one is fine, such as one another change requires.
+  "needed_by" lists the packages that need it: one with "allows_fix": false
+  has to be upgraded with it. Entries in "no_fix_yet" wait for a release that
+  does not exist yet: leave them. A scan of an image reads what was built, so
+  it shows a fix only after the image is built again.
 
   The result is also the last line on stderr, with fixable= and open=:
   result=warning means something is fixable, result=ok that nothing is, though

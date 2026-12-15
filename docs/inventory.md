@@ -147,6 +147,37 @@ what is inside them, so its third-party RPMs are never read inside.
   Syft can version (an empty lockfile, unpinned requirements) is no failure.
 - The vendored entries are read and checked (below).
 
+## What needs a package
+
+The fix plan says which packages need the one a change upgrades, and whether
+they allow the new version ([reports.md](reports.md#the-fix-plan-as-json)).
+It reads that from the SBOMs already saved (`engine.needsOf`):
+
+| Source | The range each dependent declares |
+|---|---|
+| Python packages installed in an image | `Requires-Dist` in their metadata |
+| `poetry.lock`, `pdm.lock` | Recorded |
+| `uv.lock` | Not recorded, only who needs the package, the project itself included |
+| `package-lock.json`, `yarn.lock`, `bun.lock` | Recorded |
+| `pnpm-lock.yaml` | Not recorded: it holds the version it resolved |
+| npm packages installed in an image | Nothing: Syft does not read their dependencies |
+| Go | Not read: `go get` raises what the new version requires |
+
+Syft pairs an installed Python package with every package its metadata names,
+also for an optional extra nobody asked for: in 101 images that was a third of
+2,512 pairs, such as a library and its own test tools. vsec keeps a
+requirement of an extra only when another installed package asks for that
+extra. An extra the product itself asks for is not recorded, so a package only
+such an extra needs has no dependent.
+
+A lockfile can hold several versions of one npm package, and Syft pairs a
+dependent with all of them. vsec keeps the pair whose version the range
+allows.
+
+`internal/ranges` compares: Python ranges by PEP 440, npm ranges by semantic
+versioning. An address, a tag such as `latest` and a range it cannot read
+count as not known.
+
 ## Vendored files
 
 Some files ship without any package manager: a release archive downloaded in a

@@ -376,5 +376,6 @@ table.plan .change-name { font-weight: 600; max-width: 460px; overflow-wrap: any
 table.plan .change-name .ver, table.plan .change-name .also { font-weight: 400; }
 table.plan .cmd { margin: 0; }
 table.plan .worst { white-space: nowrap; }
+.held, table.plan .change-name .held { color: var(--high-ink); }
 .riskmap .heat { width: 100%; max-width: 960px; table-layout: fixed; }
 .riskmap .heat th:first-child { width: 110px; }

@@ -258,7 +258,7 @@ func installedOf(location, kind string, pkgs []inventory.Package) []report.Insta
 			version = fmt.Sprintf("%d:%s", *p.Epoch, version)
 		}
 		out = append(out, report.Installed{Location: location, Ecosystem: p.Ecosystem, Name: p.Name, Version: version,
-			Files: packagePaths(p, kind), RPM: p.RPM, Dev: !p.Shipped})
+			Files: packagePaths(p, kind), RPM: p.RPM, Dev: !p.Shipped, NeededBy: p.NeededBy})
 	}
 	return out
 }

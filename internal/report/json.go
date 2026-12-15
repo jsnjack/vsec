@@ -24,8 +24,21 @@ type jsonChange struct {
 	Step      string   `json:"step"`
 	RPM       string   `json:"rpm,omitempty"`
 	// FoundIn are the places with the package now, and its files there.
-	FoundIn []jsonPlace         `json:"found_in"`
-	Fixes   []jsonVulnerability `json:"fixes"`
+	FoundIn []jsonPlace `json:"found_in"`
+	// NeededBy are the packages that need it, those that hold it back first.
+	NeededBy []jsonNeed          `json:"needed_by,omitempty"`
+	Fixes    []jsonVulnerability `json:"fixes"`
+}
+
+// jsonNeed is a package that needs the one a change upgrades.
+type jsonNeed struct {
+	Package  string `json:"package"`
+	Version  string `json:"version"`
+	Requires string `json:"requires,omitempty"`
+	Marker   string `json:"marker,omitempty"`
+	// AllowsFix says whether Requires allows the version the change moves
+	// to; left out when that is not known.
+	AllowsFix *bool `json:"allows_fix,omitempty"`
 }
 
 type jsonPlace struct {
@@ -66,13 +79,13 @@ type jsonCounts struct {
 //
 // Each change and package is one line, so that head, grep and tools that cut
 // long files keep whole entries. It holds no advisory text, which anyone can
-// write and an agent could take for instructions, and no install command: one
-// that names the vulnerable package is wrong where another package pulls it
-// in, which the reader can tell in the repository.
+// write and an agent could take for instructions, and no install command:
+// which one is right depends on the project's package manager.
 func JSON(w io.Writer, h Header, list []findings.Finding) error {
 	h, list = cleanHeader(h), cleanFindings(list)
 	vs := vulnerabilities(list)
 	p := planOf(vs, list)
+	p.readNeeds(vs, list, h.Packages)
 	c := Count(list)
 	var b bytes.Buffer
 	b.WriteString("{\n")
@@ -154,6 +167,13 @@ func jsonChangeOf(c change, vs []row, list []findings.Finding) jsonChange {
 	out := jsonChange{Change: c.title(), Ecosystem: c.ecosystem, Package: c.pkg, From: c.from, To: c.to, Step: c.step, RPM: c.rpm}
 	if c.step == routeRebuild {
 		out.Ecosystem, out.Packages = "", c.pkgs
+	}
+	for _, d := range c.neededBy {
+		n := jsonNeed{Package: d.pkg, Version: d.version, Requires: d.requires, Marker: d.marker}
+		if d.known {
+			n.AllowsFix = &d.allows
+		}
+		out.NeededBy = append(out.NeededBy, n)
 	}
 	places, fixes := map[string]int{}, map[string]int{}
 	for _, i := range c.rows {

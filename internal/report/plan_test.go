@@ -1,12 +1,14 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // The fix plan groups fixable vulnerabilities by the change that fixes them
@@ -88,5 +90,70 @@ func TestPlan(t *testing.T) {
 	c := Count(list)
 	if c.Open != 14 || c.Fixable != 7 || c.Changes != 4 || c.NoFixYet != 7 {
 		t.Errorf("counts open %d, fixable %d by %d, no fix yet %d: want 14, 7 by 4, 7", c.Open, c.Fixable, c.Changes, c.NoFixYet)
+	}
+}
+
+// A change names the packages that need the one it upgrades, and says which
+// of them do not allow the new version: every output shows those, because
+// the upgrade alone fails or leaves the old copy in place.
+func TestPlanNeeds(t *testing.T) {
+	f := func(location, pkg, version, id, fixed string) findings.Finding {
+		return findings.Finding{Location: location, Ecosystem: "python", Package: pkg, Version: version, ID: id, Severity: findings.High, Shipped: true, FixState: findings.FixAvailable, FixedIn: fixed}
+	}
+	list := []findings.Finding{f("web", "core-lib", "1.2.0", "CVE-2026-1", "2.4.0"), f("web", "soupsieve", "2.5", "CVE-2026-2", "4.0.0"), f("web", "tomli", "1.0", "CVE-2026-3", "2.0")}
+	needed := func(location, pkg, version string, by ...inventory.Need) Installed {
+		return Installed{Location: location, Ecosystem: "python", Name: pkg, Version: version, NeededBy: by}
+	}
+	bs4 := inventory.Need{Name: "beautifulsoup4", Version: "4.12.3", Requires: ">=1.6.1"}
+	h := Header{Title: "shop", Packages: []Installed{
+		needed("web", "core-lib", "1.2.0", inventory.Need{Name: "a-theme", Version: "1.0"}, inventory.Need{Name: "app-plugin", Version: "3.1.0", Requires: "<2.0.0,>=1.2.0"}),
+		needed("web", "soupsieve", "2.5", bs4, bs4),
+		needed("web", "tomli", "1.0", inventory.Need{Name: "black", Version: "24", Requires: "<2", Marker: `python_version < "3.11"`}),
+		// Neither another place nor another version of it counts.
+		needed("api", "soupsieve", "2.5", inventory.Need{Name: "elsewhere", Version: "1", Requires: "<3"}),
+		needed("web", "soupsieve", "2.9", inventory.Need{Name: "older", Version: "1", Requires: "<3"}),
+	}}
+	yes, no := true, false
+	want := map[string][]jsonNeed{
+		"core-lib":  {{Package: "app-plugin", Version: "3.1.0", Requires: "<2.0.0,>=1.2.0", AllowsFix: &no}, {Package: "a-theme", Version: "1.0"}},
+		"soupsieve": {{Package: "beautifulsoup4", Version: "4.12.3", Requires: ">=1.6.1", AllowsFix: &yes}},
+		"tomli":     {{Package: "black", Version: "24", Requires: "<2", Marker: `python_version < "3.11"`}},
+	}
+	var b strings.Builder
+	if err := JSON(&b, h, list); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Fix []jsonChange `json:"fix"`
+	}
+	if err := json.Unmarshal([]byte(b.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range got.Fix {
+		if !reflect.DeepEqual(c.NeededBy, want[c.Package]) {
+			t.Errorf("%s is needed by %+v, want %+v", c.Package, c.NeededBy, want[c.Package])
+		}
+	}
+
+	const held = "held back by app-plugin 3.1.0, which needs "
+	b.Reset()
+	if err := Terminal(&b, false, 200, h, list); err != nil {
+		t.Fatal(err)
+	}
+	if s := b.String(); !strings.Contains(s, "\n      "+held+"<2.0.0,>=1.2.0\n") || strings.Count(s, "held back") != 1 {
+		t.Errorf("terminal: want only core-lib held back:\n%s", s)
+	}
+	b.Reset()
+	if err := Markdown(&b, h, list); err != nil {
+		t.Fatal(err)
+	}
+	if s := b.String(); strings.Count(s, "<br>"+held) != 1 {
+		t.Errorf("summary: want only core-lib held back:\n%s", s)
+	}
+	d := pageDataOf(h, list, Page{})
+	for _, c := range d.Plan {
+		if (len(c.HeldBy) == 1) != (c.Package == "core-lib") || len(c.NeededBy) != len(want[c.Package]) {
+			t.Errorf("page: %s held by %v, needed by %v", c.Package, c.HeldBy, c.NeededBy)
+		}
 	}
 }

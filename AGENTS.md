@@ -65,6 +65,7 @@ internal/discover/    Base images, manifests without lockfiles and unpinned requ
 internal/engine/      The only package that imports Grype, Syft and stereoscope.
 internal/govuln/      govulncheck in-process: binary extracts, source mode, the Go database mirror.
 internal/fedora/      Bodhi sync, Bugzilla trackers, Fedora advisory store, Fedora RPM matcher.
+internal/ranges/      Whether a Python or npm version range allows a version.
 internal/findings/    Merges matcher output: alias graph, filters, deduplication, labels.
 internal/datasync/    `update`: runs every data source in parallel and records a snapshot.
 internal/store/       SQLite: inventories index, data snapshots, findings history, Fedora data.
@@ -227,10 +228,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   `NO_COLOR` respected. No TUI framework.
 - Grype and Syft are linked as Go libraries, and only `internal/engine` imports
   them, because their Go API is 0.x and an upgrade should touch one package.
-- vsec stores inventories, not images: release images never change, so a
-  rescan needs no registry access and survives registry cleanup. Image
-  inventories are stored by digest, so an image shared by releases is stored
-  once.
+- vsec stores inventories, not images, so a rescan needs no registry. They are
+  stored by digest: an image shared by releases is stored once.
 - Findings are never stored as results, only SBOMs: every scan and every
   `diff` matches saved SBOMs against the newest data, and says for each place
   whether its SBOM came from the archive (with the date and key) or was taken
@@ -242,16 +241,13 @@ vsec reads the logins `podman login` and `docker login` already saved.
   the per-release advisory), whatever the version, and
   counts as the report's rows do: fixed by A's rows, new and still open by
   B's, so they add up to what `vsec B` reports as open.
-- Downloaded layers are cached by digest and shared by all images, because
-  release images share their Fedora base layers.
+- Layers are cached by digest, because release images share base layers.
 - Both lockfiles and images are scanned, because each sees packages the other
   cannot ([docs/inventory.md](docs/inventory.md#what-each-side-sees)).
 - Fedora RPMs are matched by vsec's own Fedora matcher on its own Bodhi
   data; Grype's Fedora matches are kept as a cross-check. Grype's Fedora data
   misses CVE ids that appear only in update notes and lags Bodhi by a day.
-- vsec does not build its own copy of the whole Grype database. Anchore
-  rebuilds it daily from many sources; vsec owns only the data it can do
-  better.
+- vsec does not rebuild Grype's database; it owns only data it does better.
 - Go dependencies come from binary build info, never from `go.sum`, which
   lists module versions that are not linked.
 - Go findings are the union of Grype and govulncheck; govulncheck decides
@@ -368,6 +364,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   newest reviewed pip and npm advisories (December 2026), and OSV has none for
   PyPI or npm, so vsec shows Python and npm findings as "Unknown, code not
   checked". osv-scanner's call analysis covers only Go and Rust.
+- Syft pairs Python packages through extras nobody asked for;
+  `engine.needsOf` drops those ([inventory.md](docs/inventory.md)).
 - Syft does not record Go symbols in SBOMs, so Grype keeps every Go advisory
   of a linked module; govulncheck on the saved extracts decides reachability.
 - `CREATE TABLE IF NOT EXISTS` adds no column to an existing store: list a new

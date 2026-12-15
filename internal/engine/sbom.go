@@ -401,7 +401,7 @@ func rpmOwner(owner string, t syftpkg.Type) string {
 
 // Packages converts the SBOM into vsec's package list.
 func (s *SBOM) Packages() []inventory.Package {
-	owned := rpmOwners(s.s)
+	owned, needs := rpmOwners(s.s), needsOf(s.s)
 	var out []inventory.Package
 	for _, p := range s.s.Artifacts.Packages.Sorted() {
 		ip := inventory.Package{
@@ -411,6 +411,7 @@ func (s *SBOM) Packages() []inventory.Package {
 			PURL:      p.PURL,
 			RPM:       rpmOwner(owned[p.ID()], p.Type),
 			Shipped:   true,
+			NeededBy:  needs[p.ID()],
 		}
 		for _, loc := range p.Locations.ToSlice() {
 			ip.Paths = append(ip.Paths, loc.RealPath)

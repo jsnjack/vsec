@@ -60,8 +60,9 @@ a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
   counts        fixable, changes, no_fix_yet and open vulnerabilities
   fix           the changes, one per line, known exploited and most severe
                 first: package, from, to, step (rebuild, patch, minor, major),
-                found_in (the places and the files there) and fixes (the
-                vulnerabilities)
+                found_in (the places and the files there), needed_by (the
+                packages that need it, and whether they allow the version)
+                and fixes (the vulnerabilities)
   no_fix_yet    the packages no change can fix yet, and what each waits_for
 See vsec --help for how to work through it.
 

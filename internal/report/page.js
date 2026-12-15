@@ -863,6 +863,15 @@
     $("risk-panel").replaceChildren(box);
   }
 
+  // neededBy says which packages hold a change back, or else which need the
+  // package it upgrades.
+  function neededBy(c) {
+    if (c.held_by) return c.held_by.map((h) => el("span", { class: "also held", text: h }));
+    const by = c.needed_by || [];
+    if (!by.length) return [];
+    return [el("span", { class: "also", title: by.join("\n"), text: "needed by " + by.slice(0, 2).join(", ") + (by.length > 2 ? " and " + fmt(by.length - 2) + " more" : "") })];
+  }
+
   // renderPlan fills the Fix plan and No fix yet sections from rs, the rows
   // of the ecosystems the filter shows: one line per change or package, with
   // how many vulnerabilities it fixes or holds, the worst of them and where.
@@ -898,12 +907,14 @@
     $("plan-hint").textContent = plural(plan.length, "change", "changes") + ", known exploited and most severe first";
     $("plan").tBodies[0].replaceChildren(...plan.map(([k, mine]) => {
       const c = D.plan[k];
+      const held = (c.held_by || []).length > 0;
       const how = c.step === "rebuild" ? "rebuild with today's updates"
+        : held ? "upgrade it together with what holds it back"
         : c.rpm ? "rebuild the RPM " + c.rpm + " with it"
         : c.package === "stdlib" ? "build with " + c.to + " or later"
-        : fixCommand({ ecosystem: c.ecosystem, package: c.package, fix_to: c.to });
-      const tr = line(mine, el("td", { class: "change-name" }, c.title), el("td", null, el("span", { class: "route route-" + c.step, title: ROUTE_HINT[c.step], text: ROUTE_LABEL[c.step] || c.step })),
-        c.step === "rebuild" ? "" : c.ecosystem, el("td", null, how ? (c.step === "rebuild" || c.rpm || c.package === "stdlib" ? el("span", { class: "muted", text: how }) : command(how)) : null));
+        : fixCommand({ ecosystem: c.ecosystem, package: c.package, fix_to: c.to, needed_by: c.needed_by });
+      const tr = line(mine, el("td", { class: "change-name" }, c.title, ...neededBy(c)), el("td", null, el("span", { class: "route route-" + c.step, title: ROUTE_HINT[c.step], text: ROUTE_LABEL[c.step] || c.step })),
+        c.step === "rebuild" ? "" : c.ecosystem, el("td", null, how ? (c.step === "rebuild" || held || c.rpm || c.package === "stdlib" ? el("span", { class: "muted", text: how }) : command(how)) : null));
       tr.addEventListener("click", c.step === "rebuild" ? show("fixable", "", "rebuild") : show("fixable", "package:" + c.package.toLowerCase(), ""));
       return tr;
     }));
@@ -1156,7 +1167,8 @@
     const plain = (text, ...words) => (words.every((w) => SHELL_WORD.test(w)) ? text : "");
     switch (r.ecosystem) {
       case "go": return plain("go get " + p + "@" + (v.startsWith("v") ? v : "v" + v), p, v);
-      case "npm": return plain("npm install " + p + "@" + v, p, v);
+      // npm install would add a second copy of a package others need.
+      case "npm": return (r.needed_by || []).length ? plain("npm update " + p, p) : plain("npm install " + p + "@" + v, p, v);
       case "python": return plain("pip install '" + p + ">=" + v + "'", p, v);
       case "rust": return plain("cargo update -p " + p + " --precise " + v, p, v);
       case "ruby": return plain("bundle update " + p, p);
@@ -1325,8 +1337,12 @@
         : [how + " ", el("code", { text: r.package + " " + r.fix_to })];
       out.push(el("p", null, ...what, r.advisory ? [" (", link(r.advisory), ")"] : null,
         r.fix_date ? el("span", { class: "muted", text: " · released " + r.fix_date + ", " + daysAgo(r.fix_date) }) : null));
-      const cmd = fixCommand(r);
+      const change = r.plan === undefined ? null : D.plan[r.plan];
+      const held = change && change.held_by;
+      if (held) out.push(el("p", { class: "note held", text: held.map((h) => h[0].toUpperCase() + h.slice(1)).join(". ") + ". Upgrade both together." }));
+      const cmd = held ? "" : fixCommand(Object.assign({}, r, { needed_by: change ? change.needed_by : [] }));
       if (cmd) out.push(command(cmd));
+      if (!held && change && change.needed_by) out.push(el("p", { class: "note muted" }, ...neededBy(change)));
       if (r.fix_route === "rebuild") {
         out.push(el("p", { class: "note muted", text: "Run it in the Containerfile, or rebuild on the current base image, which usually has the update. " +
           "An image someone else builds, such as an upstream release tag, never changes: move to a newer tag." }));

@@ -18,6 +18,7 @@ import (
 
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/inventory"
 )
 
 // Header describes what the findings belong to.
@@ -207,6 +208,7 @@ type Installed struct {
 	Files     []string // the files it was read from, as the Scanned section names them
 	RPM       string   // the RPM that installed it, for a language package
 	Dev       bool     // used only for tests, development or the build: not shipped
+	NeededBy  []inventory.Need
 }
 
 // Counts summarises a list of findings by vulnerability: one row of the HTML
@@ -733,6 +735,7 @@ func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Find
 	writeScanned(&b, p, h)
 	vs := vulnerabilities(list)
 	pl := planOf(vs, list)
+	pl.readNeeds(vs, list, h.Packages)
 	writePlan(&b, p, vs, pl)
 	writeNotCounted(&b, p, vs)
 	b.WriteString("\n" + resultLine(p, h, Count(list)) + "\n")
@@ -1251,6 +1254,7 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	}
 	vs := vulnerabilities(list)
 	pl := planOf(vs, list)
+	pl.readNeeds(vs, list, h.Packages)
 	fmt.Fprintf(&b, "**Fixable: %s**", display.Count(c.Fixable))
 	if c.Fixable > 0 {
 		fmt.Fprintf(&b, " by %s", display.Plural(c.Changes, "changes"))
@@ -1336,7 +1340,11 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 				fmt.Fprintf(&b, "\n%d more in the full output.\n", len(pl.changes)-maxSummaryRows)
 				break
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", mdEscape(ch.title()), ch.step, display.Count(len(ch.rows)),
+			title := mdEscape(ch.title())
+			for _, held := range ch.heldBack() {
+				title += "<br>" + mdEscape(held)
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", title, ch.step, display.Count(len(ch.rows)),
 				worstText(vs, ch.rows), mdEscape(where(painter(false), groupRow(vs, ch.rows, ch.ecosystem))))
 		}
 		b.WriteString("\n</details>\n\n")

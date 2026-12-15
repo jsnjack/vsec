@@ -25,7 +25,7 @@ documents describe how they fit; this list keeps them in one place.
 | Accepted risks | Reviewed TOML file, applied during matching, exported as OpenVEX |
 | npm bundle contents from webpack stats | Exact shipped/build-only labels for bundled packages |
 | `--fail-on SEVERITY` | Exit status 1 when findings reach a severity; `--fail-on fixable` exists |
-| What pulls a package in | In the fix plan, the package that needs the vulnerable one, so the change names what to upgrade. Syft's SBOMs record it for lockfiles and for most Python packages in images, with optional extras among them that are not really needed; for no npm package in an image |
+| What needs an npm package in an image | Its `package.json` files name their dependencies, but Syft does not record them, so the fix plan cannot say what holds such a package back |
 | MCP server | For agents without a shell; coding agents run the command and read `--format json` |
 | `--allow-stale` | Report from stale data, marked as stale |
 | `update --source NAME` | Refresh one source only |
@@ -34,7 +34,7 @@ documents describe how they fit; this list keeps them in one place.
 | Other image platforms | Scan every platform of a multi-platform image, not only linux/amd64 |
 | Settings for the layer cache and workers | Cache age and parallel image count, once the defaults are measured |
 | Go call paths | govulncheck's source mode at the release commit: the call path to each vulnerable function, as evidence for "called but the input is trusted" |
-| Direct or transitive dependency | From the lockfiles: whether we bump a package ourselves or wait for the library that pulls it in |
+| Direct or transitive dependency | Whether the product itself asks for a package, from its manifest; the fix plan knows only which other packages need it |
 | Identifiers for third-party RPMs | vsec's own, where Syft's classifiers miss what an RPM holds: Chrome 159 and FFmpeg 9 builds were not recognised on a host with 55 such RPMs ([inventory.md](inventory.md#third-party-rpms)) |
 | Package origin | Base image, our Containerfile or our lockfile, from Syft's layers: rebuild, or change our files |
 | CISA Vulnrichment | SSVC exploitation (none, proof of concept, active) and automatable, for the priority |

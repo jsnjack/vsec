@@ -48,6 +48,18 @@ type Package struct {
 	RPM       string   // the RPM that owns a language package's files, such as nodejs22-npm; "" for none
 	Shipped   bool     // false for test, dev and build-only packages
 	CPEs      []string // for software identified inside a third-party RPM: the CPEs NVD's data names it by
+	NeededBy  []Need   // the packages beside it that need it, where its metadata or lockfile records them
+}
+
+// Need is one package's requirement for another.
+type Need struct {
+	Name, Version string // the package that needs it
+	// Requires is the range it declares, such as "<6.0.0,>=5.2.0"; "*" for
+	// any version and "" when the lockfile does not record it.
+	Requires string
+	// Marker is the environment the requirement is limited to, such as
+	// python_version < "3.11"; whether it applies here is not known.
+	Marker string
 }
 
 // ThirdParty lists the RPMs of an image that its distribution did not build,
