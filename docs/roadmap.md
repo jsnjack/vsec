@@ -5,7 +5,7 @@ documents describe how they fit; this list keeps them in one place.
 
 | Command or flag | Purpose |
 |---|---|
-| `report --format json\|csv\|openvex` | Machine-readable output and VEX statements |
+| `report --format csv\|openvex` | CSV and VEX statements |
 | `report --as-of DATE` | What was known about a release on a date |
 | `report --shipped` | Only findings in what ships |
 | `explain` over time | When each release gained and lost a vulnerability, from the findings history ([explain.md](explain.md)) |
@@ -24,10 +24,12 @@ documents describe how they fit; this list keeps them in one place.
 | Processes on old libraries | After an upgrade, the processes still running a replaced library, as `dnf needs-restarting` finds them; needs root |
 | Accepted risks | Reviewed TOML file, applied during matching, exported as OpenVEX |
 | npm bundle contents from webpack stats | Exact shipped/build-only labels for bundled packages |
-| `--fail-on SEVERITY` | Exit status 1 when findings reach a severity, for CI |
+| `--fail-on SEVERITY` | Exit status 1 when findings reach a severity; `--fail-on fixable` exists |
+| What pulls a package in | In the fix plan, the package that needs the vulnerable one, so the change names what to upgrade. Syft's SBOMs record it for lockfiles and for most Python packages in images, with optional extras among them that are not really needed; for no npm package in an image |
+| MCP server | For agents without a shell; coding agents run the command and read `--format json` |
 | `--allow-stale` | Report from stale data, marked as stale |
 | `update --source NAME` | Refresh one source only |
-| `scan --format json\|csv\|cyclonedx` | Machine-readable findings or the SBOM of any target |
+| `scan --format csv\|cyclonedx` | Findings as CSV, or the SBOM of any target |
 | `rescan <product>` | Rescan one product only |
 | Other image platforms | Scan every platform of a multi-platform image, not only linux/amd64 |
 | Settings for the layer cache and workers | Cache age and parallel image count, once the defaults are measured |

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -40,6 +41,11 @@ type Header struct {
 	// HiddenOpen counts the open vulnerabilities in other ecosystems, which
 	// the table, the TSV and the summary leave out.
 	HiddenOpen int
+	// Failures and Warnings of the run, and when the data the findings were
+	// matched against is from: the JSON fix plan says whether it is complete.
+	Failures []string
+	Warnings []string
+	DataAsOf time.Time
 }
 
 // FilterEcosystems keeps the findings in ecosystems and counts the open
@@ -1202,7 +1208,7 @@ func cleanFindings(list []findings.Finding) []findings.Finding {
 	out := make([]findings.Finding, len(list))
 	for i, f := range list {
 		f.Inventory, f.Location, f.Ecosystem, f.Package, f.Version = clean(f.Inventory), clean(f.Location), clean(f.Ecosystem), clean(f.Package), clean(f.Version)
-		f.SourcePackage, f.ID, f.FixedIn, f.Advisory, f.Unused, f.RPM = clean(f.SourcePackage), clean(f.ID), clean(f.FixedIn), clean(f.Advisory), clean(f.Unused), clean(f.RPM)
+		f.SourcePackage, f.ID, f.FixedIn, f.Advisory, f.Unused, f.RPM, f.FixedUpstream = clean(f.SourcePackage), clean(f.ID), clean(f.FixedIn), clean(f.Advisory), clean(f.Unused), clean(f.RPM), clean(f.FixedUpstream)
 		f.Aliases, f.Paths = cleanAll(f.Aliases), cleanAll(f.Paths)
 		out[i] = f
 	}
@@ -1213,6 +1219,7 @@ func cleanFindings(list []findings.Finding) []findings.Finding {
 func cleanHeader(h Header) Header {
 	h.Title, h.Unit = clean(h.Title), clean(h.Unit)
 	h.Details, h.Notes, h.Ecosystems = cleanAll(h.Details), cleanAll(h.Notes), cleanAll(h.Ecosystems)
+	h.Failures, h.Warnings = cleanAll(h.Failures), cleanAll(h.Warnings)
 	roots := make([]Root, len(h.Roots))
 	for i, r := range h.Roots {
 		r.Location, r.Kind, r.Read, r.SBOM, r.Saved, r.Key, r.Archive = clean(r.Location), clean(r.Kind), clean(r.Read), clean(r.SBOM), clean(r.Saved), clean(r.Key), clean(r.Archive)
@@ -1232,8 +1239,8 @@ func cleanHeader(h Header) Header {
 // 64 KB of a job summary).
 const maxSummaryRows = 150
 
-// Markdown writes a short summary: open vulnerabilities by severity and the
-// open critical and high ones.
+// Markdown writes a short summary: the fixable vulnerabilities and those with
+// no fix yet by severity, the fix plan and the packages that wait for a fix.
 func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	h, list = cleanHeader(h), cleanFindings(list)
 	c := Count(list)

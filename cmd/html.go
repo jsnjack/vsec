@@ -27,6 +27,7 @@ import (
 const (
 	formatHTML = "html"
 	formatTSV  = "tsv"
+	formatJSON = "json"
 )
 
 // outputFlags are the flags that choose the output: --format or --html for
@@ -35,6 +36,10 @@ type outputFlags struct {
 	format string
 	html   bool
 	files  []string
+	failOn string
+	// plan is set for the commands that make a fix plan, and so have JSON
+	// and --fail-on: a comparison has none.
+	plan bool
 }
 
 func addOutputFlags(c *cobra.Command, o *outputFlags) {
@@ -43,11 +48,25 @@ func addOutputFlags(c *cobra.Command, o *outputFlags) {
 	c.Flags().StringArrayVarP(&o.files, "output", "o", nil, "Also write the findings to `FILE`: FILE.html as the HTML page, FILE.tsv as TSV; repeatable")
 }
 
+// addPlanFlags adds the output flags of a command that makes a fix plan.
+func addPlanFlags(c *cobra.Command, o *outputFlags) {
+	addOutputFlags(c, o)
+	o.plan = true
+	c.Flags().Lookup("format").Usage = "Output format: json (the fix plan, for scripts and agents), html (a page to open in a browser) or tsv (every finding); default: a table on a terminal, TSV otherwise"
+	c.Flags().Lookup("output").Usage = "Also write the findings to `FILE`: FILE.html as the HTML page, FILE.json as the fix plan, FILE.tsv as TSV; repeatable"
+	c.Flags().StringVar(&o.failOn, "fail-on", "", "Exit with status 1 while a vulnerability is `fixable`, the only value")
+}
+
+// failOnFixable is the value of --fail-on.
+const failOnFixable = "fixable"
+
 // output is what the output flags chose: the format of stdout, and the files
 // to write besides it.
 type output struct {
 	format string
 	files  []outputFile
+	// failOnFixable fails the command while something is fixable.
+	failOnFixable bool
 }
 
 // outputFile is a file of --output and the format its extension names.
@@ -66,27 +85,40 @@ var formatNames = map[string]bool{
 // mistyped name or a missing directory does not cost a scan.
 func (o outputFlags) resolve() (output, error) {
 	format := o.format
-	switch format {
-	case "", formatHTML, formatTSV:
+	switch {
+	case format == "", format == formatHTML, format == formatTSV, format == formatJSON && o.plan:
+	case format == formatJSON:
+		return output{}, errNoDiffPlan
+	case o.plan:
+		return output{}, fmt.Errorf("unknown --format %q: use json, html or tsv", format)
 	default:
 		return output{}, fmt.Errorf("unknown --format %q: use html or tsv", format)
 	}
 	if o.html {
-		if format == formatTSV {
-			return output{}, fmt.Errorf("--html and --format tsv name different formats: use one of them")
+		if format != "" && format != formatHTML {
+			return output{}, fmt.Errorf("--html and --format %s name different formats: use one of them", format)
 		}
 		format = formatHTML
 	}
-	out := output{format: format}
+	if o.failOn != "" && o.failOn != failOnFixable {
+		return output{}, fmt.Errorf("unknown --fail-on %q: use fixable", o.failOn)
+	}
+	out := output{format: format, failOnFixable: o.failOn == failOnFixable}
 	for _, name := range o.files {
 		f, err := outputFileOf(name)
 		if err != nil {
 			return output{}, err
 		}
+		if f.format == formatJSON && !o.plan {
+			return output{}, errNoDiffPlan
+		}
 		out.files = append(out.files, f)
 	}
 	return out, nil
 }
+
+// errNoDiffPlan refuses JSON for a comparison.
+var errNoDiffPlan = errors.New("a comparison has no fix plan, so no JSON: use --format tsv, or vsec scan B --format json for what B can fix")
 
 // outputFileOf checks a name of --output: its extension names its format and
 // its directory exists.
@@ -101,8 +133,10 @@ func outputFileOf(name string) (outputFile, error) {
 		f.format = formatHTML
 	case ".tsv":
 		f.format = formatTSV
+	case ".json":
+		f.format = formatJSON
 	default:
-		return outputFile{}, fmt.Errorf("--output %q: name the file .html for the HTML page or .tsv for TSV", name)
+		return outputFile{}, fmt.Errorf("--output %q: name the file .html for the HTML page, .json for the fix plan or .tsv for TSV", name)
 	}
 	if info, err := os.Stat(name); err == nil && info.IsDir() {
 		return outputFile{}, fmt.Errorf("--output %q is a directory: name a file in it, such as %s", name, filepath.Join(name, "report.html"))

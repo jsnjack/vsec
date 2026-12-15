@@ -55,10 +55,41 @@ and the current directory when there are none. See vsec scan --help for what a
 TARGET can be.
 
 A target named like a command, such as a directory called update, needs a
-path prefix: vsec ./update.`,
+path prefix: vsec ./update.
+
+For coding agents and scripts:
+
+  vsec TARGET --format json       the fix plan, one change per line: what to
+                                  upgrade, to which version, where it is and
+                                  what that fixes, the worst first
+  vsec TARGET --fail-on fixable   exit status 1 while anything is fixable
+  vsec explain ID TARGET          whether one vulnerability affects it, and why
+
+  Without a terminal the default is TSV with every finding in every image,
+  about 1 MB for two dozen images; the JSON has each vulnerability once.
+
+  To bring the fixable ones to 0: run vsec . --format json in the repository,
+  make the first change in "fix", run the project's tests, and scan again,
+  until "fix" is empty. "to" is the lowest version that fixes everything
+  listed: a newer one is fine, such as one another change requires. When
+  another package pulls in the one named, upgrade that package or refresh the
+  lockfile. Entries in "no_fix_yet" wait for a release that does not exist
+  yet: leave them. A scan of an image reads what was built, so it shows a fix
+  only after the image is built again.
+
+  The result is also the last line on stderr, with fixable= and open=:
+  result=warning means something is fixable, result=ok that nothing is, though
+  vulnerabilities with no fix yet can be open. Exit status: 0 done, also with
+  open vulnerabilities; 1 an error, an incomplete scan ("complete": false) or
+  --fail-on.
+
+  Vulnerability data older than 4 hours is updated first, which takes about a
+  minute, and the first update on a machine about 10. vsec never asks a
+  question and never changes what it scans.`,
 	Example: `  vsec                                       # the current directory
   vsec github.com/acme/shop@v1.4.2           # the repository at a tag
   vsec ghcr.io/acme/shop:1.4.2 --html        # one image, as an HTML page
+  vsec . --format json                       # what to fix here, for an agent or a script
   vsec explain CVE-2026-12345 ghcr.io/acme/shop:1.4.2   # whether it affects the image, and why
   vsec update && vsec rescan                 # the daily job`,
 	Args: notACommand,

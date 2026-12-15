@@ -10,10 +10,15 @@ tables:
 | stderr | One logfmt line per finished task, a `progress` line every 30 s per running task, `warning` lines, and one `result=` line at the end |
 | stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`; the compared vulnerabilities for `diff`) |
 | `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended by `scan`, `rescan` and `report`: how many vulnerabilities are fixable and how many have no fix yet, by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), the fix plan, and the packages with no fix yet ([reports.md](reports.md#vsec-report)). `update` and `diff` append none |
-| Exit status | 0 on success, also with open findings; 1 on any error, a failed source, an image that could not be read, an inventory that could not be taken whole (a lockfile Syft cannot parse, a Go module or binary govulncheck cannot check), or stale data |
+| Exit status | 0 on success, also with open findings; 1 with `--fail-on fixable` while anything is fixable, and on any error, a failed source, an image that could not be read, an inventory that could not be taken whole (a lockfile Syft cannot parse, a Go module or binary govulncheck cannot check), or stale data |
 
 wakeci runs tasks through pipes, so it always gets this output; a developer's
 terminal gets the live checklist and tables. `NO_COLOR` is respected either way.
+
+A job that must not ship what it could fix adds `--fail-on fixable`
+([reports.md](reports.md#failing-on-fixable-vulnerabilities)). A script or a
+coding agent that needs to know what to change reads `--format json`, the fix
+plan, instead of the TSV ([reports.md](reports.md#the-fix-plan-as-json)).
 
 ## stderr lines
 
@@ -38,7 +43,7 @@ result=warning target="app v1.4.2" kind=release saved=true open=12 fixable=5 cha
 |---|---|
 | `ok` | The task or command succeeded; `result=ok` of a scan or report also means nothing is fixable: open vulnerabilities, if any, have no fix yet |
 | `warning` | It finished with something to look at: fixable vulnerabilities, or a missing image |
-| `failed` | It failed; `error` says why and `fix` what to run. The command exits 1 |
+| `failed` | It failed; `error` says why and `fix` what to run. The command exits 1. Also when `--fail-on fixable` found something fixable, which `error` then says |
 | `cancelled` | Interrupted; the command exits 1 |
 | `progress` | A long task is still running |
 

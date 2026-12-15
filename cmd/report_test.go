@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/report"
 	"github.com/jsnjack/vsec/internal/store"
 )
 
@@ -121,4 +123,45 @@ func captureStderr(t *testing.T, fn func()) string {
 		t.Fatal(err)
 	}
 	return <-done
+}
+
+// --fail-on fixable fails the command while something is fixable, after
+// printing the findings, and passes with open vulnerabilities that have no fix.
+func TestFailOnFixable(t *testing.T) {
+	fixable := findings.Finding{Location: "web", Ecosystem: "npm", Package: "ws", Version: "8.0.0", ID: "GHSA-w", Severity: findings.High, Shipped: true, FixState: findings.FixAvailable, FixedIn: "8.0.1"}
+	waits := findings.Finding{Location: "web", Ecosystem: "npm", Package: "tar", Version: "7.0.0", ID: "GHSA-t", Severity: findings.Critical, Shipped: true, FixState: findings.FixNone}
+	cases := []struct {
+		name   string
+		list   []findings.Finding
+		out    output
+		err    error
+		result string
+	}{
+		{"fixable", []findings.Finding{fixable, waits}, output{format: formatJSON, failOnFixable: true}, ErrReported, `result=failed open=2 fixable=1`},
+		{"fixable without the flag", []findings.Finding{fixable, waits}, output{format: formatJSON}, nil, `result=warning open=2 fixable=1`},
+		{"only no fix yet", []findings.Finding{waits}, output{format: formatJSON, failOnFixable: true}, nil, `result=ok open=1 fixable=0`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			file, err := os.Create(t.TempDir() + "/stdout")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdout = file
+			defer func() { stdout = os.Stdout }()
+			counts := report.Count(c.list)
+			h := report.Header{Title: "shop"}
+			got := captureStderr(t, func() {
+				if err := printFindings(newDisplay(), h, c.list, c.list, counts, countFields(counts, h), false, c.out, "shop", report.Page{}); !errors.Is(err, c.err) {
+					t.Errorf("printFindings = %v, want %v", err, c.err)
+				}
+			})
+			if !strings.Contains(got, c.result) || strings.Contains(got, `error="--fail-on fixable: 1 fixable by 1 change"`) != (c.err != nil) {
+				t.Errorf("stderr:\n%s\nwant %s", got, c.result)
+			}
+			if b, err := os.ReadFile(file.Name()); err != nil || !strings.Contains(string(b), `"no_fix_yet": [`) || !strings.Contains(string(b), "GHSA-t") {
+				t.Errorf("stdout lacks the plan: %v\n%s", err, b)
+			}
+		})
+	}
 }

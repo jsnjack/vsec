@@ -133,7 +133,8 @@ vsec report shop@v1.4.2 --ecosystem go,python
 `--output FILE` (`-o`) on `scan` (or `vsec` without a command), `report` and
 `diff` also writes the findings to FILE, whatever stdout gets: the table or
 the TSV is printed as before. The name gives the format: `FILE.html` the HTML
-page, `FILE.tsv` the TSV. The flag can be repeated.
+page, `FILE.json` the [fix plan](#the-fix-plan-as-json), `FILE.tsv` the TSV.
+The flag can be repeated.
 
 ```
 vsec registry.example.com/shop/web:v1.4.2 -o web.html            # the table, and the page in web.html
@@ -142,8 +143,8 @@ vsec report shop@v1.4.2 -o shop-v1.4.2.html -o shop-v1.4.2.tsv  # both files
 
 - Each file holds what its format holds on stdout: a TSV file the
   ecosystems `--ecosystem` shows, a page every row with those preselected.
-- The names are checked before anything is read: a name that ends in neither
-  `.html` nor `.tsv`, a directory or a missing directory is an error. A format
+- The names are checked before anything is read: a name that does not end in
+  `.html`, `.json` or `.tsv`, a directory or a missing directory is an error. A format
   name such as `html` or `json` is refused as well, because Grype and Syft
   take `-o` for the format; `--html` or `--format` chooses what stdout gets.
 - Each file is written to a temporary file beside it and renamed when
@@ -155,6 +156,73 @@ vsec report shop@v1.4.2 -o shop-v1.4.2.html -o shop-v1.4.2.tsv  # both files
   opened in the browser. Without one, each is a task line before the result
   line: `ok task=output:web.html format=html`. A file that cannot be written
   fails the command after the findings are printed: exit status 1.
+
+### The fix plan as JSON
+
+`--format json` on `scan` (or `vsec` without a command) and `report`, and
+`-o FILE.json`, print the fix plan for scripts and coding agents: the same two
+lists as the table, with each vulnerability once. The TSV has every finding in
+every image, which for a release of 24 images was 964 KB and more than an
+agent can read; its JSON was 17 KB.
+
+```
+{
+"target": "shop v1.4.2",
+"complete": true,
+"data_as_of": "2026-12-08T12:40:00Z",
+"counts": {"fixable":3,"changes":2,"no_fix_yet":1,"open":4},
+"fix": [
+{"change":"glob 13.0.6 → 14.0.6","ecosystem":"npm","package":"glob","from":["13.0.6"],"to":"14.0.6","step":"major","found_in":[{"location":"web","files":["/node_modules/glob/package.json"]}],"fixes":[{"id":"CVE-2026-118773","other_ids":["GHSA-3g3m-2fjr-6pw4"],"severity":"high","epss":0.00465}]},
+…
+],
+"no_fix_yet": [
+{"package":"glibc","version":"2.43-9.fc44","ecosystem":"rpm","waits_for":"a Fedora update, fixed upstream in 2.45","severity":"high","vulnerabilities":["CVE-2026-84243"]}
+],
+"warnings": [],
+"failures": []
+}
+```
+
+- `complete` is false when a part of the target could not be read; `failures`
+  says which, and the exit status is 1.
+- `data_as_of` is when the vulnerability data is from; for `report`, when the
+  release was last matched.
+- `counts` count as every output does, one package version and one
+  vulnerability. `fixes` names each vulnerability once, also when the change
+  replaces two versions that both have it, so it can be shorter.
+- `fix` holds the changes in the order of the table, known exploited and most
+  severe first. `to` is the lowest version that fixes everything in `fixes`; a
+  newer one is fine, such as one that another change requires. `step` is `rebuild`,
+  `patch`, `minor`, `major`, or `upgrade` when the versions do not compare. A
+  rebuild has `packages` instead of `package`, `from` and `to`. `rpm` names the
+  RPM of the product that the package is built into.
+- `found_in` names the places as the TSV's `location` does, `source` for the
+  repository, with the files the package was found in: the lockfile or
+  `go.mod` for a repository, the installed file for an image.
+- `no_fix_yet` holds the packages no change can fix yet. `severity` is the
+  worst of their vulnerabilities.
+- `kev`, `epss`, `other_ids`, `rpm` and `files` are left out when empty.
+- With `--ecosystem`, `ecosystems` names those shown and `hidden_open` counts
+  the open vulnerabilities left out.
+- Each change and each package is one line, so `head`, `grep` and tools that
+  cut long files keep whole entries.
+- It has no advisory text: anyone can publish an advisory, and an agent could
+  take instructions in one for its own. It has no install command either,
+  because one for the named package is wrong when another package pulls it in;
+  which of the two it is shows in the repository.
+
+`vsec --help` tells an agent how to work through it: make the first change,
+run the tests, scan again, until `fix` is empty. `vsec diff` has no JSON,
+because a comparison has no fix plan.
+
+### Failing on fixable vulnerabilities
+
+`--fail-on fixable` on `scan` and `report` exits with status 1 while anything
+is fixable, after printing everything as usual. The `result=` line is then
+`result=failed` with `error="--fail-on fixable: 3 fixable by 2 changes"`.
+Vulnerabilities with no fix yet never fail it, because nothing the product
+changes would clear them. With `--ecosystem` it counts only those ecosystems.
+Without the flag the exit status is 0 also with fixable vulnerabilities.
 
 ### The HTML report
 
@@ -411,7 +479,7 @@ what the scan cannot check: requirements without a pinned version, manifests
 without a lockfile, a base image that could not be read or comes from a
 variable without a default.
 
-Other formats (JSON, CSV, OpenVEX) and other filters come later
+Other formats (CSV, OpenVEX) and other filters come later
 ([roadmap.md](roadmap.md)).
 
 ## Later

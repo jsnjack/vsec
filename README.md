@@ -123,7 +123,7 @@ it will hold, such as `github.com/acme/app at 86001d6 · 12 images`.
 `vsec` alone scans the current directory and prints the findings: a table on
 a terminal, TSV otherwise. `--html` on `scan`, `report` and `diff` writes the
 HTML report instead, `--format tsv` prints TSV on a terminal too, and
-`-o FILE.html` or `-o FILE.tsv` writes the findings to a file as well. The root
+`-o FILE.html`, `-o FILE.json` or `-o FILE.tsv` writes the findings to a file as well. The root
 command also takes `--config`/`-c`, `--debug`/`-d`, `--trace` and `--version`;
 `--debug` also shows the warnings of Syft, Grype and stereoscope, and `--trace`
 records all their messages.
@@ -237,6 +237,7 @@ vsec prints logfmt lines on stderr, the findings as TSV on stdout, and appends
 a Markdown summary to `$WAKE_SUMMARY` and `$GITHUB_STEP_SUMMARY`. It exits 0
 on success, also with open findings, and 1 on any error, including stale data,
 a data source that failed to update and an image that could not be read.
+`--fail-on fixable` also exits 1 while a vulnerability can be fixed.
 
 ```bash
 vsec update && vsec rescan > new-findings.tsv
@@ -248,6 +249,15 @@ Keep the store and the archive on a persistent disk: the first Fedora sync
 takes about 10 minutes, and `rescan` needs the saved inventories. A release job
 needs no clone, only git access to the product's `remote`.
 [CI guide](docs/ci.md)
+
+## For Coding Agents
+
+`vsec . --format json` prints the fix plan: each change with the version to
+move to, the files it is in and the vulnerabilities it fixes, then what has no
+fix yet. `vsec --help` describes the loop an agent follows: make the first
+change, run the tests, scan again, until nothing is fixable. Both need no
+setup, so an agent can be told "use vsec to fix what can be fixed".
+[Format](docs/reports.md#the-fix-plan-as-json)
 
 ## Credentials and Network
 

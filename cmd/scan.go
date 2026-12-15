@@ -55,14 +55,27 @@ On a terminal the findings are printed as a table. Otherwise, as in CI, they
 are printed as TSV on stdout, progress and the result as logfmt on stderr, and
 a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
+--format json prints the fix plan, for scripts and coding agents:
+  complete      false when a part could not be read; "failures" says which
+  counts        fixable, changes, no_fix_yet and open vulnerabilities
+  fix           the changes, one per line, known exploited and most severe
+                first: package, from, to, step (rebuild, patch, minor, major),
+                found_in (the places and the files there) and fixes (the
+                vulnerabilities)
+  no_fix_yet    the packages no change can fix yet, and what each waits_for
+See vsec --help for how to work through it.
+
 --html (or --format html) writes a page to read in a browser: on a terminal it
 is saved under ~/.cache/vsec/reports and opened, otherwise it is written to
 stdout. -o FILE also writes the findings to FILE, whatever stdout gets:
-FILE.html as the page, FILE.tsv as TSV.
+FILE.html as the page, FILE.json as the fix plan, FILE.tsv as TSV.
+
+--fail-on fixable exits with status 1 while anything is fixable, after
+printing everything: a gate for CI.
 
 --ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and
-counts the open findings it left out. It changes the output only: the scan
-reads and saves everything. The HTML page keeps every row, filtered.`,
+counts the open findings it left out; --fail-on counts only those too. It
+changes the output only: the scan reads and saves everything. The HTML page keeps every row, filtered.`,
 		Example: `  vsec scan                                         # the current directory
   vsec scan github.com/acme/shop@v1.4.2             # the repository at a tag
   vsec scan registry.example.com/shop/web:v1.4.2    # one image
@@ -71,6 +84,7 @@ reads and saves everything. The HTML page keeps every row, filtered.`,
   vsec scan . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2   # in CI, in the checkout
   vsec scan registry.example.com/shop/web:v1.4.2 --ecosystem rpm      # OS packages only
   vsec scan registry.example.com/shop/web:v1.4.2 -o web.html          # the table, and the page in web.html
+  vsec scan . --format json                         # what to fix here, for an agent or a script
   vsec scan /                                       # the running system`,
 	}
 	addScan(cmd)
@@ -97,7 +111,7 @@ func addScan(c *cobra.Command) {
 		}
 		return runScan(c.Context(), args, out, as, eco)
 	}
-	addOutputFlags(c, &flags)
+	addPlanFlags(c, &flags)
 	c.Flags().StringVar(&as, "as", "", "Save the targets as one release, product@version")
 	addEcosystemFlag(c, &ecosystems)
 }
@@ -152,6 +166,7 @@ func runScan(ctx context.Context, inputs []string, o output, as string, ecosyste
 	header := out.Header(data.Snapshot)
 	shown, hidden := report.FilterEcosystems(out.Findings, ecosystems)
 	header.Ecosystems, header.HiddenOpen = ecosystems, hidden
+	header.Failures, header.Warnings, header.DataAsOf = out.Failures, out.Warnings, data.Snapshot.Time
 	for _, w := range out.Warnings {
 		d.Warn(w, "")
 	}
@@ -220,20 +235,28 @@ func savedPage(ctx context.Context, env *scan.Env, out *scan.Outcome) (report.Pa
 // printFindings prints findings to stdout: a table on a terminal, where the
 // table's own result line ends the output, and TSV otherwise, with the result
 // as a logfmt line on stderr. --format html writes the HTML report instead,
-// named after name; --format tsv prints TSV on a terminal too. The table and
-// the TSV hold shown, the findings in the ecosystems of --ecosystem; the HTML
+// named after name; --format json the fix plan and --format tsv TSV, on a
+// terminal too. The table, the plan and the TSV hold shown, the findings in the ecosystems of --ecosystem; the HTML
 // page holds all of list and opens with those ecosystems selected. Each file
 // of --output gets the same in the format its name gives; when one cannot be
-// written, printFindings still prints the findings and returns ErrReported.
+// written, or --fail-on fixable is set and something is fixable, printFindings
+// still prints the findings and returns ErrReported.
 func printFindings(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed bool, out output, name string, page report.Page) error {
 	interactive := display.Interactive(stdout)
 	saved := saveFiles(d, out.files, !interactive, func(format string, w io.Writer) error {
-		if format == formatHTML {
+		switch format {
+		case formatHTML:
 			return report.HTML(w, h, list, page)
+		case formatJSON:
+			return report.JSON(w, h, shown)
 		}
 		return report.TSV(w, shown)
 	})
-	if err := printMain(d, h, list, shown, c, fields, failed, !allSaved(saved), out.format, name, page); err != nil {
+	gate := ""
+	if out.failOnFixable && c.Fixable > 0 {
+		gate = fmt.Sprintf("--fail-on fixable: %d fixable by %s", c.Fixable, display.Plural(c.Changes, "changes"))
+	}
+	if err := printMain(d, h, list, shown, c, fields, failed, !allSaved(saved), gate, out.format, name, page); err != nil {
 		return err
 	}
 	if interactive {
@@ -241,7 +264,7 @@ func printFindings(d *display.Display, h report.Header, list, shown []findings.F
 			return err
 		}
 	}
-	if !allSaved(saved) {
+	if !allSaved(saved) || gate != "" {
 		return ErrReported
 	}
 	return nil
@@ -249,10 +272,16 @@ func printFindings(d *display.Display, h report.Header, list, shown []findings.F
 
 // printMain prints the findings to stdout in the format of --format, as
 // printFindings describes.
-func printMain(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed, unsaved bool, format, name string, page report.Page) error {
+func printMain(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed, unsaved bool, gate, format, name string, page report.Page) error {
 	if format == formatHTML && display.Interactive(stdout) {
 		closeDisplay(d)
-		return writeHTML(h, list, page, name, failed)
+		if err := writeHTML(h, list, page, name, failed); err != nil {
+			return err
+		}
+		if gate != "" {
+			writeStderr(display.Failed, gate)
+		}
+		return nil
 	}
 	if format == "" && display.Interactive(stdout) {
 		closeDisplay(d)
@@ -262,6 +291,9 @@ func printMain(d *display.Display, h report.Header, list, shown []findings.Findi
 		if failed {
 			writeStderr(display.Failed, "some parts could not be read; see the failed lines above")
 		}
+		if gate != "" {
+			writeStderr(display.Failed, gate)
+		}
 		return nil
 	}
 	mark, text := resultMark(c), resultText(c, h)
@@ -270,10 +302,18 @@ func printMain(d *display.Display, h report.Header, list, shown []findings.Findi
 		mark, text = display.Failed, text+" · some parts could not be read"
 	case unsaved:
 		mark, text = display.Failed, text+" · "+unsavedText
+	case gate != "":
+		mark, text = display.Failed, text+" · "+gate
+	}
+	if gate != "" {
+		fields = append(fields, "error", gate)
 	}
 	finish(d, mark, text, fields...)
-	if format == formatHTML {
+	switch format {
+	case formatHTML:
 		return report.HTML(stdout, h, list, page)
+	case formatJSON:
+		return report.JSON(stdout, h, shown)
 	}
 	return report.TSV(stdout, shown)
 }

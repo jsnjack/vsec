@@ -39,7 +39,10 @@ with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 --html (or --format html) writes a page to read in a browser: on a terminal it
 is saved under ~/.cache/vsec/reports and opened, otherwise it is written to
 stdout. -o FILE also writes the findings to FILE, whatever stdout gets:
-FILE.html as the page, FILE.tsv as TSV.
+FILE.html as the page, FILE.json as the fix plan, FILE.tsv as TSV.
+
+--format json prints the fix plan and --fail-on fixable exits with status 1
+while anything is fixable, as in vsec scan --help.
 
 --ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and
 counts the open findings it left out. The HTML page keeps every row, filtered.`,
@@ -121,7 +124,7 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 				details = append(details, display.Plural(never, "inventories")+" never matched")
 			}
 			shown, hidden := report.FilterEcosystems(list, eco)
-			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations", Ecosystems: eco, HiddenOpen: hidden}
+			h := report.Header{Title: product + " " + release, Details: details, Unit: "locations", Ecosystems: eco, HiddenOpen: hidden, DataAsOf: oldest}
 			// What the release read comes from its saved inventories; without
 			// them the report still lists the findings.
 			if s, err := scan.ReleaseScannedOf(ctx, inventory.NewArchive(settings.Archive), r); err != nil {
@@ -153,7 +156,7 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 			return perr
 		},
 	}
-	addOutputFlags(cmd, &flags)
+	addPlanFlags(cmd, &flags)
 	addEcosystemFlag(cmd, &ecosystems)
 	return cmd
 }

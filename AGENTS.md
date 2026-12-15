@@ -104,8 +104,7 @@ Standard targets from the standards Makefile template: `make check`,
 `make build`, `make test`, `make release` (via grm to jsnjack/vsec),
 `make standards`.
 
-Commands. Start with these; add commands and flags only when a real use needs
-them ([docs/roadmap.md](docs/roadmap.md)).
+Commands (later ones: [docs/roadmap.md](docs/roadmap.md)):
 
 ```
 vsec update                       # refresh all vulnerability data, in parallel
@@ -118,19 +117,18 @@ vsec report <product>@<release>   # open findings of a saved release
 ```
 
 Flags: the standard ones on the root command, `--config`/`-c`,
-`--debug`/`-d`, `--trace` and `--version`; `--format html|tsv` or `--html` on
-`scan`, `report` and `diff`, for the HTML report ([docs/reports.md](docs/reports.md#the-html-report)),
-and `--output`/`-o FILE.html|FILE.tsv` there, to write the findings to a file
-as well ([docs/reports.md](docs/reports.md#writing-the-findings-to-files));
-`--ecosystem` on `scan` and `report`, to show only some ecosystems
-([docs/reports.md](docs/reports.md#showing-some-ecosystems)); and
-`--as product@version` on `scan`, to save its targets as one release
-([docs/scan.md](docs/scan.md#releases)). `vsec` without a
-command is `vsec scan`, with the same targets and flags.
+`--debug`/`-d`, `--trace` and `--version`; on `scan`, `report` and `diff`,
+`--format html|tsv` or `--html`, and `--output`/`-o FILE.html|FILE.tsv` to
+write the findings to a file as well; on `scan` and `report` also `json`, the
+fix plan, `--fail-on fixable`, and `--ecosystem`, to show only some
+([docs/reports.md](docs/reports.md)); and `--as product@version` on `scan`, to
+save its targets as one release ([docs/scan.md](docs/scan.md#releases)).
+`vsec` without a command is `vsec scan`, with the same targets and flags.
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
 stale data, a data source that failed to update, an image that could not be
-read and an inventory that could not be taken whole. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
+read and an inventory that could not be taken whole, and with
+`--fail-on fixable` while anything is fixable. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
 and a Markdown summary in `$WAKE_SUMMARY` ([docs/ci.md](docs/ci.md)).
 
 ---
@@ -147,9 +145,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 
 ## Design Decisions
 
-- Four commands and the standard flags to start with; every later command or
-  flag needs a real use first. `diff` was the first added: comparing the
-  images of two releases took two TSVs and `comm`; `explain` next: a
+- Every new command or flag needs a real use first. `diff` came because
+  comparing two releases took two TSVs and `comm`, `explain` because a
   report's missing row does not say why.
 - `scan` decides each target's kind by seven fixed rules from what was typed
   alone ([docs/scan.md](docs/scan.md#targets)): no config, no git, no
@@ -182,9 +179,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - `vsec` without a command is `vsec scan`, built from the same code
   (`cmd.addScan`), because scanning is the common use. A first argument that
   is no existing path and is one or two letters off a command name, such as
-  `scna`, is refused as an unknown command that names the command meant. A
-  target named like a command needs a path prefix
-  (`./update`).
+  `scna`, is refused with the command meant. A target named like a command
+  needs a path prefix (`./update`).
 - Only `--as product@version` makes a release, from the targets on the same
   command line. Config files label findings (`not_shipped`, `vendored`,
   `[priority]`) and never add targets, so the command shows everything a scan
@@ -225,7 +221,7 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - `update` runs every data source in parallel and fetches pages within a source
   in parallel; a daily run should take under a minute. Matching commands run
   it first on data older than `max_age` (4 h), one vsec at a time
-  (`update.lock`): scans had matched day-old data when nobody ran it.
+  (`update.lock`).
 - Terminal output follows grm and gh-mirror: plain ANSI with a live checklist,
   the same symbols with the same meanings, plain lines without a terminal, and
   `NO_COLOR` respected. No TUI framework.
@@ -289,6 +285,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
   (`report.planOf`); No fix yet is the rest of Open. The result is a warning
   only while something is fixable: most open ones wait for a distribution,
   and a warning nobody can clear is ignored.
+- Coding agents get `--format json` and the loop in `vsec --help`, no MCP
+  server, skill or output that switches on an agent's variables, which the
+  scripts it starts inherit. The JSON has no advisory text, which could hold
+  instructions, and no install command, wrong for a transitive package.
 - `explain` takes its verdicts from the matchers' own reads: Grype's
   matchers read every record of a package and then compare versions, so a
   provider wrapper records what they read and a record is in range when
