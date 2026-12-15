@@ -35,7 +35,7 @@ vsec update && vsec rescan.`,
 				return fail(d, "Rescan", err)
 			}
 			defer closeEnv()
-			data, err := scan.OpenData(ctx, env)
+			data, err := openData(ctx, env, d)
 			if err != nil {
 				return fail(d, "Rescan", err)
 			}

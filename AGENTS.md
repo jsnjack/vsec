@@ -80,7 +80,7 @@ internal/report/      Terminal table, TSV, the HTML report and the Markdown CI s
    See [docs/update.md](docs/update.md).
 2. `scan [TARGET...]` decides what each target is, takes its inventories (only
    those the archive lacks), matches them through all matchers against the
-   newest snapshot and prints the findings. A clean commit, a repository at a
+   newest snapshot, updated first if over 4 h old, and prints the findings. A clean commit, a repository at a
    ref (`REPO@REF`, fetched into vsec's cache clone) or a registry image is
    saved and updates the findings history; any other target is printed only.
    `--as product@version` saves the targets together as one release, the only
@@ -198,8 +198,7 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - A release says what it will read (commit, how many images and where they
   were found) before reading it, and `vsec` in a clone says that it scanned
   the working copy and gives the full release command: the difference between
-  scanning files and scanning shipped images was the first confusion of every
-  new user.
+  scanning files and scanning shipped images confused every new user.
 - `REPO@REF` is fetched into vsec's own bare, shallow clone
   (`~/.cache/vsec/git/<host>/<path>.git`), never from or into a user's clone.
   One clone per repository is shared by processes, as in gdiff: a fetch takes
@@ -225,7 +224,9 @@ vsec reads the logins `podman login` and `docker login` already saved.
   scanned commit and wins; the user config supplies defaults and covers
   releases tagged before the file existed.
 - `update` runs every data source in parallel and fetches pages within a source
-  in parallel; a daily run should take under a minute.
+  in parallel; a daily run should take under a minute. Matching commands run
+  it first on data older than `max_age` (4 h), one vsec at a time
+  (`update.lock`): scans had matched day-old data when nobody ran it.
 - Terminal output follows grm and gh-mirror: plain ANSI with a live checklist,
   the same symbols with the same meanings, plain lines without a terminal, and
   `NO_COLOR` respected. No TUI framework.
@@ -302,8 +303,6 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - Company-specific settings (registries, products, customers) live in the
   product repository's `.vsec.toml` or the user config, never in this
   repository.
-- The store uses the pure-Go SQLite driver that Grype already depends on, so
-  there is one SQLite implementation and no cgo.
 
 ---
 
@@ -315,8 +314,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   epochs or bugs ([data.md](docs/data.md)).
 - ELN images claim Fedora 42 in `/etc/os-release` but ship `.eln` builds.
   Decide the Fedora release from os-release and the RPM release tags together
-  (`scan.fedoraRelease`), never from os-release alone.
-- Never call Bodhi or Bugzilla during a scan; only `update` talks to them.
+  (`scan.fedoraRelease`).
+- Never call Bodhi or Bugzilla while matching; only `cmd.updateData` does.
 - Fedora's data names fixes only, so Grype's CLI and Trivy miss what Fedora
   has not fixed (97 CVEs on 24 images). `fedora.Matcher.Unfixed` takes them
   from other releases' fixes, open Bugzilla trackers and Red Hat's data, and
@@ -345,8 +344,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - Grype leaves out Go advisories whose vulnerable package or function is not
   linked, without listing them as ignored. Customers' scanners still report
   them, so govulncheck must record them as "not affected".
-- Grype's database lacks some Go vulnerability database entries (for example
-  GO-2026-6278); the govulncheck run covers them.
+- Grype's database lacks some Go vulnerability database entries
+  (GO-2026-6278); govulncheck covers them.
 - A new GO id and the GHSA copied from it carry no alias of each other for
   days, so one vulnerability showed as two rows that disagreed. The merge
   joins them through the golang/vulndb issue the GHSA links to
@@ -373,8 +372,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   of a linked module; govulncheck on the saved extracts decides reachability.
 - `CREATE TABLE IF NOT EXISTS` adds no column to an existing store: list a new
   column in `store.addedColumns` as well as in the schema.
-- Use only the `glebarez/go-sqlite` driver, which Grype already links.
-  `modernc.org/sqlite` registers the same driver name, and importing both
+- Use only the `glebarez/go-sqlite` driver, which Grype already links (one
+  SQLite, no cgo). `modernc.org/sqlite` registers the same driver name, and importing both
   panics at start.
 - go-containerregistry's filesystem cache writes straight to the final path,
   so an interrupted or concurrent download leaves a broken layer. vsec's

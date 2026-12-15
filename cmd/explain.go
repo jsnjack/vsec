@@ -68,7 +68,7 @@ func runExplain(ctx context.Context, id string, inputs []string) error {
 			return fail(d, "Explain", err)
 		}
 	}
-	data, err := scan.OpenData(ctx, env)
+	data, err := openData(ctx, env, d)
 	if err != nil {
 		return fail(d, "Explain", err)
 	}

@@ -41,7 +41,7 @@ merged.
 
 ```toml
 archive = "~/.local/share/vsec/archive"   # inventories; see inventory.md
-max_age = "36h"                              # refuse data older than this
+max_age = "4h"                            # update data older than this first
 
 [products.product-a]
 remote = "git@github.com:example/product-a.git"
@@ -52,7 +52,7 @@ not_shipped = ["**/requirements_test.txt", "**/requirements_dev.txt"]
 | Key | Default | Meaning |
 |---|---|---|
 | `archive` | `~/.local/share/vsec/archive` | Where inventories are kept ([inventory.md](inventory.md#archive-layout)) |
-| `max_age` | `36h` | Oldest vulnerability data `scan` and `rescan` accept ([data.md](data.md#freshness)) |
+| `max_age` | `4h` | Oldest vulnerability data `scan`, `diff`, `explain` and `rescan` match against: older data is updated first, and refused when the update fails ([update.md](update.md#updates-before-a-scan)) |
 | `priority` | EPSS 10 %, no deadlines, no exposure | HTML report settings for every product and for targets that are not a product, such as an image ([Priority](#priority)) |
 | `products.<name>` | None | Product settings below, plus `remote` |
 

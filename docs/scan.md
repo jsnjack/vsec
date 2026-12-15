@@ -6,8 +6,10 @@ the current directory. `vsec` without a command is the same command, with the
 same targets and flags. A target named like a command, such as a directory
 called `update`, then needs a path prefix: `vsec ./update`. Several targets
 are scanned one after another and reported together; `--as product@version`
-saves them as one release ([Releases](#releases)). It works from the data
-`vsec update` stored and refuses stale data ([data.md](data.md#freshness)).
+saves them as one release ([Releases](#releases)). It matches against the
+newest data, which it first updates as `vsec update` does when the last update
+was more than 4 hours ago ([update.md](update.md#updates-before-a-scan)), and
+refuses data it could not update ([data.md](data.md#freshness)).
 
 ```
 vsec                                                   # the current directory

@@ -100,6 +100,33 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 // Close closes the Grype database.
 func (d *Data) Close() error { return d.Grype.Close() }
 
+// UpdateReason says why the data needs an update before a match, or "" when
+// it does not: there is none yet, the last update was more than maxAge ago,
+// or CheckFresh would refuse a source that the last update could not
+// refresh. A Fedora release that the last update could not refresh waits for
+// the next one, as CheckFresh only warns about it.
+func UpdateReason(snap *store.Snapshot, maxAge time.Duration, now time.Time) string {
+	if snap == nil {
+		return "no vulnerability data yet"
+	}
+	if age := now.Sub(snap.Time); age > maxAge {
+		return "last updated " + hoursMinutes(age) + " ago"
+	}
+	if _, err := CheckFresh(snap, maxAge, now); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// hoursMinutes writes d to the minute, as 5h12m, 4h or 25m.
+func hoursMinutes(d time.Duration) string {
+	s := strings.TrimSuffix(d.Round(time.Minute).String(), "0s")
+	if h, ok := strings.CutSuffix(s, "h0m"); ok {
+		return h + "h"
+	}
+	return s
+}
+
 // CheckFresh fails when the Grype or Go database was not refreshed within
 // maxAge, or when the Grype database itself is older than Grype accepts. A
 // Fedora release that is stale or was never synced does not stop a scan: it

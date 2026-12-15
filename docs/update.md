@@ -1,10 +1,12 @@
 # vsec update
 
 `vsec update` refreshes every vulnerability data source, in parallel, and
-records a data snapshot. It is the only command that talks to Bodhi and the
-other data sources; `scan`, `rescan` and `report` work from what it stored.
-It changes data only: `vsec rescan` applies the new data to the saved
-inventories ([scan.md](scan.md#rescan)).
+records a data snapshot. `scan`, `diff`, `explain` and `rescan` run the same
+update first when the data is older than 4 hours
+([below](#updates-before-a-scan)); nothing else talks to Bodhi and the other
+data sources, and `report` works from what is stored. It changes data only:
+`vsec rescan` applies the new data to the saved inventories
+([scan.md](scan.md#rescan)).
 
 ## Sources
 
@@ -58,6 +60,31 @@ Measured on 2026-12-08: Fedora 45 in 2 min 42 s with 85 requests, against about
 20 minutes for every page as JSON. The result differed from the full read in one
 update: a Rawhide-era update from June that names its CVEs only in a bug title,
 which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
+
+## Updates before a scan
+
+`scan`, `diff`, `explain` and `rescan` match against the newest data, so they
+first update it as `vsec update` does when:
+
+- there is no data yet; the first Fedora sync then takes about 10 minutes;
+- the last update was more than `max_age` ago (default 4 hours;
+  [config.md](config.md));
+- the last update failed for a source that a scan refuses when it is older
+  than `max_age` ([data.md](data.md#freshness)): any but a Fedora release.
+
+A scan on data that needs no update makes no request to the data sources. An
+update in which nothing changed took 35 seconds on 2026-12-15, 33 of them for
+the tracker bugs of 1,635 components. One vsec at a time updates: another
+waits for it, showing "waiting for another vsec to finish updating it", and
+then uses its data. `vsec update` waits for the same lock, `update.lock`
+beside the store.
+
+When a source fails to update, the scan still runs if that source is a Fedora
+release, which only its images warn about, or was updated within `max_age`;
+otherwise it is refused with the source named. On a terminal the sources show
+as in `vsec update`, followed by a "Vulnerability data" line with the time the
+update took; without a terminal they are `task=` lines before the scan's, and
+`task=data` gives the `reason=`.
 
 ## Parallelism
 

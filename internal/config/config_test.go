@@ -141,7 +141,7 @@ func TestLoad(t *testing.T) {
 		wantMaxAge time.Duration
 		wantArch   string
 	}{
-		{"missing default file gives defaults", nil, false, false, 36 * time.Hour, filepath.Join(dir, ".local/share/vsec/archive")},
+		{"missing default file gives defaults", nil, false, false, 4 * time.Hour, filepath.Join(dir, ".local/share/vsec/archive")},
 		{"missing explicit file fails", nil, true, true, 0, ""},
 		{"values and home expansion", ptr("archive = \"~/arch\"\nmax_age = \"12h\"\n"), true, false, 12 * time.Hour, filepath.Join(dir, "arch")},
 		{"bad duration", ptr("max_age = \"soon\"\n"), true, true, 0, ""},

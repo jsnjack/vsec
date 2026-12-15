@@ -2,19 +2,14 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/jsnjack/vsec/internal/datasync"
 	"github.com/jsnjack/vsec/internal/display"
-	"github.com/jsnjack/vsec/internal/engine"
 	"github.com/jsnjack/vsec/internal/fedora"
-	"github.com/jsnjack/vsec/internal/govuln"
 	"github.com/jsnjack/vsec/internal/store"
 
 	"github.com/spf13/cobra"
@@ -33,27 +28,12 @@ func updateCommand() *cobra.Command {
 				return fail(d, "Update", err)
 			}
 			defer closeEnv()
-			if err := fedora.Migrate(ctx, env.Store.DB()); err != nil {
+			unlock, err := lockData(ctx, func() { d.Println("Waiting for another vsec to finish updating the data") })
+			if err != nil {
 				return fail(d, "Update", err)
 			}
-			pool := fedora.NewPool(fedora.DefaultURL, fedora.DefaultWorkers)
-			d.SetStats(pool.Stats)
-			releases, releasesErr := fedoraReleases(ctx, env.Store, pool, d)
-			sources := []datasync.Source{
-				engine.DBSource{Dir: engine.DBDir(env.CacheDir), Version: Version},
-				govuln.NewMirror(filepath.Join(env.CacheDir, "govulndb"), govuln.DefaultBaseURL),
-			}
-			for _, r := range releases {
-				sources = append(sources, fedora.NewSource(env.Store.DB(), pool, r))
-			}
-			sources = append(sources, fedora.NewTrackerSource(env.Store.DB(), fedora.BugzillaURL))
-			sum, err := datasync.Run(ctx, env.Store, sources, d, Version)
-			if releasesErr != nil {
-				// No Fedora release was synced at all: count the release list as a failed source.
-				sum.Sources++
-				sum.Failed++
-				err = errors.Join(err, releasesErr)
-			}
+			defer unlock()
+			sum, err := updateData(ctx, env, d)
 			elapsed := display.Duration(sum.Elapsed)
 			fields := []any{"sources", sum.Sources, "changed", sum.Changed, "failed", sum.Failed, "duration", elapsed}
 			switch {
@@ -61,6 +41,7 @@ func updateCommand() *cobra.Command {
 				finish(d, display.Cancelled, fmt.Sprintf("Update cancelled after %s; run vsec update again to resume", elapsed), append(fields, "error", "cancelled")...)
 				return ErrReported
 			case sum.Snapshot == nil && err != nil:
+				// Nothing was synced, as when the store could not be prepared.
 				return fail(d, "Update", err)
 			case err != nil:
 				finish(d, display.Failed, fmt.Sprintf("Update failed for %d of %d sources after %s · previous data kept", sum.Failed, sum.Sources, elapsed),

@@ -132,6 +132,11 @@ config ([config.md](config.md)).
 vsec update && vsec rescan > new-findings.tsv
 ```
 
+Every scan updates data older than 4 hours first
+([update.md](update.md#updates-before-a-scan)), so a job needs no
+`vsec update` step of its own, but it must reach Anchore, vuln.go.dev, Bodhi
+and Bugzilla.
+
 A release job in the checkout of the tag saves the checkout and the images
 the build pushed as one release ([scan.md](scan.md#releases)). Quote the
 pattern, so the shell passes on the `*`:

@@ -234,6 +234,8 @@ func watchDownload(ctx context.Context, p datasync.Progress) func() {
 		if err := sub.Unsubscribe(); err != nil {
 			traceErr("unsubscribe from Grype events", err)
 		}
-		grype.SetBus(nil)
+		// Not SetBus(nil): Grype keeps it as a non-nil interface holding a
+		// nil *Bus, and the next match publishes to it and panics.
+		grype.SetBus(partybus.NewBus())
 	}
 }

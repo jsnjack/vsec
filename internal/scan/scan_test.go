@@ -2,6 +2,7 @@ package scan
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,34 @@ func TestCheckFresh(t *testing.T) {
 				t.Errorf("stale Fedora %v, want %v", stale, tt.wantStale)
 			}
 		})
+	}
+}
+
+// A scan updates the data when the last update is older than max_age, and
+// when a source the scan would refuse could not be refreshed, but not for a
+// Fedora release that only warns.
+func TestUpdateReason(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	fresh := []store.SourceState{{Name: "grype-db", CheckedAt: now.Add(-time.Hour)}, {Name: "govulndb", CheckedAt: now.Add(-time.Hour)}}
+	tests := []struct {
+		name string
+		snap *store.Snapshot
+		want string
+	}{
+		{"no data", nil, "no vulnerability data yet"},
+		{"fresh", &store.Snapshot{Time: now.Add(-time.Hour), Sources: fresh}, ""},
+		{"updated too long ago", &store.Snapshot{Time: now.Add(-4*time.Hour - 30*time.Minute), Sources: fresh}, "last updated 4h30m ago"},
+		{"updated whole hours ago", &store.Snapshot{Time: now.Add(-5 * time.Hour), Sources: fresh}, "last updated 5h ago"},
+		{"a source the last update could not refresh", &store.Snapshot{Time: now.Add(-time.Hour),
+			Sources: []store.SourceState{fresh[0], {Name: "govulndb", CheckedAt: now.Add(-5 * time.Hour)}}}, "govulndb (5h0m0s old)"},
+		{"a Fedora release the last update could not refresh", &store.Snapshot{Time: now.Add(-time.Hour),
+			Sources: append(slices.Clone(fresh), store.SourceState{Name: "fedora-41", CheckedAt: now.Add(-50 * time.Hour)})}, ""},
+	}
+	for _, tt := range tests {
+		got := UpdateReason(tt.snap, 4*time.Hour, now)
+		if tt.want == "" && got != "" || tt.want != "" && !strings.Contains(got, tt.want) {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }
 

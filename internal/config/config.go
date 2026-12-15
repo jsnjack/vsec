@@ -152,7 +152,7 @@ func (c *Config) applyDefaults() error {
 	}
 	c.Archive = archive
 	if c.MaxAge == 0 {
-		c.MaxAge = Duration(36 * time.Hour)
+		c.MaxAge = Duration(4 * time.Hour)
 	}
 	if c.MaxAge < 0 {
 		return fmt.Errorf("max_age %s is negative", time.Duration(c.MaxAge))

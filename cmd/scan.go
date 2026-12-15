@@ -125,7 +125,7 @@ func runScan(ctx context.Context, inputs []string, o output, as string, ecosyste
 			return fail(d, "Scan", fmt.Errorf("--as cannot save the host (%s): it changes with every upgrade; scan it without --as", input))
 		}
 	}
-	data, err := scan.OpenData(ctx, env)
+	data, err := openData(ctx, env, d)
 	if err != nil {
 		return fail(d, "Scan", err)
 	}

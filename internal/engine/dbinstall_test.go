@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anchore/grype/grype"
 	v6 "github.com/anchore/grype/grype/db/v6"
 	v6dist "github.com/anchore/grype/grype/db/v6/distribution"
+	"github.com/anchore/grype/grype/pkg"
 	"github.com/wagoodman/go-progress"
 
 	"github.com/jsnjack/vsec/internal/datasync"
@@ -289,3 +291,20 @@ func TestProbesCoverRequiredProviders(t *testing.T) {
 		}
 	}
 }
+
+// A scan that updates the data first matches in the same process, after the
+// update watched Grype's download on its event bus: matching must not
+// publish to a bus the update left nil.
+func TestMatchAfterWatchingDownload(t *testing.T) {
+	stop := watchDownload(t.Context(), nopProgress{})
+	stop()
+	m := grype.VulnerabilityMatcher{}
+	if _, _, err := m.FindMatchesContext(t.Context(), nil, pkg.Context{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type nopProgress struct{}
+
+func (nopProgress) Status(string)             {}
+func (nopProgress) Progress(int, int, string) {}

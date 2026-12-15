@@ -157,12 +157,15 @@ and the installed one stays in use.
 
 ## Freshness
 
-- `scan` and `rescan` refuse to work when the Grype or Go database was never
-  updated or was last updated successfully more than `max_age` ago (default
-  36 hours; [config.md](config.md)), and when the Grype database itself was
-  built more than 5 days ago, Grype's own limit. A source that fails keeps the
-  time of its last successful update. The error names the stale source and
-  ends with `Fix: run vsec update`.
+- `scan`, `diff`, `explain` and `rescan` first update data older than
+  `max_age` (default 4 hours; [config.md](config.md);
+  [update.md](update.md#updates-before-a-scan)). They refuse to work when a
+  source other than a Fedora release (the Grype and Go databases, the tracker
+  bugs) still was never updated or was last updated successfully more than
+  `max_age` ago, and when the Grype database itself was built more than 5
+  days ago, Grype's own limit. A source that fails keeps the time of its last
+  successful update. The error names the stale source and ends with
+  `Fix: run vsec update`.
 - A Fedora release that is stale or was never synced does not stop a scan,
   because it matters only to images of that release. Those images get a
   warning: stale data is still used, and a release without data falls back to

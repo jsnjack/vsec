@@ -71,7 +71,7 @@ func runDiff(ctx context.Context, inputA, inputB string, o output) error {
 			return fail(d, "Diff", err)
 		}
 	}
-	data, err := scan.OpenData(ctx, env)
+	data, err := openData(ctx, env, d)
 	if err != nil {
 		return fail(d, "Diff", err)
 	}
