@@ -458,8 +458,8 @@ func DiffHTML(w io.Writer, d Diff, a, b []findings.Finding, p Page) error {
 	out.Notes = append(slices.Clone(d.A.Notes), d.B.Notes...)
 	out.Diff = &pageDiff{A: pageSide{d.A.Title, d.A.Details}, B: pageSide{d.B.Title, d.B.Details}, Matched: d.Matched, Fixed: fixed, New: added, Open: open}
 	out.Rows = []pageRow{}
-	// The fix plan and the Packages section belong to one scan's page.
-	out.Plan, out.NoFix, out.Packages = nil, nil, nil
+	// The No fix yet and Packages sections belong to one scan's page.
+	out.NoFix, out.Packages = nil, nil
 	var rowsA, rowsB []pageRow
 	for _, c := range d.Changes {
 		from := pb.Rows
@@ -468,7 +468,7 @@ func DiffHTML(w io.Writer, d Diff, a, b []findings.Finding, p Page) error {
 		}
 		r := from[c.row]
 		r.Change, r.Versions, r.Note = c.Kind, c.versions(), c.Note
-		r.Plan, r.NoFix = nil, nil
+		r.NoFix = nil
 		out.Rows = append(out.Rows, r)
 		if c.fromA {
 			rowsA = append(rowsA, r)

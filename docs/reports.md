@@ -125,9 +125,9 @@ vsec report shop@v1.4.2 --ecosystem go,python
   summary and the `result=` line (`ecosystems=rpm hidden_open=412`), so a
   filtered report never looks complete.
 - The HTML report holds every row and opens with those ecosystems selected
-  in its Ecosystem filter; Clear filters shows the others. Its cards, fix
-  plan, risk map and Where table count the ecosystems the filter shows, so
-  they open with the result line's numbers.
+  in its Ecosystem filter; Clear filters shows the others. Its cards,
+  risk map and Where table count the ecosystems the filter shows, so they open
+  with the result line's numbers.
 - The names are those of the ecosystem column: `rpm`, `python`, `npm`, `go`,
   `go-stdlib` and the others in [inventory.md](inventory.md), or a Syft
   package type such as `terraform`. `go` includes `go-stdlib`. Several are
@@ -254,24 +254,22 @@ keep the page and still see the table, write it to a file with `-o`
 
 The page is for security engineers deciding what to fix first. From the top:
 
-- Cards: Fixable, with the number of changes that fix them and the goal 0;
-  No fix yet; Overdue (with deadlines); and Not affected, each with its rows
-  by severity. A click shows a card's rows in the table.
-- Fix plan: the changes of the terminal's layout, with the command that makes
-  each one and a copy button. A Go toolchain, an RPM the product builds and
-  a rebuild have no single command, so they say what to do, and so does a
-  change another package holds back. Under the change stands which packages
-  need the one it upgrades. A click shows the vulnerabilities a change fixes.
+- Cards: Fixable, with the goal 0; No fix yet; Overdue (with deadlines); and
+  Not affected, each with its rows by severity. A click shows a card's rows in
+  the table.
 - A risk map: the rows of the chosen status by severity and probability
   (likely, possible, unlikely, not scored; [matching.md](matching.md#risk)),
   so the fixable ones unless another status is chosen. A click on a cell
   shows its rows.
-- The table of vulnerabilities, which opens with the fixable ones.
+- The table of vulnerabilities, which opens with the fixable ones. The page
+  has no fix plan: an opened row says how to fix it, which packages need the
+  one to upgrade and which of them hold it back. The terminal, the CI summary
+  and the JSON group the rows by change.
 - No fix yet: the packages that wait for a fix, and for what. A click shows
   their vulnerabilities.
 - Where, Packages, Scanned and How to read this page, described below.
 
-Cards, plan, statuses, chips and risk map all count table rows, so each number
+Cards, statuses, chips and risk map all count table rows, so each number
 matches the rows a click shows. They count the ecosystems the Ecosystem
 filter shows, and change with it.
 

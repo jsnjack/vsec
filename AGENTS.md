@@ -277,8 +277,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   and Where row of the page agree; only the `result=` line adds `found`, how
   often the open ones occur across locations.
 - Every output leads with Fixable, the open vulnerabilities the product can
-  fix now and the number to keep at 0, grouped by the change that fixes them
-  (`report.planOf`); No fix yet is the rest of Open. The result is a warning
+  fix now and the number to keep at 0, grouped by change (`report.planOf`)
+  except on the page; No fix yet is the rest of Open. The result is a warning
   only while something is fixable: most open ones wait for a distribution,
   and a warning nobody can clear is ignored.
 - Coding agents get `--format json` and the loop in `vsec --help`, no MCP

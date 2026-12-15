@@ -735,7 +735,7 @@ func Terminal(w io.Writer, color bool, width int, h Header, list []findings.Find
 	writeScanned(&b, p, h)
 	vs := vulnerabilities(list)
 	pl := planOf(vs, list)
-	pl.readNeeds(vs, list, h.Packages)
+	pl.readNeeds(vs, list, needsIn(h.Packages))
 	writePlan(&b, p, vs, pl)
 	writeNotCounted(&b, p, vs)
 	b.WriteString("\n" + resultLine(p, h, Count(list)) + "\n")
@@ -1254,7 +1254,7 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 	}
 	vs := vulnerabilities(list)
 	pl := planOf(vs, list)
-	pl.readNeeds(vs, list, h.Packages)
+	pl.readNeeds(vs, list, needsIn(h.Packages))
 	fmt.Fprintf(&b, "**Fixable: %s**", display.Count(c.Fixable))
 	if c.Fixable > 0 {
 		fmt.Fprintf(&b, " by %s", display.Plural(c.Changes, "changes"))
@@ -1341,7 +1341,7 @@ func Markdown(w io.Writer, h Header, list []findings.Finding) error {
 				break
 			}
 			title := mdEscape(ch.title())
-			for _, held := range ch.heldBack() {
+			for _, held := range heldBack(ch.neededBy) {
 				title += "<br>" + mdEscape(held)
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", title, ch.step, display.Count(len(ch.rows)),

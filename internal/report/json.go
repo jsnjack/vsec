@@ -85,7 +85,7 @@ func JSON(w io.Writer, h Header, list []findings.Finding) error {
 	h, list = cleanHeader(h), cleanFindings(list)
 	vs := vulnerabilities(list)
 	p := planOf(vs, list)
-	p.readNeeds(vs, list, h.Packages)
+	p.readNeeds(vs, list, needsIn(h.Packages))
 	c := Count(list)
 	var b bytes.Buffer
 	b.WriteString("{\n")

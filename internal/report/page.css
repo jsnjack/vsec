@@ -365,17 +365,16 @@ footer { color: var(--faint); font-size: 12px; padding-top: 6px; padding-bottom:
   .findings-panel { min-height: 0 !important; }
 }
 
-/* The fix plan and the packages with no fix yet. */
+/* The cards, the risk map and the packages with no fix yet. */
 .risk-panel { padding: 14px 18px 18px; }
 .riskmap .label { color: var(--muted); font-size: 12.5px; font-weight: 600; }
 button.card { text-align: left; font: inherit; color: inherit; }
 .card .legend span { margin-right: 12px; }
 .card .legend b { margin-left: 5px; }
-table.plan td { vertical-align: top; }
-table.plan .change-name { font-weight: 600; max-width: 460px; overflow-wrap: anywhere; }
-table.plan .change-name .ver, table.plan .change-name .also { font-weight: 400; }
-table.plan .cmd { margin: 0; }
-table.plan .worst { white-space: nowrap; }
-.held, table.plan .change-name .held { color: var(--high-ink); }
+table.waiting td { vertical-align: top; }
+table.waiting .name { font-weight: 600; max-width: 460px; overflow-wrap: anywhere; }
+table.waiting .name .ver, table.waiting .name .also { font-weight: 400; }
+table.waiting .worst { white-space: nowrap; }
+.held { color: var(--high-ink); }
 .riskmap .heat { width: 100%; max-width: 960px; table-layout: fixed; }
 .riskmap .heat th:first-child { width: 110px; }

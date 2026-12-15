@@ -16,17 +16,6 @@
 </header>
 <main>
   <section id="summary" class="cards" aria-label="Summary"></section>
-  <section id="plan-panel" class="panel" hidden>
-    <details id="plan-box" open>
-      <summary><h2>Fix plan</h2><span id="plan-hint" class="muted"></span></summary>
-      <div class="table-wrap">
-        <table id="plan" class="grid compact plan">
-          <thead><tr><th>Change</th><th title="How far the version moves: a major version may need code changes">Step</th><th class="num">Fixes</th><th>Worst</th><th>Found in</th><th>How</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </details>
-  </section>
   <section id="risk-panel" class="panel risk-panel" hidden></section>
   <section id="findings-panel" class="panel findings-panel" aria-label="Findings">
     <div class="toolbar">
@@ -76,7 +65,7 @@
     <details id="nofix-box">
       <summary><h2>No fix yet</h2><span id="nofix-hint" class="muted"></span></summary>
       <div class="table-wrap">
-        <table id="nofix" class="grid compact plan">
+        <table id="nofix" class="grid compact waiting">
           <thead><tr><th>Package</th><th>Waits for</th><th class="num">Vulnerabilities</th><th>Worst</th><th>Found in</th></tr></thead>
           <tbody></tbody>
         </table>

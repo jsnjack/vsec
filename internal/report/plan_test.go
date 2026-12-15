@@ -100,7 +100,8 @@ func TestPlanNeeds(t *testing.T) {
 	f := func(location, pkg, version, id, fixed string) findings.Finding {
 		return findings.Finding{Location: location, Ecosystem: "python", Package: pkg, Version: version, ID: id, Severity: findings.High, Shipped: true, FixState: findings.FixAvailable, FixedIn: fixed}
 	}
-	list := []findings.Finding{f("web", "core-lib", "1.2.0", "CVE-2026-1", "2.4.0"), f("web", "soupsieve", "2.5", "CVE-2026-2", "4.0.0"), f("web", "tomli", "1.0", "CVE-2026-3", "2.0")}
+	list := []findings.Finding{f("web", "core-lib", "1.2.0", "CVE-2026-1", "2.4.0"), f("web", "soupsieve", "2.5", "CVE-2026-2", "4.0.0"), f("web", "tomli", "1.0", "CVE-2026-3", "2.0"),
+		f("web", "core-lib", "1.2.0", "CVE-2026-4", "1.2.9")}
 	needed := func(location, pkg, version string, by ...inventory.Need) Installed {
 		return Installed{Location: location, Ecosystem: "python", Name: pkg, Version: version, NeededBy: by}
 	}
@@ -150,10 +151,11 @@ func TestPlanNeeds(t *testing.T) {
 	if s := b.String(); strings.Count(s, "<br>"+held) != 1 {
 		t.Errorf("summary: want only core-lib held back:\n%s", s)
 	}
-	d := pageDataOf(h, list, Page{})
-	for _, c := range d.Plan {
-		if (len(c.HeldBy) == 1) != (c.Package == "core-lib") || len(c.NeededBy) != len(want[c.Package]) {
-			t.Errorf("page: %s held by %v, needed by %v", c.Package, c.HeldBy, c.NeededBy)
+	// A row of the page goes by its own fixed version: the range allows 1.2.9,
+	// which fixes CVE-2026-4, but not the change's 2.4.0.
+	for _, r := range pageDataOf(h, list, Page{}).Rows {
+		if (len(r.HeldBy) == 1) != (r.ID == "CVE-2026-1") || len(r.NeededBy) != len(want[r.Package]) {
+			t.Errorf("page: %s of %s held by %v, needed by %v", r.ID, r.Package, r.HeldBy, r.NeededBy)
 		}
 	}
 }

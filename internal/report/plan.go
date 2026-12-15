@@ -49,11 +49,11 @@ type dependent struct {
 // holds reports whether the change fails unless d is upgraded with it.
 func (d dependent) holds() bool { return d.known && !d.allows }
 
-// heldBack says which packages do not allow the version the change moves to,
+// heldBack says which of ds do not allow the version the package moves to,
 // one line each.
-func (c change) heldBack() []string {
+func heldBack(ds []dependent) []string {
 	var out []string
-	for _, d := range c.neededBy {
+	for _, d := range ds {
 		if d.holds() {
 			out = append(out, "held back by "+d.pkg+" "+d.version+", which needs "+d.requires)
 		}
@@ -61,55 +61,66 @@ func (c change) heldBack() []string {
 	return out
 }
 
-// readNeeds fills in which packages need the one each change upgrades, from
-// pkgs, the packages the scan read. An upgrade another package's range does
-// not allow fails, or leaves the old copy in place, until that one moves too.
-func (p plan) readNeeds(vs []row, list []findings.Finding, pkgs []Installed) {
-	key := func(location, ecosystem, name, version string) string {
-		return location + "\x00" + ecosystem + "\x00" + name + "\x00" + version
+// readNeeds fills in which packages need the one each change upgrades. An
+// upgrade another package's range does not allow fails, or leaves the old
+// copy in place, until that one moves too.
+func (p plan) readNeeds(vs []row, list []findings.Finding, needs needs) {
+	for k := range p.changes {
+		if c := &p.changes[k]; c.step != routeRebuild && c.rpm == "" {
+			c.neededBy = needs.of(vs, c.rows, list, c.to)
+		}
 	}
-	needs := map[string][]inventory.Need{}
+}
+
+// needs holds which packages need each package a scan read: see needKey.
+type needs map[string][]inventory.Need
+
+func needKey(location, ecosystem, name, version string) string {
+	return strings.Join([]string{clean(location), ecosystem, clean(name), clean(version)}, "\x00")
+}
+
+func needsIn(pkgs []Installed) needs {
+	out := needs{}
 	for _, i := range pkgs {
 		if len(i.NeededBy) > 0 {
-			k := key(clean(i.Location), i.Ecosystem, clean(i.Name), clean(i.Version))
-			needs[k] = append(needs[k], i.NeededBy...)
+			k := needKey(i.Location, i.Ecosystem, i.Name, i.Version)
+			out[k] = append(out[k], i.NeededBy...)
 		}
 	}
-	if len(needs) == 0 {
-		return
-	}
-	for k := range p.changes {
-		c := &p.changes[k]
-		if c.step == routeRebuild || c.rpm != "" {
-			continue
-		}
-		for _, i := range c.rows {
-			for _, m := range vs[i].members {
-				f := list[m]
-				if !isOpen(f) {
-					continue
+	return out
+}
+
+// of gives the packages that need the package of rows, indexes in vs, where
+// its open findings are, those that do not allow the version to first.
+func (ns needs) of(vs []row, rows []int, list []findings.Finding, to string) []dependent {
+	var out []dependent
+	for _, i := range rows {
+		for _, m := range vs[i].members {
+			f := list[m]
+			if !isOpen(f) {
+				continue
+			}
+			for _, n := range ns[needKey(f.Location, f.Ecosystem, f.Package, f.Version)] {
+				d := dependent{pkg: clean(n.Name), version: clean(n.Version), requires: clean(n.Requires), marker: clean(n.Marker)}
+				if n.Marker == "" {
+					d.allows, d.known = ranges.Allows(f.Ecosystem, n.Requires, to)
 				}
-				for _, n := range needs[key(clean(f.Location), f.Ecosystem, clean(f.Package), clean(f.Version))] {
-					d := dependent{pkg: clean(n.Name), version: clean(n.Version), requires: clean(n.Requires), marker: clean(n.Marker)}
-					if n.Marker == "" {
-						d.allows, d.known = ranges.Allows(c.ecosystem, n.Requires, c.to)
-					}
-					if !slices.Contains(c.neededBy, d) {
-						c.neededBy = append(c.neededBy, d)
-					}
+				if !slices.Contains(out, d) {
+					out = append(out, d)
 				}
 			}
 		}
-		slices.SortFunc(c.neededBy, func(a, b dependent) int {
-			if a.holds() != b.holds() {
-				if a.holds() {
-					return -1
-				}
-				return 1
-			}
-			return cmp.Or(strings.Compare(a.pkg, b.pkg), compareVersions(a.version, b.version), strings.Compare(a.requires, b.requires))
-		})
 	}
+	slices.SortFunc(out, func(a, b dependent) int {
+		if a.holds() != b.holds() {
+			if a.holds() {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(strings.Compare(a.pkg, b.pkg), compareVersions(a.version, b.version), strings.Compare(a.requires, b.requires))
+	})
+	return out
 }
 
 // title names the change: "golang.org/x/net v0.59.0 → v0.64.0".
@@ -414,7 +425,7 @@ func writePlan(b *strings.Builder, p painter, vs []row, pl plan) {
 		for i, c := range pl.changes {
 			b.WriteString("    " + pad(titles[i], titleW) + "  " + pad(c.step, 7) + "  " + padLeft(display.Count(len(c.rows)), 5) + "  " +
 				groupLine(p, vs, c.rows, c.ecosystem) + "\n")
-			for _, h := range c.heldBack() {
+			for _, h := range heldBack(c.neededBy) {
 				b.WriteString("      " + p.paint(ansiYellow, h) + "\n")
 			}
 		}

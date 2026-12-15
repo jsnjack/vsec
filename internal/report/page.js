@@ -545,14 +545,14 @@
       return b;
     };
     const fixable = shown.filter((r) => stateIs(r, "fixable")), noFix = shown.filter((r) => stateIs(r, "no-fix"));
-    const exploited = (rs) => { const n = rs.filter((r) => r.kev).length; return n ? " · " + fmt(n) + " known exploited" : ""; };
-    const changes = new Set(fixable.map((r) => r.plan)).size;
+    const exploited = (rs) => { const n = rs.filter((r) => r.kev).length; return n ? fmt(n) + " known exploited" : ""; };
     const packages = new Set(noFix.map((r) => r.nofix)).size;
     const spots = new Set(fixable.flatMap((r) => r.locations)).size;
-    const where = D.unit && spots ? " · in " + plural(spots, D.unit.replace(/s$/, ""), D.unit) : "";
+    const where = D.unit && spots ? "in " + plural(spots, D.unit.replace(/s$/, ""), D.unit) : "";
+    const hint = (...parts) => parts.filter(Boolean).join(" · ");
     const list = [
-      card("Fixable", fixable.length, fixable.length ? "by " + plural(changes, "change", "changes") + exploited(fixable) + where + ". Goal: 0" : "Nothing to fix now. Goal: 0", "main" + (fixable.length ? "" : " good"), "fixable", fixable),
-      card("No fix yet", noFix.length, noFix.length ? "in " + plural(packages, "package", "packages") + ", waiting for a fix" + exploited(noFix) : "every open vulnerability has a fix", "", "no-fix", noFix)];
+      card("Fixable", fixable.length, fixable.length ? hint(exploited(fixable), where, "Goal: 0") : "Nothing to fix now. Goal: 0", "main" + (fixable.length ? "" : " good"), "fixable", fixable),
+      card("No fix yet", noFix.length, noFix.length ? hint("in " + plural(packages, "package", "packages") + ", waiting for a fix", exploited(noFix)) : "every open vulnerability has a fix", "", "no-fix", noFix)];
     if (hasDeadlines) {
       const b = el("button", { class: "card " + (c.overdue ? "overdue" : "zero"), title: "Open past the deadline for their severity", onclick: changed(() => { state.overdue = !state.overdue; if (state.overdue) state.state = "open"; }) },
         el("span", { class: "label", text: "Overdue" }), el("span", { class: "value", text: fmt(c.overdue) }), el("span", { class: "hint", text: "open past the deadline for their severity" }));
@@ -562,7 +562,7 @@
     list.push(card("Not affected", c.not_present + (c.rejected || 0), notAffectedHint(c), "", "not-affected", shown.filter((r) => r.state === "not-affected")));
     $("summary").style.setProperty("--n", list.length - 1);
     $("summary").replaceChildren(...list);
-    renderPlan(shown);
+    renderNoFix(shown);
 
     if (placed.length > 1) {
       $("locations-panel").hidden = false;
@@ -863,68 +863,35 @@
     $("risk-panel").replaceChildren(box);
   }
 
-  // neededBy says which packages hold a change back, or else which need the
-  // package it upgrades.
-  function neededBy(c) {
-    if (c.held_by) return c.held_by.map((h) => el("span", { class: "also held", text: h }));
-    const by = c.needed_by || [];
-    if (!by.length) return [];
-    return [el("span", { class: "also", title: by.join("\n"), text: "needed by " + by.slice(0, 2).join(", ") + (by.length > 2 ? " and " + fmt(by.length - 2) + " more" : "") })];
-  }
-
-  // renderPlan fills the Fix plan and No fix yet sections from rs, the rows
-  // of the ecosystems the filter shows: one line per change or package, with
-  // how many vulnerabilities it fixes or holds, the worst of them and where.
-  function renderPlan(rs) {
-    const groups = (key) => {
-      const by = new Map();
-      for (const r of rs) {
-        if (r[key] === undefined) continue;
-        if (!by.has(r[key])) by.set(r[key], []);
-        by.get(r[key]).push(r);
-      }
-      return [...by.keys()].sort((a, b) => a - b).map((k) => [k, by.get(k)]);
-    };
-    const line = (mine, first, second, eco, last) => {
+  // renderNoFix fills the No fix yet section from rs, the rows of the
+  // ecosystems the filter shows: one line per package, with what its fix waits
+  // for, how many vulnerabilities it has, the worst of them and where.
+  function renderNoFix(rs) {
+    const by = new Map();
+    for (const r of rs) {
+      if (r.nofix === undefined) continue;
+      if (!by.has(r.nofix)) by.set(r.nofix, []);
+      by.get(r.nofix).push(r);
+    }
+    $("nofix-panel").hidden = !by.size;
+    $("nofix-hint").textContent = plural(by.size, "package", "packages") + "; a scan moves them to Fixable once their fix ships";
+    $("nofix").tBodies[0].replaceChildren(...[...by.keys()].sort((a, b) => a - b).map((k) => {
+      const w = D.nofix[k], mine = by.get(k);
       const worst = SEV.find((s) => mine.some((r) => r.severity === s));
-      const kev = mine.filter((r) => r.kev).length;
       const places = [...new Set(mine.flatMap((r) => r.locations))].map((n) => placeLabel[n] || n).sort();
       const where = !places.length ? "" : places.length <= 2 ? places.join(", ") : D.unit ? plural(places.length, D.unit.replace(/s$/, ""), D.unit) : plural(places.length, "location", "locations");
-      return el("tr", { class: "pick", title: mine.map((r) => r.id).join("\n") }, first, second,
+      const tr = el("tr", { class: "pick", title: mine.map((r) => r.id).join("\n") },
+        el("td", { class: "name" }, w.package + " ", el("span", { class: "ver", text: w.version }), w.packages ? el("span", { class: "also", text: "also " + w.packages.join(", ") }) : null),
+        el("td", { class: "muted", text: w.waits_for }),
         el("td", { class: "num", text: fmt(mine.length) }),
-        el("td", { class: "worst" }, pill(worst), kev ? el("span", { class: "badge kev", title: "In CISA's Known Exploited Vulnerabilities catalog", text: "KEV" }) : null),
-        el("td", { class: "muted", title: places.join("\n"), text: (eco ? eco + " · " : "") + where }), last || null);
-    };
-    const show = (status, q, fix) => () => {
-      const eco = state.eco;
-      state = Object.assign(defaults(), { state: status, q, fix, eco });
-      saveHash();
-      render();
-      $("findings-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-    };
-    const plan = groups("plan"), waiting = groups("nofix");
-    $("plan-panel").hidden = !plan.length;
-    $("plan-hint").textContent = plural(plan.length, "change", "changes") + ", known exploited and most severe first";
-    $("plan").tBodies[0].replaceChildren(...plan.map(([k, mine]) => {
-      const c = D.plan[k];
-      const held = (c.held_by || []).length > 0;
-      const how = c.step === "rebuild" ? "rebuild with today's updates"
-        : held ? "upgrade it together with what holds it back"
-        : c.rpm ? "rebuild the RPM " + c.rpm + " with it"
-        : c.package === "stdlib" ? "build with " + c.to + " or later"
-        : fixCommand({ ecosystem: c.ecosystem, package: c.package, fix_to: c.to, needed_by: c.needed_by });
-      const tr = line(mine, el("td", { class: "change-name" }, c.title, ...neededBy(c)), el("td", null, el("span", { class: "route route-" + c.step, title: ROUTE_HINT[c.step], text: ROUTE_LABEL[c.step] || c.step })),
-        c.step === "rebuild" ? "" : c.ecosystem, el("td", null, how ? (c.step === "rebuild" || held || c.rpm || c.package === "stdlib" ? el("span", { class: "muted", text: how }) : command(how)) : null));
-      tr.addEventListener("click", c.step === "rebuild" ? show("fixable", "", "rebuild") : show("fixable", "package:" + c.package.toLowerCase(), ""));
-      return tr;
-    }));
-    $("nofix-panel").hidden = !waiting.length;
-    $("nofix-hint").textContent = plural(waiting.length, "package", "packages") + "; a scan moves them to the fix plan once their fix ships";
-    $("nofix").tBodies[0].replaceChildren(...waiting.map(([k, mine]) => {
-      const w = D.nofix[k];
-      const tr = line(mine, el("td", { class: "change-name" }, w.package + " ", el("span", { class: "ver", text: w.version }), w.packages ? el("span", { class: "also", text: "also " + w.packages.join(", ") }) : null),
-        el("td", { class: "muted", text: w.waits_for }), w.ecosystem);
-      tr.addEventListener("click", show("no-fix", "package:" + w.package.toLowerCase() + " " + w.version.toLowerCase(), ""));
+        el("td", { class: "worst" }, pill(worst), mine.some((r) => r.kev) ? el("span", { class: "badge kev", title: "In CISA's Known Exploited Vulnerabilities catalog", text: "KEV" }) : null),
+        el("td", { class: "muted", title: places.join("\n"), text: w.ecosystem + " · " + where }));
+      tr.addEventListener("click", () => {
+        state = Object.assign(defaults(), { state: "no-fix", q: "package:" + w.package.toLowerCase() + " " + w.version.toLowerCase(), eco: state.eco });
+        saveHash();
+        render();
+        $("findings-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
       return tr;
     }));
   }
@@ -949,7 +916,7 @@
     add("Found in", "Where the scan found it, by kind. repo: the repository's lockfiles and go.mod files at the scanned commit, which is what the code requires, including packages that never reach an image. image: a container image from the registry, including the distribution's packages. file: a single file or SBOM. A release scan reads the repository and every image of the release; the Repo and Images chips show one side.");
     add("Probability", "EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.");
     if (!DIFF) {
-      add("Fixable", "Open vulnerabilities with a released fix the product can take: an upgrade of a package it pins, a newer Go, a rebuild of an RPM it builds itself, or a rebuild with the distribution's updates. This is the number to keep at 0. The Fix plan groups them by the change that fixes them; the version it names fixes all of them.");
+      add("Fixable", "Open vulnerabilities with a released fix the product can take: an upgrade of a package it pins, a newer Go, a rebuild of an RPM it builds itself, or a rebuild with the distribution's updates. This is the number to keep at 0. A click on a row shows how to fix it.");
       add("No fix yet", "The other open vulnerabilities: the distribution has not shipped a fix, an RPM bundles the package and waits for its update, or nobody has released one. They count as open, and a scan moves them to Fixable once their fix ships.");
     }
     if (!DIFF) add("Risk map", "The rows of the chosen status by severity and probability: " + (EPSS_OFF
@@ -1337,12 +1304,10 @@
         : [how + " ", el("code", { text: r.package + " " + r.fix_to })];
       out.push(el("p", null, ...what, r.advisory ? [" (", link(r.advisory), ")"] : null,
         r.fix_date ? el("span", { class: "muted", text: " · released " + r.fix_date + ", " + daysAgo(r.fix_date) }) : null));
-      const change = r.plan === undefined ? null : D.plan[r.plan];
-      const held = change && change.held_by;
-      if (held) out.push(el("p", { class: "note held", text: held.map((h) => h[0].toUpperCase() + h.slice(1)).join(". ") + ". Upgrade both together." }));
-      const cmd = held ? "" : fixCommand(Object.assign({}, r, { needed_by: change ? change.needed_by : [] }));
+      const held = r.held_by, cmd = held ? "" : fixCommand(r);
+      if (held) out.push(el("p", { class: "note held", text: held.map((h) => h[0].toUpperCase() + h.slice(1)).join(". ") + ". Upgrade them together." }));
       if (cmd) out.push(command(cmd));
-      if (!held && change && change.needed_by) out.push(el("p", { class: "note muted" }, ...neededBy(change)));
+      if (!held && r.needed_by) out.push(el("p", { class: "note muted", text: "Needed by " + r.needed_by.join(", ") + "." }));
       if (r.fix_route === "rebuild") {
         out.push(el("p", { class: "note muted", text: "Run it in the Containerfile, or rebuild on the current base image, which usually has the update. " +
           "An image someone else builds, such as an upstream release tag, never changes: move to a newer tag." }));
