@@ -511,6 +511,7 @@ func scanSBOM(ctx context.Context, env *Env, d *Data, path string) (*Outcome, er
 	}
 	u.From = report.SBOMFile
 	u.Unread = "an SBOM lists an RPM's files, not what is inside them"
+	u.ChangelogsUnread = "an SBOM holds no RPM changelogs"
 	task.Done("SBOM read from the file, not saved · "+display.Plural(len(u.Packages), "packages"), "sbom", report.SBOMFile, "packages", len(u.Packages))
 	out := &Outcome{Title: tildePath(path), Policy: env.Config.Policy(),
 		Roots: []report.Root{{Location: u.Location, Kind: u.Kind, Read: tildePath(path)}}}

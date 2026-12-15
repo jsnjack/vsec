@@ -52,7 +52,11 @@ line.
 - Status: "fixed in" names the version that fixes this vulnerability; "fix not
   released yet" means the only fix is a Go commit that no release contains (a
   pseudo-version, kept in the TSV); "no fix yet" adds "N won't fix" when the
-  distribution has decided not to fix some; "not affected" is govulncheck's
+  distribution has decided not to fix some; "no Fedora fix yet" is a CVE
+  that someone names for a Fedora RPM and no Fedora update for the release
+  fixes, with "fixed upstream in" the version NVD names
+  ([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)); the
+  TSV has `fix_state` `no-fix` with `data` `fedora` for it; "not affected" is govulncheck's
   finding that the vulnerable code is not used, "not shipped" a package
   only tests or development use, and "not used" a package on a host that
   nothing uses, such as a kernel that does not run

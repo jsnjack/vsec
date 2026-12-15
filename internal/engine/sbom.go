@@ -35,12 +35,13 @@ import (
 // SBOM is a Syft SBOM: what one directory, image or file contains.
 type SBOM struct {
 	s          *sbom.SBOM
-	changelogs map[string][]string   // CVE ids each RPM's changelog names, for the RPMs that own language packages
+	changelogs map[string][]string   // CVE ids each RPM's changelog names, for every RPM
 	thirdParty *inventory.ThirdParty // the RPMs the distribution did not build and what is inside them, when taken now
 }
 
-// Changelogs returns the CVE ids that each RPM's changelog names, for the RPMs
-// that own language packages, when the SBOM was taken now; nil for a saved one.
+// Changelogs returns the CVE ids that each RPM's changelog names, for every
+// RPM, when the SBOM was taken now; nil for a saved one or one read from a
+// file.
 func (s *SBOM) Changelogs() map[string][]string { return s.changelogs }
 
 // sbomConfig is Syft's default configuration with Grype's choices, except that Go

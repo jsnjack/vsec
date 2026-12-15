@@ -17,9 +17,10 @@ import (
 // Matcher matches installed RPMs against the Fedora advisory store. It loads a
 // release's builds once and reuses them for every image of a scan.
 type Matcher struct {
-	db    *sql.DB
-	mu    sync.Mutex
-	index map[int]map[string][]fix
+	db      *sql.DB
+	mu      sync.Mutex
+	index   map[int]map[string][]fix
+	unfixed unfixedData // what Unfixed reads once
 }
 
 // fix is one vulnerability id that one build fixes.

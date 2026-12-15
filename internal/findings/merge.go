@@ -23,6 +23,11 @@ type Input struct {
 	// build, in another (fedora.Matcher.FixedElsewhere).
 	FedoraFixed []Finding
 	Govuln      []Finding
+	// FedoraUnfixed are the vulnerabilities of installed RPMs that no
+	// Fedora update for the image's release fixes yet
+	// (fedora.Matcher.Unfixed). They are vsec's conclusion, not Fedora's
+	// data, so they decide nothing for the language packages RPMs own.
+	FedoraUnfixed []Finding
 	// ThirdParty are Grype's matches of software found inside RPMs the
 	// distribution did not build (ThirdPartyRPM): no distribution's data
 	// names those RPMs, so no rule for RPMs sets them aside.
@@ -79,6 +84,7 @@ func Merge(in Input) Result {
 	fedora := append([]Finding(nil), in.Fedora...)
 	res.CrossCheck = crossCheck(grypeRPM, fedora)
 	all = append(all, fedora...)
+	all = append(all, in.FedoraUnfixed...)
 	all = append(all, in.Govuln...)
 	all = append(all, in.ThirdParty...)
 	testOnly := map[string]bool{}

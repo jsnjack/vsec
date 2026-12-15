@@ -838,7 +838,7 @@
       td.append(el("span", { class: "status-fix" }, el("span", { class: "muted", text: "fixed in " }), el("span", { class: "v", text: r.fix_to })),
         el("span", { class: "route route-" + r.fix_route, title: ROUTE_HINT[r.fix_route], text: ROUTE_LABEL[r.fix_route] }));
       if (r.advisory) td.append(el("span", { class: "via muted" }, "via ", link(r.advisory)));
-    } else if (urgent(r) && (r.status.startsWith("no fix") || r.status.startsWith("won't fix"))) {
+    } else if (urgent(r) && (/^no (Fedora )?fix/.test(r.status) || r.status.startsWith("won't fix"))) {
       td.append(el("span", { class: "nofix", title: "No fixed version: mitigate the exposure, replace the package, or accept the risk with a reason" },
         r.status.startsWith("won't") ? "won't fix" : "no fix yet", el("span", { class: "nofix-do", text: "mitigate or replace" })));
     } else {
@@ -997,7 +997,7 @@
     return unpacked;
   }
 
-  const LOOKUP_VERDICTS = [["set aside", "In the affected range, but set aside"], ["fixed", "Outside the affected range"]];
+  const LOOKUP_VERDICTS = [["set aside", "In the affected range, but set aside"], ["cannot tell", "Cannot tell"], ["fixed", "Outside the affected range"]];
   const MAX_PLACES = 8;
 
   // placeList lists places as vsec explain does: all of them where the
@@ -1022,10 +1022,13 @@
     }
     const out = [];
     const aside = new Set(v.entries.filter((e) => e.verdict === "set aside").flatMap((e) => e.places));
+    const undecided = new Set(v.entries.filter((e) => e.verdict === "cannot tell").flatMap((e) => e.places));
     const named = new Set(v.entries.flatMap((e) => e.places));
     const others = v.ids.filter((i) => i.toUpperCase() !== id.toUpperCase());
-    out.push(el("b", { text: aside.size ? id + " is in the affected range in " + plural(aside.size, one, unit) + ", but a rule kept it out of the findings"
-      : id + " affects none of " + plural(l.places.length, one, unit) }));
+    out.push(el("b", { class: undecided.size && !aside.size ? "warn" : null,
+      text: aside.size ? id + " is in the affected range in " + plural(aside.size, one, unit) + ", but a rule kept it out of the findings"
+        : undecided.size ? "vsec cannot tell whether " + id + " affects " + plural(undecided.size, one, unit) + ": someone names it for a package they ship, but no data gives versions to compare"
+          : id + " affects none of " + plural(l.places.length, one, unit) }));
     if (others.length) out.push(el("p", { class: "muted", text: "also " + others.join(", ") }));
     for (const [verdict, title] of LOOKUP_VERDICTS) {
       const entries = v.entries.filter((e) => e.verdict === verdict);
@@ -1036,7 +1039,7 @@
         out.push(el("div", { class: "entry" },
           el("p", { class: "pkg", text: e.packages.join(", ") + " " + e.version }),
           ...e.lines.map((line) => el("p", { text: line })),
-          el("p", { class: "muted", text: placeList(e.places.map((i) => l.places[i]).sort(), verdict === "set aside") })));
+          el("p", { class: "muted", text: placeList(e.places.map((i) => l.places[i]).sort(), verdict !== "fixed") })));
       }
     }
     const clear = l.places.filter((_, i) => !named.has(i));
@@ -1044,7 +1047,7 @@
       out.push(el("h3", { text: "No package its records name · " + plural(clear.length, one, unit) }),
         el("div", { class: "entry" }, el("p", { class: "muted", text: placeList(clear, false) })));
     }
-    if (!aside.size) out.push(...thirdPartyNote(l));
+    if (!aside.size && !undecided.size) out.push(...thirdPartyNote(l));
     out.push(el("p", { class: "muted", text: "From the vulnerability data of " + l.data + ". vsec explain gives the same answer, with what the data names for other distributions and NVD's ranges:" }),
       ...explainCommands(id));
     return out;
@@ -1111,6 +1114,11 @@
       }
     } else if (r.status === "fix not released yet") {
       out.push(el("p", { text: "Fixed upstream in a commit that no release contains yet. Pin that commit, or wait for the release." }));
+    } else if (r.no_distro_fix) {
+      out.push(el("p", null, el("b", { text: "No Fedora update for this release fixes it yet. " }),
+        "Fedora's data names fixes only, so vsec concluded this: " + r.no_distro_fix + ", and the installed upstream version is in NVD's affected range."));
+      out.push(el("p", { text: urgent(r) ? "Until a Fedora update ships the fix: mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), or accept the risk with a reason; the next scan after the update shows the fixed build."
+        : "Watch for the Fedora update; the next scan after it shows the fixed build." }));
     } else {
       const wont = r.status.startsWith("won't");
       out.push(el("p", null, el("b", { text: wont ? "The vendor will not fix it. " : "No fixed version exists yet. " }),

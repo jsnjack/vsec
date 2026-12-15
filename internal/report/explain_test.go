@@ -44,6 +44,9 @@ func TestExplainVerdicts(t *testing.T) {
 	notPresent := findings.Finding{Location: "web", Ecosystem: "go-module", Package: "golang.org/x/net", Version: "v0.59.0", ID: "GO-2026-9", Aliases: []string{"CVE-2026-9"}, Shipped: true, Reachability: findings.ReachNotPresent}
 	other := findings.Finding{Location: "web", Ecosystem: "npm", Package: "qs", Version: "6.0.0", ID: "CVE-2026-1", Shipped: true}
 	vendored := findings.Finding{Location: "web", Ecosystem: "binary", Package: "zlib", Version: "1.2.11", ID: "CVE-2026-9"}
+	noFedoraFix := curl("web")
+	noFedoraFix.Shipped, noFedoraFix.FixState, noFedoraFix.Data = true, findings.FixNone, findings.DataFedora
+	noFedoraFix.NoDistroFix, noFedoraFix.FixedUpstream = "Fedora bug 1 is open", "8.19.0"
 	cases := []struct {
 		name    string
 		list    []findings.Finding
@@ -64,6 +67,10 @@ func TestExplainVerdicts(t *testing.T) {
 			VerdictSetAside, []string{findings.AsideGrypeFedora}, 1},
 		{"in range, reported by no matcher", nil, []findings.Record{grypeFedoraRecord("web", true)}, nil, VerdictSetAside, []string{"in the record's range, but no matcher reported it"}, 1},
 		{"set aside without a record", nil, nil, []findings.SetAside{{Finding: vendored, Reason: "Grype set it aside: a rule"}}, VerdictSetAside, []string{"Grype set it aside: a rule"}, 0},
+		// Fedora's data names fixes only; when no data gives versions, vsec
+		// cannot tell, and says so rather than outside the range.
+		{"no Fedora fix and no versions", nil, []findings.Record{{Finding: curl("web"), Source: "Fedora 44 updates", Undecided: true, Note: "none fixes it; Red Hat 10 names it"}}, nil, VerdictUndecided, nil, 1},
+		{"no Fedora fix, in NVD's range", []findings.Finding{noFedoraFix}, []findings.Record{{Finding: noFedoraFix, Source: "Fedora 44 updates", Range: "< 8.19.0", Affected: true}}, nil, VerdictOpen, []string{"no Fedora fix yet, fixed upstream in 8.19.0"}, 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -101,6 +108,8 @@ func TestExplainResult(t *testing.T) {
 			display.Warning, "CVE-2026-9 is open in 1 image of 3"},
 		{"set aside", Explanation{Found: true, Answers: []Answer{{Location: "web", Verdict: VerdictSetAside}}},
 			display.Warning, "CVE-2026-9 is in the affected range in 1 image, but a rule kept it out of the findings; see why above"},
+		{"cannot tell", Explanation{Found: true, Answers: []Answer{fixed, {Location: "web", Package: "gzip", Verdict: VerdictUndecided}, {Location: "api", Verdict: VerdictFixed}}},
+			display.Warning, "vsec cannot tell whether CVE-2026-9 affects 1 image of 2: someone names it for a package they ship, but no data gives versions to compare; see why above"},
 		{"unknown id", Explanation{Clear: []string{"web"}},
 			display.Warning, "CVE-2026-9 is in none of vsec's data of 2026-12-14 11:19 UTC: it may be newer than the data, or mistyped; vsec cannot tell"},
 		{"known without packages", Explanation{Found: true, Status: findings.StatusAnalyzing, Clear: []string{"web"}},

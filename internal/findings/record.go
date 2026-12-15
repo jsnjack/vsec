@@ -24,6 +24,11 @@ type Record struct {
 	// Note says how the record ties the vulnerability to a package when it
 	// gives no range, such as the RPM's changelog naming it.
 	Note string
+	// Undecided is set when the record ties the vulnerability to the package
+	// but no data gives versions to compare, as when Red Hat names it for a
+	// Fedora RPM's source package and NVD has not analysed it: vsec cannot
+	// tell.
+	Undecided bool
 }
 
 // SetAside is a match that a rule kept out of the findings, and why.

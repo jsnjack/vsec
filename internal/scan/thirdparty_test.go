@@ -49,9 +49,10 @@ func syftJSON(t *testing.T, rpms ...testRPM) []byte {
 
 var releaseRPM = testRPM{"fedora-release-common", "Fedora Project", []string{"/usr/lib/os-release"}}
 
-// An image saved before vsec read third-party RPMs gets the file once: at
-// once when its SBOM lists none, and from the image when it lists some.
-// Without the image, the inventory stays as it was, and the scan says why.
+// An image saved before vsec read third-party RPMs and every RPM's
+// changelog gets the files once: at once what needs no image, such as the
+// third-party file of an image whose SBOM lists none, and the rest from the
+// image. Without the image, the rest stays as it was, and the scan says why.
 func TestCompleteImage(t *testing.T) {
 	ctx := context.Background()
 	env := testEnv(t)
@@ -64,17 +65,34 @@ func TestCompleteImage(t *testing.T) {
 		return m
 	}
 
-	t.Run("no third-party RPMs: added without the image", func(t *testing.T) {
+	t.Run("no RPMs: both added without the image", func(t *testing.T) {
+		m, err := completeImage(ctx, env, save("0"), "r/web@sha256:0", nil, task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !m.Has(inventory.ThirdPartyFile) || !m.Has(inventory.ChangelogCVEsFile) || m.Unread != "" {
+			t.Fatalf("manifest = %+v", m)
+		}
+		u, err := unitFromManifest(m)
+		if err != nil || u.ChangelogsUnread != "" || len(u.Changelogs) != 0 {
+			t.Errorf("unit changelogs = %v, %q, %v", u.Changelogs, u.ChangelogsUnread, err)
+		}
+	})
+
+	t.Run("no third-party RPMs: the third-party file without the image", func(t *testing.T) {
 		m, err := completeImage(ctx, env, save("1", releaseRPM, testRPM{"bash", "Fedora Project", nil}), "r/web@sha256:1", nil, task)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !m.Has(inventory.ThirdPartyFile) || m.Unread != "" {
+		if !m.Has(inventory.ThirdPartyFile) || m.Has(inventory.ChangelogCVEsFile) || m.Unread != "no registry access" {
 			t.Fatalf("manifest = %+v", m)
 		}
 		u, err := unitFromManifest(m)
 		if err != nil || u.ThirdParty.Vendor != "Fedora Project" || len(u.ThirdParty.RPMs) != 0 || u.ThirdParty.Unread {
 			t.Errorf("unit third-party = %+v, %v", u.ThirdParty, err)
+		}
+		if u.ChangelogsUnread != "no registry access" {
+			t.Errorf("changelogs unread = %q, want no registry access", u.ChangelogsUnread)
 		}
 	})
 

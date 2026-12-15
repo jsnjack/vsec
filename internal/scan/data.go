@@ -157,10 +157,13 @@ type unit struct {
 	Vendored   []inventory.Package
 	NotShipped []string
 	TestOnly   []inventory.ModuleRef
-	Changelogs map[string][]string  // CVE ids that the changelog of each RPM that owns language packages names
-	ThirdParty inventory.ThirdParty // the RPMs the distribution did not build and what is inside them
-	Unread     string               // why what is inside them could not be read now, for an inventory saved before vsec read it
-	From       string               // where its SBOM came from when not saved: report.SBOMUnsaved, or report.SBOMFile for an SBOM given as the target
+	Changelogs map[string][]string // CVE ids that each RPM's changelog names
+	// ChangelogsUnread says why Changelogs lacks RPMs, as for an image saved
+	// before vsec read every RPM's changelog; "" when it has them all.
+	ChangelogsUnread string
+	ThirdParty       inventory.ThirdParty // the RPMs the distribution did not build and what is inside them
+	Unread           string               // why what is inside them could not be read now, for an inventory saved before vsec read it
+	From             string               // where its SBOM came from when not saved: report.SBOMUnsaved, or report.SBOMFile for an SBOM given as the target
 }
 
 // matched is the result of matching one unit.
@@ -219,10 +222,20 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 			in.FedoraFixed = append(in.FedoraFixed, elsewhere...)
 			changelog := changelogFixes(u.Changelogs)
 			in.FedoraFixed = append(in.FedoraFixed, changelog...)
+			unfixed, err := d.Fedora.Unfixed(ctx, release, u.Packages, u.Location, u.Changelogs, d.Grype)
+			if err != nil {
+				return out, err
+			}
+			in.FedoraUnfixed = unfixed.Findings
+			if n := len(unfixed.Findings); n > 0 && u.ChangelogsUnread != "" {
+				out.Warnings = append(out.Warnings, fmt.Sprintf("%s: %s with no Fedora %d fix yet are not checked against the RPMs' changelogs, which may name a fix, as %s",
+					u.Location, display.Plural(countIDs(unfixed.Findings), "vulnerabilities"), release, u.ChangelogsUnread))
+			}
 			if d.Evidence != nil {
 				out.Records = append(out.Records, keepRecords(res.Records(release), d.Evidence)...)
 				out.Records = append(out.Records, keepRecords(notedRecords(elsewhere, u.Packages, fedora.UpdatesSource(release), "Fedora's update of the same build for another release names it as fixed"), d.Evidence)...)
 				out.Records = append(out.Records, keepRecords(notedRecords(changelog, u.Packages, "the RPM's changelog", "the installed RPM's changelog names it as fixed"), d.Evidence)...)
+				out.Records = append(out.Records, keepRecords(unfixed.Records, d.Evidence)...)
 			}
 			if age := d.stale[release]; age != "" {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("Fedora %d data is %s: the last vsec update could not sync it, so the newest fixes may be missing", release, age))
@@ -491,8 +504,12 @@ func unitFromManifest(m *inventory.Manifest) (unit, error) {
 		}
 		u.GoFiles = append(u.GoFiles, goFile{File: filepath.Join(m.Dir, filepath.FromSlash(name)), Path: m.Binaries[name]})
 	}
-	if m.Has(inventory.ChangelogFile) {
-		data, err := m.File(inventory.ChangelogFile)
+	changelogs := inventory.ChangelogCVEsFile
+	if !m.Has(changelogs) {
+		changelogs, u.ChangelogsUnread = inventory.ChangelogFile, changelogsReason(m)
+	}
+	if m.Has(changelogs) {
+		data, err := m.File(changelogs)
 		if err != nil {
 			return u, err
 		}
@@ -550,6 +567,27 @@ func unreadReason(m *inventory.Manifest) string {
 		return "the image was saved before vsec read third-party RPMs; a scan of the image by its reference reads them once"
 	}
 	return "it was saved before vsec read third-party RPMs"
+}
+
+// changelogsReason says why a saved inventory has not every RPM's
+// changelog.
+func changelogsReason(m *inventory.Manifest) string {
+	switch {
+	case m.Unread != "":
+		return m.Unread
+	case m.Kind == inventory.KindImage:
+		return "the image was saved before vsec read every RPM's changelog; a scan of the image by its reference reads them once"
+	}
+	return "it was saved before vsec read every RPM's changelog"
+}
+
+// countIDs counts the vulnerabilities of fs: their distinct ids.
+func countIDs(fs []findings.Finding) int {
+	ids := map[string]bool{}
+	for _, f := range fs {
+		ids[f.ID] = true
+	}
+	return len(ids)
 }
 
 // toolVersions records which tools took an inventory.

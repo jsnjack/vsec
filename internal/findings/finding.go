@@ -100,9 +100,16 @@ type Finding struct {
 	Unused        string // why a package on a host is on disk but not used, such as a kernel that does not run; "" when it may be
 	KEV           bool   // in CISA's known exploited vulnerabilities list
 	EPSS          float64
-	Paths         []string  // files the package was found in
-	RPM           string    // the RPM that installs this language package at all its paths: only an update of that RPM fixes it
-	ThirdPartyRPM bool      // RPM is one the distribution did not build: a rebuild of it with the fixed release fixes it
+	Paths         []string // files the package was found in
+	RPM           string   // the RPM that installs this language package at all its paths: only an update of that RPM fixes it
+	ThirdPartyRPM bool     // RPM is one the distribution did not build: a rebuild of it with the fixed release fixes it
+	// NoDistroFix is set on an RPM's vulnerability that no update of its
+	// distribution release fixes yet: who names it for the RPM's source
+	// package, such as "Fedora 46 fixed it in openssl-4.0.4-1.fc46".
+	NoDistroFix string
+	// FixedUpstream is, with NoDistroFix, the upstream version that fixes
+	// it, from NVD's data; "" when NVD names none.
+	FixedUpstream string
 	FixDate       time.Time // when the fix was released; zero when unknown
 	Details       Details
 	GoReport      int // golang/vulndb issue the advisory was written from: GO-YYYY-<GoReport> is the same vulnerability

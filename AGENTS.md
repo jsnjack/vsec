@@ -64,7 +64,7 @@ internal/vendored/    Checks the [[vendored]] entries against Containerfiles.
 internal/discover/    Base images, manifests without lockfiles and unpinned requirements.
 internal/engine/      The only package that imports Grype, Syft and stereoscope.
 internal/govuln/      govulncheck in-process: binary extracts, source mode, the Go database mirror.
-internal/fedora/      Bodhi sync, Fedora advisory store, Fedora RPM matcher.
+internal/fedora/      Bodhi sync, Bugzilla trackers, Fedora advisory store, Fedora RPM matcher.
 internal/findings/    Merges matcher output: alias graph, filters, deduplication, labels.
 internal/datasync/    `update`: runs every data source in parallel and records a snapshot.
 internal/store/       SQLite: inventories index, data snapshots, findings history, Fedora data.
@@ -272,7 +272,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   `vsec report` uses them and rebuilds them only for releases saved before.
 - The rescan data key holds the version of every source and of the vsec that
   matches (`Snapshot.MatchedBy`), so an upgrade matches every inventory again.
-- `update` installs a Grype database into `grype/staging/`, checks its
+- `update` installs a Grype database into `grype/staging/` (Grype's
+  `curator.Update` deletes the installed one first), checks its
   providers and a few probe lookups, then moves the installed one to
   `grype/previous/6` and the new one into place; a failed check keeps the
   installed one and fails `update`. `grype/update.lock` allows one at a time.
@@ -308,16 +309,20 @@ vsec reads the logins `podman login` and `docker login` already saved.
 
 ## Gotchas
 
-- Bodhi's JSON API spends about 0.12 s on each update it returns (a page of
-  100 takes 12–25 s) and sometimes drops the connection, but parallel requests
-  scale: 8 pages took 19.9 seconds together. Keep the number of parallel
-  requests bounded and back off on 429 and 5xx. Its RSS feed
-  (`/rss/updates/`, same filters, up to 1,000 a page in 5 s) is 20 times faster
-  but has no type, epochs or bugs: use it only to find updates by their text.
+- Bodhi's JSON API takes 12–25 s for a page of 100 updates and sometimes
+  drops the connection, but parallel requests scale. Keep them bounded and
+  back off on 429 and 5xx. Its RSS feed is 20 times faster but has no type,
+  epochs or bugs ([data.md](docs/data.md)).
 - ELN images claim Fedora 42 in `/etc/os-release` but ship `.eln` builds.
   Decide the Fedora release from os-release and the RPM release tags together
   (`scan.fedoraRelease`), never from os-release alone.
-- Never call Bodhi during a scan; only `update` talks to it.
+- Never call Bodhi or Bugzilla during a scan; only `update` talks to them.
+- Fedora's data names fixes only, so Grype's CLI and Trivy miss what Fedora
+  has not fixed (97 CVEs on 24 images). `fedora.Matcher.Unfixed` takes them
+  from other releases' fixes, open Bugzilla trackers and Red Hat's data, and
+  compares versions only with NVD products named like the package: Red Hat
+  files Go's CVEs on skopeo, Bugzilla node-tar's on GNU tar. Anonymous
+  Bugzilla searches give 20 bugs at most; page with `limit` and `offset`.
 - Syft does not read `.gitignore`; pass git's ignored paths to it as
   exclusions. `git ls-files` does not descend into nested repositories
   (worktrees under `.claude/worktrees`, clones, submodules), so exclude those
@@ -335,9 +340,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   none). `findings.Merge` lets Fedora's data decide the ids it names for the
   RPM (`fedoraNamed`), also those another release names for the same build
   (`fedora.Matcher.FixedElsewhere`) or the RPM's changelog names
-  (`engine.rpmChangelogs`, saved as `rpm-changelogs.json`, as Syft reads no
-  changelogs), and the language advisories the rest; ownership goes by path,
-  not name and version.
+  (`engine.rpmChangelogs`; Syft reads none), and the language advisories
+  the rest; ownership goes by path, not name and version.
 - Grype leaves out Go advisories whose vulnerable package or function is not
   linked, without listing them as ignored. Customers' scanners still report
   them, so govulncheck must record them as "not affected".
@@ -411,11 +415,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - Findings from NVD data (`nvd:language:*`) are less precise than advisory
   data; label them.
 - Syft's `ExcludeBinaryPackagesWithFileOwnershipOverlap` re-hashes every file
-  relationship for each package it drops: on a host with 3,126 RPMs it took
-  40% of an 8-minute scan. `engine.CatalogHost` turns it off, and the kernel
-  module cataloguer too (10%), and `slimHost` drops the same duplicates with
-  one map lookup each: 52 seconds. Fedora's package notes in every ELF file
-  name the RPM again, 1,255 duplicates on that host.
+  relationship for each package it drops: 40% of an 8-minute host scan.
+  `engine.CatalogHost` turns it off, and the kernel module cataloguer too
+  (10%), and `slimHost` drops the same duplicates (the package notes in
+  every ELF file) with one map lookup each: 52 seconds.
 - RPMs list files through usrmerge symlinks (`/lib/modules/…/vmlinuz`), and
   Syft reports the real path (`/usr/lib/modules/…`). Compare RPM file paths
   only after resolving their directories (`engine.realDirs`).
@@ -448,8 +451,6 @@ vsec reads the logins `podman login` and `docker login` already saved.
   With CPEs on, the stock matcher gives a kernel image found as a file every
   Linux CVE in NVD (9,231 for one rescue kernel); `engine.matchable` leaves
   kernel images and modules out, as vsec does not match kernel images.
-- Grype's `curator.Update` deletes the installed database before renaming the
-  new one into place; vsec imports into a staging directory instead.
 - govulncheck 1.10 names the module of a binary's package by the first
   matching prefix in a map, so for nested modules (`go.opentelemetry.io/otel`
   and `…/otel/sdk`) it names either at random. `govuln.Parse` gives each

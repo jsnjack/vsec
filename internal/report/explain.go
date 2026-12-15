@@ -22,6 +22,7 @@ import (
 const (
 	VerdictOpen        = "open"         // reported and open
 	VerdictSetAside    = "set aside"    // in a record's range, but a rule kept it out of the findings
+	VerdictUndecided   = "cannot tell"  // a record ties it to the package, but no data gives versions to compare
 	VerdictNotAffected = "not affected" // reported, but its code is not used or its CVE was rejected
 	VerdictNotShipped  = "not shipped"  // reported in a package only tests or development use
 	VerdictNotUsed     = "not used"     // reported in a package on a host that nothing uses
@@ -31,7 +32,7 @@ const (
 
 // verdictRank orders verdicts from the worst: a place's verdict is that of
 // its worst package.
-var verdictRank = map[string]int{VerdictOpen: 0, VerdictSetAside: 1, VerdictNotAffected: 2, VerdictNotShipped: 3, VerdictNotUsed: 4, VerdictFixed: 5, VerdictNotNamed: 6}
+var verdictRank = map[string]int{VerdictOpen: 0, VerdictSetAside: 1, VerdictUndecided: 2, VerdictNotAffected: 3, VerdictNotShipped: 4, VerdictNotUsed: 5, VerdictFixed: 6, VerdictNotNamed: 7}
 
 // Explanation answers whether one vulnerability affects each place a scan
 // read, and why: from the findings, the records of the data that name the
@@ -133,12 +134,17 @@ func Explain(keep func(ids []string) bool, places []string, list []findings.Find
 		case len(e.rs) > 0:
 			a.Records, a.Checks = deciding(e.rs)
 			a.Verdict = VerdictFixed
-			if slices.ContainsFunc(a.Records[:a.Checks], func(r findings.Record) bool { return r.Affected }) {
+			switch decide := a.Records[:a.Checks]; {
+			case slices.ContainsFunc(decide, func(r findings.Record) bool { return r.Affected }):
 				a.Verdict = VerdictSetAside
 				a.Why = uniqueSorted(e.aside)
 				if len(a.Why) == 0 {
 					a.Why = []string{"in the record's range, but no matcher reported it"}
 				}
+			case slices.ContainsFunc(decide, func(r findings.Record) bool { return r.Undecided }):
+				// Fedora's data names fixes only, and NVD gives no versions:
+				// vsec cannot tell (fedora.Matcher.Unfixed).
+				a.Verdict = VerdictUndecided
 			}
 		default:
 			// A match set aside without its record, as for a vendored
@@ -265,6 +271,9 @@ func ExplainResult(e Explanation) (display.Mark, string) {
 		return display.Warning, e.ID + " is open in " + where(counts[VerdictOpen]) + " of " + display.Count(n)
 	case counts[VerdictSetAside] > 0:
 		return display.Warning, e.ID + " is in the affected range in " + where(counts[VerdictSetAside]) + ", but a rule kept it out of the findings; see why above"
+	case counts[VerdictUndecided] > 0:
+		return display.Warning, "vsec cannot tell whether " + e.ID + " affects " + where(counts[VerdictUndecided]) + " of " + display.Count(n) +
+			": someone names it for a package they ship, but no data gives versions to compare; see why above"
 	case !e.Found:
 		return display.Warning, e.ID + " is in none of vsec's data of " + e.Data.UTC().Format("2006-01-02 15:04 UTC") + ": it may be newer than the data, or mistyped; vsec cannot tell"
 	case len(e.Answers) == 0 && len(e.Named) == 0:
@@ -492,6 +501,7 @@ func displayRange(r string) string {
 var verdictTitles = map[string]string{
 	VerdictOpen:        "Open",
 	VerdictSetAside:    "In the affected range, set aside by a rule",
+	VerdictUndecided:   "Cannot tell",
 	VerdictNotAffected: "Not affected",
 	VerdictNotShipped:  "Not shipped",
 	VerdictNotUsed:     "Not used",
@@ -537,7 +547,7 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 	}
 	b.WriteString(line + "\n")
 	groups := groupAnswers(e.Answers)
-	for _, v := range []string{VerdictOpen, VerdictSetAside, VerdictNotAffected, VerdictNotShipped, VerdictNotUsed, VerdictFixed} {
+	for _, v := range []string{VerdictOpen, VerdictSetAside, VerdictUndecided, VerdictNotAffected, VerdictNotShipped, VerdictNotUsed, VerdictFixed} {
 		var section []*answerGroup
 		places := map[string]bool{}
 		for _, g := range groups {
@@ -552,7 +562,7 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 			continue
 		}
 		title := p.paint(ansiBold, verdictTitles[v])
-		if v == VerdictOpen || v == VerdictSetAside {
+		if v == VerdictOpen || v == VerdictSetAside || v == VerdictUndecided {
 			title = p.paint(ansiYellow, verdictTitles[v])
 		}
 		b.WriteString("\n  " + title + p.paint(ansiDim, " · "+placesText(len(places), e.Header.Unit)) + "\n")
@@ -562,7 +572,7 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 			for _, l := range g.lines {
 				b.WriteString("      " + l + "\n")
 			}
-			writeWrapped(&b, p, placeList(g.places, v == VerdictOpen || v == VerdictSetAside, e.Header.Unit), width)
+			writeWrapped(&b, p, placeList(g.places, v == VerdictOpen || v == VerdictSetAside || v == VerdictUndecided, e.Header.Unit), width)
 		}
 	}
 	if len(e.Clear) > 0 && (len(e.Answers) > 0 || len(e.Named) > 0) {

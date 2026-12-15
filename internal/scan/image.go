@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -101,14 +102,16 @@ func fetchImage(ctx context.Context, env *Env, ref, name string, task *display.T
 }
 
 // completeImage adds to an image inventory saved by an earlier vsec what
-// this one takes too: the RPMs the distribution did not build and what is
-// inside them. The SBOM lists the RPMs; what is inside is read from the
-// image, from the registry and the layer cache, only when there are any.
-// An image the registry no longer has keeps its inventory as it was, with
+// this one takes too: the RPMs the distribution did not build with what is
+// inside them, and the CVE ids every RPM's changelog names. They are read
+// from the image, from the registry and the layer cache, only when the SBOM
+// lists RPMs to read; an image without gets them from its SBOM alone. An
+// image the registry no longer has keeps its inventory as it was, with
 // m.Unread saying why: the scan matches what it has. img is the image when
 // the caller resolved it already.
 func completeImage(ctx context.Context, env *Env, m *inventory.Manifest, ref string, img *registry.Image, task *display.Task) (*inventory.Manifest, error) {
-	if m.Has(inventory.ThirdPartyFile) {
+	needThirdParty, needChangelogs := !m.Has(inventory.ThirdPartyFile), !m.Has(inventory.ChangelogCVEsFile)
+	if !needThirdParty && !needChangelogs {
 		return m, nil
 	}
 	data, err := m.File(inventory.SBOMFile)
@@ -119,42 +122,71 @@ func completeImage(ctx context.Context, env *Env, m *inventory.Manifest, ref str
 	if err != nil {
 		return nil, fmt.Errorf("read SBOM of %s: %w", m.ID, err)
 	}
-	t := s.ThirdParty()
-	if len(t.RPMs) > 0 {
-		read, err := readThirdParty(ctx, env, m, ref, img, s, task)
+	t, changelogs := s.ThirdParty(), map[string][]string{}
+	readThirdParty := needThirdParty && len(t.RPMs) > 0
+	readChangelogs := needChangelogs && slices.ContainsFunc(s.Packages(), func(p inventory.Package) bool { return p.Ecosystem == inventory.RPM })
+	if readThirdParty || readChangelogs {
+		saved, err := readSaved(ctx, env, m, ref, img, s, readThirdParty, readChangelogs, task)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if err != nil {
-			slog.Debug("read third-party RPMs", "image", ref, "error", err)
+			// What needs no image is added all the same: the third-party
+			// file of an image whose RPMs are all its distribution's.
+			slog.Debug("read the saved image again", "image", ref, "error", err)
 			m.Unread = err.Error()
-			return m, nil
+			if !needThirdParty || readThirdParty {
+				return m, nil
+			}
+			needChangelogs = false
+		} else {
+			if readThirdParty {
+				t = *saved.ThirdParty
+			}
+			if readChangelogs && saved.Changelogs != nil {
+				changelogs = saved.Changelogs
+			}
 		}
-		t = *read
 	}
-	enc, err := json.Marshal(t)
-	if err != nil {
-		return nil, err
+	if needThirdParty {
+		enc, err := json.Marshal(t)
+		if err != nil {
+			return nil, err
+		}
+		unread := m.Unread
+		if m, err = env.Archive.AddFile(ctx, m, inventory.ThirdPartyFile, enc); err != nil {
+			return nil, err
+		}
+		m.Unread = unread
 	}
-	return env.Archive.AddFile(ctx, m, inventory.ThirdPartyFile, enc)
+	if needChangelogs {
+		enc, err := json.Marshal(changelogs)
+		if err != nil {
+			return nil, err
+		}
+		if m, err = env.Archive.AddFile(ctx, m, inventory.ChangelogCVEsFile, enc); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
 }
 
-// readThirdParty reads what is inside the third-party RPMs of a saved image.
-func readThirdParty(ctx context.Context, env *Env, m *inventory.Manifest, ref string, img *registry.Image, s *engine.SBOM, task *display.Task) (*inventory.ThirdParty, error) {
+// readSaved reads from a saved image what its inventory lacks.
+func readSaved(ctx context.Context, env *Env, m *inventory.Manifest, ref string, img *registry.Image, s *engine.SBOM, thirdParty, changelogs bool, task *display.Task) (engine.Saved, error) {
 	if img == nil {
 		if env.Registry == nil {
-			return nil, errors.New("no registry access")
+			return engine.Saved{}, errors.New("no registry access")
 		}
 		task.Status("resolving")
 		var err error
 		if img, err = env.Registry.Resolve(ctx, ref, func(int64) {}); err != nil {
-			return nil, err
+			return engine.Saved{}, err
 		}
 	}
 	if img.Digest != m.Digest {
-		return nil, fmt.Errorf("%s now names %s, not the saved %s", ref, shortDigest(img.Digest), shortDigest(m.Digest))
+		return engine.Saved{}, fmt.Errorf("%s now names %s, not the saved %s", ref, shortDigest(img.Digest), shortDigest(m.Digest))
 	}
-	return engine.IdentifyThirdParty(ctx, img.Image, ref, img.Digest, s, task.Status)
+	return engine.ReadSaved(ctx, img.Image, ref, img.Digest, s, thirdParty, changelogs, task.Status)
 }
 
 // digestPart matches the digest at the end of an image reference.
@@ -205,15 +237,16 @@ func imageFiles(ctx context.Context, s *engine.SBOM, bins []engine.GoBinary, man
 		return nil, err
 	}
 	files := map[string][]byte{inventory.SBOMFile: sbom.Bytes()}
-	if cl := s.Changelogs(); len(cl) > 0 {
-		data, err := json.Marshal(cl)
-		if err != nil {
-			return nil, err
-		}
-		files[inventory.ChangelogFile] = data
+	cl := s.Changelogs()
+	if cl == nil {
+		cl = map[string][]string{}
 	}
-	data, err := json.Marshal(s.ThirdParty())
+	data, err := json.Marshal(cl)
 	if err != nil {
+		return nil, err
+	}
+	files[inventory.ChangelogCVEsFile] = data
+	if data, err = json.Marshal(s.ThirdParty()); err != nil {
 		return nil, err
 	}
 	files[inventory.ThirdPartyFile] = data

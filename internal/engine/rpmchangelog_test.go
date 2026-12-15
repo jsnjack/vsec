@@ -51,7 +51,7 @@ func TestRPMHeader(t *testing.T) {
 	}
 }
 
-// The changelogs of the RPMs that own language packages are read from the
+// The changelogs of every RPM are read from the
 // RPM database, with the CVE ids they name, sorted and once each.
 func TestReadChangelogs(t *testing.T) {
 	dir := t.TempDir()
@@ -77,12 +77,15 @@ func TestReadChangelogs(t *testing.T) {
 	}
 	open := func(p string) (io.ReadCloser, error) { return os.Open(filepath.Join(dir, filepath.Base(p))) }
 	out := map[string][]string{}
-	owners := map[string]bool{"nodejs22-npm": true, "python3-pillow": true}
-	if err := readChangelogs(context.Background(), "/usr/lib/sysimage/rpm/rpmdb.sqlite", open, owners, out); err != nil {
+	if err := readChangelogs(context.Background(), "/usr/lib/sysimage/rpm/rpmdb.sqlite", open, out); err != nil {
 		t.Fatal(err)
 	}
-	// curl owns no language package; python3-pillow names no CVE.
-	want := map[string][]string{"nodejs22-npm": {"CVE-2026-9496", "CVE-2026-9496", "CVE-2026-102276"}}
+	// Every RPM is read, as fedora.Matcher.Unfixed checks every RPM's
+	// changelog; python3-pillow names no CVE.
+	want := map[string][]string{
+		"nodejs22-npm": {"CVE-2026-9496", "CVE-2026-9496", "CVE-2026-102276"},
+		"curl":         {"CVE-2026-1000"},
+	}
 	if !reflect.DeepEqual(out, want) {
 		t.Errorf("readChangelogs = %v, want %v", out, want)
 	}

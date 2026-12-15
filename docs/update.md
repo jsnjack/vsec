@@ -13,6 +13,7 @@ inventories ([scan.md](scan.md#rescan)).
 | Grype database | Check Anchore's listing; download, verify and install when a newer build exists | 35 s download, 3.6 GB on disk | Under 1 s when unchanged; 35 s when Anchore published a new build (daily) |
 | Fedora, one per release | Bodhi updates pushed since the last sync | The release's whole history ([first sync](#the-first-fedora-sync)): 2 min 42 s for Fedora 45 | A count, one page per 100 updates and a count again: three requests per release, 12–13 s for a day of updates (58 for F44, 62 for F45) |
 | Go vulnerability database | Index, then only entries modified since the last sync | Not measured yet | Not measured yet |
+| Fedora tracker bugs | Every open tracker in Red Hat Bugzilla of the Fedora components scans met ([data.md](data.md#open-cve-trackers)) | Nothing until a scan meets a component | 4.9 s for 201 components (275 open trackers), 33 s for 1,635 (a workstation and 24 images) |
 
 Fedora releases synced, so that any Fedora image is matched on Bodhi data:
 
@@ -157,8 +158,9 @@ ok task=fedora-releases releases=45,44 duration=0.3s
 ok task=grype-db built=2026-12-08T06:21:00Z changed=false duration=0.4s
 progress task=fedora-44 done=12 total=318 unit=pages elapsed=30s
 ok task=govulndb entries=4890 changed=true duration=2.1s
+ok task=fedora-trackers open=275 components=201 changed=true duration=4.9s
 ok task=fedora-44 updates=58 security=9 cves=21 changed=true duration=12s
-result=ok sources=4 changed=3 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
+result=ok sources=5 changed=4 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
 ```
 
 The first sync of a Fedora release reads its whole Bodhi history

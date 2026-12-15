@@ -33,8 +33,14 @@ const (
 	GovulncheckFile = "govulncheck.json"
 	ExtractDir      = "go"
 	// ChangelogFile holds the CVE ids that the changelog of each RPM that owns
-	// language packages names, as {"nodejs22-npm": ["CVE-2026-9496"]}.
+	// language packages names, as {"nodejs22-npm": ["CVE-2026-9496"]}:
+	// what vsec 0.4 and older saved.
 	ChangelogFile = "rpm-changelogs.json"
+	// ChangelogCVEsFile holds the CVE ids that the changelog of each RPM
+	// names, every RPM, as {"openssl-libs": ["CVE-2026-1234"]}; {} for an
+	// image without RPMs. An inventory saved before vsec read every
+	// changelog gets it added once (AddFile).
+	ChangelogCVEsFile = "rpm-changelog-cves.json"
 	// ThirdPartyFile holds the RPMs the image's distribution did not build
 	// and what vsec identified inside them (ThirdParty). An inventory saved
 	// before vsec read them gets it added once (AddFile).

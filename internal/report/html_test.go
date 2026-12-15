@@ -255,6 +255,16 @@ func TestPageRows(t *testing.T) {
 	if r := byID["CVE-2026-10"]; r.State != "not-affected" || r.Status != "CVE rejected" || r.Affected != "rejected" {
 		t.Errorf("rejected CVE: state %s, status %q, affected %q; want not affected", r.State, r.Status, r.Affected)
 	}
+
+	// A vulnerability no Fedora update fixes yet says who names it.
+	rpm := findings.Finding{Location: "web", Ecosystem: "rpm", Package: "openssl-libs", Version: "1:3.5.9-1.fc44", SourcePackage: "openssl", ID: "CVE-2026-107494",
+		Severity: findings.High, Shipped: true, FixState: findings.FixNone, Data: findings.DataFedora,
+		NoDistroFix: "Fedora 46 fixed it in openssl-4.0.4-1.fc46", FixedUpstream: "3.5.10"}
+	unfixed := pageDataOf(Header{Title: "app"}, []findings.Finding{rpm}, Page{Generated: time.Unix(0, 0), Policy: findings.DefaultPolicy()}).Rows
+	if len(unfixed) != 1 || unfixed[0].Status != "no Fedora fix yet, fixed upstream in 3.5.10" || unfixed[0].NoDistroFix != rpm.NoDistroFix ||
+		unfixed[0].FixTo != "" || unfixed[0].State != "open" {
+		t.Errorf("no Fedora fix yet: %+v", unfixed)
+	}
 	bySeverity := 0
 	for _, n := range d.Counts.BySeverity {
 		bySeverity += n

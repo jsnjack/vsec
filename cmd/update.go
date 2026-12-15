@@ -46,6 +46,7 @@ func updateCommand() *cobra.Command {
 			for _, r := range releases {
 				sources = append(sources, fedora.NewSource(env.Store.DB(), pool, r))
 			}
+			sources = append(sources, fedora.NewTrackerSource(env.Store.DB(), fedora.BugzillaURL))
 			sum, err := datasync.Run(ctx, env.Store, sources, d, Version)
 			if releasesErr != nil {
 				// No Fedora release was synced at all: count the release list as a failed source.

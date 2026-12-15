@@ -46,11 +46,14 @@ is in [scan.md](scan.md#repositories-at-a-ref) and
   later analysis in a small file. The binary itself is not stored.
 - Language packages whose files belong to an RPM are kept in the SBOM and
   marked with the RPM, so the matcher can let Fedora's data decide them (see
-  [matching.md](matching.md#filters)). For those RPMs, the CVE ids their
-  changelogs name are saved in `rpm-changelogs.json`, read from the RPM
+  [matching.md](matching.md#filters)).
+- The CVE ids that each RPM's changelog names are saved in
+  `rpm-changelog-cves.json` (`{}` when there are none), read from the RPM
   database Syft read (SQLite, Fedora's format since Fedora 33), because
   Fedora names some patches only there and Syft does not read changelogs.
-  Inventories taken before vsec read changelogs have no such file.
+  vsec 0.4 and older saved them in `rpm-changelogs.json`, for the RPMs that
+  own language packages only; a scan of such an image by its reference adds
+  the new file once ([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)).
 - RPMs the distribution did not build are saved in `third-party-rpms.json`,
   with the software vsec found inside them; see
   [Third-party RPMs](#third-party-rpms).
@@ -182,9 +185,9 @@ image ([scan.md](scan.md#releases)).
 <archive>/images/<digest>/manifest.json
 <archive>/images/<digest>/syft.json
 <archive>/images/<digest>/go/<binary>.extract
-<archive>/images/<digest>/rpm-changelogs.json   # when an RPM that owns language packages names CVEs in its changelog
+<archive>/images/<digest>/rpm-changelog-cves.json # the CVE ids each RPM's changelog names
 <archive>/images/<digest>/third-party-rpms.json # RPMs the distribution did not build, and what is inside them
-<archive>/artifacts/<digest>/manifest.json      # and syft.json, go/<binary>.extract, rpm-changelogs.json, third-party-rpms.json
+<archive>/artifacts/<digest>/manifest.json      # and syft.json, go/<binary>.extract, rpm-changelog-cves.json, third-party-rpms.json
 <archive>/<product>/commits/<commit>/manifest.json
 <archive>/<product>/commits/<commit>/syft.json
 <archive>/<product>/commits/<commit>/govulncheck.json

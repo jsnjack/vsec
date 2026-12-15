@@ -40,6 +40,7 @@ names, it gives one verdict:
 |---|---|
 | open | reported and open, as `vsec scan` reports it |
 | set aside | the version is in a record's range, but a rule kept it out of the findings; the rule is named |
+| cannot tell | someone names the vulnerability for the package, but no data gives versions to compare, or a Fedora release vsec does not read may have fixed it ([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)) |
 | not affected, not shipped, not used | reported, but it does not count, as in the report's tabs ([matching.md](matching.md#labels)) |
 | outside the affected range | a record names the package, but the installed version is outside its range: the fix, or a distribution's backport, is in it |
 
@@ -61,7 +62,17 @@ vsec's own Fedora data decides the RPMs of Fedora images it has data for:
 its records come from the Fedora matcher, from another release's update of
 the same build and from the RPM's changelog ([matching.md](matching.md#fedora-matcher)).
 Grype's copy of Fedora's data then only cross-checks, and the output says
-whether it agrees. Matches that `findings.Merge` or Grype's ignore rules
+whether it agrees. Fedora's data names fixes only, so for a CVE that Fedora
+has not fixed, the record comes from what Fedora's other releases, its
+open tracker bugs and Red Hat's data name, compared with NVD's range:
+
+```
+  Open · 1 image
+    openssl-libs 1:3.5.9-1.fc44
+      no Fedora fix yet, fixed upstream in 3.5.10
+      Fedora 44 updates: none fixes it yet; NVD: affected >= 3.5.0, < 3.5.10; Fedora 46 fixed it in openssl-4.0.4-1.fc46; Fedora bug 2578093 is open
+```
+ Matches that `findings.Merge` or Grype's ignore rules
 set aside carry the rule's reason, such as an RPM that installs the
 language package.
 
@@ -72,6 +83,10 @@ language package.
   or mistyped"). Run `vsec update` first.
 - A CVE whose records name no package yet, as when NVD is still analysing
   it: vsec says it is known but cannot tell.
+- A CVE that someone names for a Fedora RPM that no Fedora update fixes,
+  when NVD gives no range for the package's product, or only Red Hat's data
+  names it and NVD published it before the Fedora updates vsec reads begin:
+  the verdict is "cannot tell", and the result says so.
 - A package Syft does not catalogue, such as a binary built without
   version information. The inventory is the limit, as for `vsec scan`.
 - Software inside an RPM the distribution did not build that vsec does not

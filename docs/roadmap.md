@@ -23,7 +23,6 @@ documents describe how they fit; this list keeps them in one place.
 | Remote hosts | `vsec ssh://host`: os-release, `uname -r` and `rpm -qa` over SSH, matched where the data is, without vsec or its 3.6 GB database on the server |
 | Processes on old libraries | After an upgrade, the processes still running a replaced library, as `dnf needs-restarting` finds them; needs root |
 | Accepted risks | Reviewed TOML file, applied during matching, exported as OpenVEX |
-| Red Hat Bugzilla trackers | Fedora CVEs with no Fedora fix yet |
 | npm bundle contents from webpack stats | Exact shipped/build-only labels for bundled packages |
 | `--fail-on SEVERITY` | Exit status 1 when findings reach a severity, for CI |
 | `--allow-stale` | Report from stale data, marked as stale |

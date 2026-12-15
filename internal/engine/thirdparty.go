@@ -72,7 +72,7 @@ func thirdPartyRPMs(s *sbom.SBOM) (string, []syftpkg.Package) {
 
 // ThirdParty returns the RPMs the distribution did not build, as a saved
 // SBOM lists them: what is inside them is read only from the image
-// (IdentifyThirdParty), so Inside is empty and Unread set.
+// (ReadSaved), so Inside is empty and Unread set.
 func (s *SBOM) ThirdParty() inventory.ThirdParty {
 	if s.thirdParty != nil {
 		return *s.thirdParty
@@ -373,24 +373,40 @@ func cpeWithVersion(prefix, version string) string {
 	return prefix + ":" + version + ":*:*:*:*:*:*:*"
 }
 
-// IdentifyThirdParty reads what is inside the third-party RPMs of a saved
-// image inventory from the image, for an inventory saved before vsec read
-// them. s is the inventory's SBOM, which lists the RPMs and their files.
-func IdentifyThirdParty(ctx context.Context, img v1.Image, ref, digest string, s *SBOM, status func(string)) (*inventory.ThirdParty, error) {
+// Saved is what ReadSaved reads from an image for its saved inventory.
+type Saved struct {
+	ThirdParty *inventory.ThirdParty // what is inside its third-party RPMs; nil when not asked
+	Changelogs map[string][]string   // the CVE ids each RPM's changelog names; nil when not asked
+}
+
+// ReadSaved reads from the image what a saved inventory of it lacks, for an
+// inventory a vsec saved that did not read it: what is inside its
+// third-party RPMs when thirdParty is set, and the CVE ids every RPM's
+// changelog names when changelogs is set. s is the inventory's SBOM, which
+// lists the RPMs, their files and their databases.
+func ReadSaved(ctx context.Context, img v1.Image, ref, digest string, s *SBOM, thirdParty, changelogs bool, status func(string)) (Saved, error) {
+	var out Saved
 	src, cleanup, err := openImage(ctx, img, ref, digest, status)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	defer cleanup()
 	defer src.close(ctx)
 	resolver, err := src.FileResolver(source.SquashedScope)
 	if err != nil {
-		return nil, fmt.Errorf("open files of %s: %w", ref, err)
+		return out, fmt.Errorf("open files of %s: %w", ref, err)
 	}
-	status("reading third-party RPMs")
-	t, err := identifyThirdParty(ctx, s.s, resolver, nil)
-	if err != nil {
-		return nil, fmt.Errorf("read the third-party RPMs of %s: %w", ref, err)
+	if thirdParty {
+		status("reading third-party RPMs")
+		if out.ThirdParty, err = identifyThirdParty(ctx, s.s, resolver, nil); err != nil {
+			return out, fmt.Errorf("read the third-party RPMs of %s: %w", ref, err)
+		}
 	}
-	return t, nil
+	if changelogs {
+		status("reading RPM changelogs")
+		if out.Changelogs, err = rpmChangelogs(ctx, s.s, resolverOpener(resolver)); err != nil {
+			return out, fmt.Errorf("read the RPM changelogs of %s: %w", ref, err)
+		}
+	}
+	return out, nil
 }

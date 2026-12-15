@@ -36,27 +36,19 @@ const (
 // opener opens a file of a catalogued source by the path Syft gives it.
 type opener func(path string) (io.ReadCloser, error)
 
-// rpmChangelogs returns the CVE ids that each RPM's changelog names, for the
-// RPMs that own language packages. Fedora patches a CVE in a package an RPM
-// installs or bundles and keeps its version, and often names the CVE only in
-// the changelog: python3-pillow 12.3.0-6 "Backport fix for CVE-2026-112403",
-// which no Fedora update names. Syft does not read changelogs, so the RPM
-// databases Syft read are read again here; only SQLite databases, Fedora's
-// format since Fedora 33. An RPM's own vulnerabilities are left to Fedora's
-// data: a changelog can name a CVE it does not fix.
+// rpmChangelogs returns the CVE ids that each RPM's changelog names, for
+// every RPM; an empty map when there are none. Fedora patches a CVE and keeps
+// the version, and sometimes names the CVE only in the changelog:
+// python3-pillow 12.3.0-6 "Backport fix for CVE-2026-112403", which no
+// Fedora update names. Such a CVE then counts as fixed in the RPM for the
+// language packages it owns and for vsec's own conclusion that Fedora has
+// not fixed a CVE (fedora.Matcher.Unfixed), never against Fedora's data: a
+// changelog can name a CVE it does not fix. Syft does not read changelogs,
+// so the RPM databases Syft read are read again here; only SQLite
+// databases, Fedora's format since Fedora 33.
 func rpmChangelogs(ctx context.Context, s *sbom.SBOM, open opener) (map[string][]string, error) {
-	owners := map[string]bool{}
-	for _, name := range rpmOwners(s) {
-		owners[name] = true
-	}
-	if len(owners) == 0 {
-		return nil, nil
-	}
 	var dbs []string
 	for p := range s.Artifacts.Packages.Enumerate(syftpkg.RpmPkg) {
-		if !owners[p.Name] {
-			continue
-		}
 		for _, loc := range p.Locations.ToSlice() {
 			if strings.HasSuffix(loc.RealPath, ".sqlite") && !slices.Contains(dbs, loc.RealPath) {
 				dbs = append(dbs, loc.RealPath)
@@ -65,7 +57,7 @@ func rpmChangelogs(ctx context.Context, s *sbom.SBOM, open opener) (map[string][
 	}
 	out := map[string][]string{}
 	for _, db := range dbs {
-		if err := readChangelogs(ctx, db, open, owners, out); err != nil {
+		if err := readChangelogs(ctx, db, open, out); err != nil {
 			return nil, fmt.Errorf("read RPM changelogs in %s: %w", db, err)
 		}
 	}
@@ -98,8 +90,8 @@ func rpmOwners(s *sbom.SBOM) map[artifact.ID]string {
 }
 
 // readChangelogs copies the RPM database db, with its write-ahead log when
-// there is one, and adds the CVE ids each owner's changelog names to out.
-func readChangelogs(ctx context.Context, db string, open opener, owners map[string]bool, out map[string][]string) error {
+// there is one, and adds the CVE ids each RPM's changelog names to out.
+func readChangelogs(ctx context.Context, db string, open opener, out map[string][]string) error {
 	dir, err := os.MkdirTemp("", "vsec-rpmdb-")
 	if err != nil {
 		return err
@@ -134,9 +126,6 @@ func readChangelogs(ctx context.Context, db string, open opener, owners map[stri
 		name, texts, err := rpmHeader(blob)
 		if err != nil {
 			return err
-		}
-		if !owners[name] {
-			continue
 		}
 		for _, t := range texts {
 			if ids := changelogCVE.FindAllString(t, -1); len(ids) > 0 {

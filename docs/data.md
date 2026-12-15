@@ -7,7 +7,7 @@ most ecosystems; vsec keeps its own data where Grype's is incomplete or late.
 |---|---|---|---|
 | Grype database | Anchore, rebuilt daily | PyPI, npm, Go modules, Go standard library; Fedora as a cross-check | 3.6 GB on disk, 35 s download |
 | Fedora advisory store | Bodhi API | Fedora RPM matching | 1,553 F44 security updates; 100 rows per ~25 s |
-| Fedora open CVE trackers | Red Hat Bugzilla | CVEs with no Fedora fix yet | Not measured yet |
+| Fedora open CVE trackers | Red Hat Bugzilla | CVEs with no Fedora fix yet | 275 open trackers of 201 components in 16 requests, 4.9 s |
 | Go vulnerability database mirror | vuln.go.dev | govulncheck | Not measured yet |
 
 `vsec update` refreshes all of it in parallel ([update.md](update.md)) and
@@ -32,7 +32,9 @@ that matter for answering customers:
 
 Fedora also publishes fixes, not open problems: a CVE without a Fedora fix
 appears nowhere in Bodhi. Red Hat Bugzilla has a tracker bug per CVE and
-Fedora component, which is the only source for that state.
+Fedora component, the only record Fedora keeps of that state; vsec adds
+Fedora's fixes of other releases and Red Hat's data
+([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)).
 
 ## Fedora advisory store
 
@@ -96,11 +98,25 @@ name a CVE.
 superseded updates (582 of 1,553 Fedora 44 security updates were present). It
 can serve later as a fast check that the store is complete for current builds.
 
-### Open CVE trackers (later milestone)
+### Open CVE trackers
 
-Red Hat Bugzilla tracker bugs for Fedora components give "known CVE, no
-Fedora fix yet". The exact query and its reliability need to be worked out
-before this is promised in reports.
+Red Hat files a tracker bug in Bugzilla for each CVE it finds in a Fedora
+component, its summary ending in `[fedora-all]` or `[fedora-NN]`; Fedora's
+maintainers close it when an update fixes the CVE. `vsec update` reads the
+open trackers (`fedora.TrackerSource`) into `fedora_trackers`:
+
+- Only of the components scans met: each scan records the source packages
+  of its Fedora RPMs in `fedora_components`, and `update` forgets those no
+  scan met for 180 days. All of Fedora has 10,460 open trackers, the oldest
+  from 2016. A component a scan meets for the first time has no trackers
+  until the next `update`.
+- Bugzilla answers an anonymous search with 20 bugs at most, in REST and in
+  CSV alike. `update` asks for 40 components at a time and pages by offset
+  (`limit` must be set with `offset`), four searches in parallel.
+- A tracker names the component Red Hat filed it on, which is not always
+  the package the CVE is in: all 9 open trackers on GNU `tar` were node-tar's.
+  The matcher compares versions only with the NVD products of the package's
+  own name.
 
 ## Grype database
 
@@ -169,10 +185,10 @@ that can be fetched again (Grype database, Go database mirror) lives under
 | `snapshots` | id, time, Grype database build time and checksum, Go database time, Bodhi sync time, vsec version |
 | `inventories` | id, kind (image or source), image digest and the references it was fetched by, or product and commit; Fedora release, archive paths and SHA-256 of each file, tool versions, time taken |
 | `releases` | product, release tag, commit, time of the scan, the priority settings the scan used ([config.md](config.md#priority)), and per image name the image inventory; the source inventory |
-| `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version and the date it was released, matcher(s), data source label, reachability, shipped flag, KEV, EPSS, first-seen snapshot, last-seen snapshot, the snapshot it was marked gone in and the one it last came back in ([matching.md](matching.md#findings-history)) |
+| `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version and the date it was released, for an RPM no Fedora update fixes yet who names it and the upstream fix, matcher(s), data source label, reachability, shipped flag, KEV, EPSS, first-seen snapshot, last-seen snapshot, the snapshot it was marked gone in and the one it last came back in ([matching.md](matching.md#findings-history)) |
 | `vulnerabilities` | per vulnerability id: description, CVSS vector, score and source, CWEs, EPSS percentile, KEV dates and ransomware use, CVE record state ([matching.md](matching.md#vulnerability-details)) |
 | `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |
-| `fedora_trackers` | Open CVE trackers (later) |
+| `fedora_trackers`, `fedora_components` | Open CVE trackers, by bug, component and CVE, with the releases they cover; the components scans met and when |
 
 Opening a store adds the columns a newer vsec needs to its tables
 (`store.addedColumns`); `CREATE TABLE IF NOT EXISTS` alone would leave an older

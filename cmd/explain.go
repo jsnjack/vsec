@@ -145,7 +145,7 @@ func explanation(known *scan.Known, out *scan.Outcome, data *scan.Data) report.E
 func explainFields(e report.Explanation, out *scan.Outcome) []any {
 	counts := report.PlaceCounts(e)
 	return []any{"vulnerability", e.ID, "target", out.Title, "found", e.Found,
-		"open", counts[report.VerdictOpen], "set_aside", counts[report.VerdictSetAside],
+		"open", counts[report.VerdictOpen], "set_aside", counts[report.VerdictSetAside], "cannot_tell", counts[report.VerdictUndecided],
 		"not_affected", counts[report.VerdictNotAffected] + counts[report.VerdictNotShipped] + counts[report.VerdictNotUsed],
 		"fixed", counts[report.VerdictFixed], "not_named", counts[report.VerdictNotNamed],
 		"third_party_rpms", len(e.ThirdParty), "failures", len(out.Failures), "snapshot", e.Data}

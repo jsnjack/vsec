@@ -304,18 +304,21 @@ type row struct {
 	ecosystem string
 	pkgs      []string // the other binary packages of its source package, when grouped by source
 	advisory  string
-	nvd       bool
-	locations []string
-	inFiles   bool // found in files of a source scan
-	inImages  bool // found in images
-	open      bool // one of its findings is open
-	kev       bool
-	rejected  bool   // a finding would be open but its CVE was rejected
-	shipped   bool   // one of its findings is shipped
-	used      bool   // one of its findings is used: not on a host unused
-	unused    string // why a finding of it is on a host but not used
-	fixable   bool   // an open finding of it has a released fix
-	members   []int  // indexes of its findings in the list rows was given
+	// noDistroFix says who names the vulnerability for an RPM its
+	// distribution has not fixed yet (findings.Finding.NoDistroFix).
+	noDistroFix string
+	nvd         bool
+	locations   []string
+	inFiles     bool // found in files of a source scan
+	inImages    bool // found in images
+	open        bool // one of its findings is open
+	kev         bool
+	rejected    bool   // a finding would be open but its CVE was rejected
+	shipped     bool   // one of its findings is shipped
+	used        bool   // one of its findings is used: not on a host unused
+	unused      string // why a finding of it is on a host but not used
+	fixable     bool   // an open finding of it has a released fix
+	members     []int  // indexes of its findings in the list rows was given
 	// inventories are the locations of the findings that describe it:
 	// "source", an image or the host, which the HTML report filters by.
 	inventories []string
@@ -389,7 +392,7 @@ func describe(r *row, list []findings.Finding, locate func(findings.Finding) []s
 		first = r.members[0]
 	}
 	f := list[first]
-	r.fix = fixText(f)
+	r.fix, r.noDistroFix = fixText(f), f.NoDistroFix
 	if !by.noFix || !noFix(f) {
 		r.advisory = f.Advisory
 	}
@@ -630,6 +633,10 @@ func fixText(f findings.Finding) string {
 		return "fix not released yet"
 	case f.FixState == findings.FixWontFix:
 		return "won't fix"
+	case f.FixState == findings.FixNone && f.NoDistroFix != "" && f.FixedUpstream != "":
+		return "no Fedora fix yet, fixed upstream in " + f.FixedUpstream
+	case f.FixState == findings.FixNone && f.NoDistroFix != "":
+		return "no Fedora fix yet"
 	case f.FixState == findings.FixNone:
 		return "no fix yet"
 	default:

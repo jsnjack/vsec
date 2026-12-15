@@ -112,12 +112,57 @@ rawhide, fedora-toolbox 44, fedora-bootc 44, fedora-coreos stable and ELN.
    recorded as "fixed in installed build". This is the evidence a customer
    needs when their scanner compares upstream version numbers and misses a
    backport.
-5. Later: open CVE trackers with no fixing build become "known, no Fedora fix
-   yet".
+5. CVEs that someone names for the package and no Fedora update for the
+   release fixes are open, "no Fedora fix yet"
+   ([below](#fedora-vulnerabilities-with-no-fix-yet)).
 
 Cross-check: Grype's Fedora matches for the same inventory are compared on every
 scan. A source package that only one of them flags is logged and counted in the
 scan's result line. On the first test both flagged the same 28 source packages.
+
+### Fedora vulnerabilities with no fix yet
+
+Fedora's data names fixes only, so a CVE that Fedora has not fixed in a
+release appears nowhere in it, and Grype's CLI and Trivy report nothing for
+it. On 24 Fedora 44 images they reported none of 97 CVEs in 20 source
+packages, among them 14 of openssl 3.5.9, which OpenSSL fixed in 3.5.10 and
+Fedora 46 had shipped. `fedora.Matcher.Unfixed` finds them in four steps,
+for each source package (SOURCERPM) installed:
+
+1. **Who names a CVE for the package.** Fedora's update of another release
+   that names it for a build of the package; an open Fedora tracker bug in
+   Bugzilla that covers the release ([data.md](data.md#open-cve-trackers));
+   Red Hat's data for the source package of the same name, for RHEL 9 and
+   later, from Grype's database.
+2. **Fedora decides first.** A CVE that Fedora's update for the release
+   names is left to the matcher above. A CVE fixed in another release in a
+   build of the installed version whose release is not above the installed
+   one, or named by the installed build's changelog, counts as fixed.
+3. **NVD's range decides the rest.** The installed upstream version (sudo's
+   `1.9.17-10.p2` as `1.9.17p2`) is compared with NVD's affected ranges for
+   the products named like the package (`libexpat` for expat, `node.js` for
+   nodejs22, `postgresql` for libpq) that NVD gives the CVEs Fedora's own
+   fixes of the package name, or else Red Hat's. Only those: Red Hat files Go's
+   CVEs on skopeo, with Go's versions, and NVD gives libxslt's CVEs Java's.
+   NVD's pre-releases (`0.9-rc1`) sort before the release, as RPM's tilde does.
+4. **When vsec cannot tell.** No range for those products, or a CVE that only
+   Red Hat's data names and that NVD published before the stored Fedora
+   updates begin, is undecided: an older Fedora release may have fixed it, as
+   Fedora 39 fixed avahi's CVEs of 2023, which NVD's range of avahi before 0.9
+   still gives Fedora's `0.9~rc2`.
+
+A CVE in range is an open finding of every binary RPM of the source
+package, with no fixed version: the Fix column says "no Fedora fix yet" and,
+when NVD gives one, "fixed upstream in 3.5.10"; the details name who names
+it ("Fedora 46 fixed it in openssl-4.0.4-1.fc46; Fedora bug 2578093 is
+open"). `vsec explain` gives each CVE named this way a verdict: open,
+outside the range, or "cannot tell" ([explain.md](explain.md)).
+
+An image saved before vsec 0.5 has the changelogs of the RPMs that own a
+language package only. A scan of the image by its reference reads every
+RPM's changelog once (`rpm-changelog-cves.json`); until then, and for an
+SBOM, the scan warns that its findings with no Fedora fix yet are not
+checked against the changelogs.
 
 ## govulncheck
 

@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS fedora_meta (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fedora_trackers (
+	bug       INTEGER NOT NULL,
+	component TEXT NOT NULL,
+	cve       TEXT NOT NULL,
+	scope     TEXT NOT NULL,
+	PRIMARY KEY (bug, cve)
+);
+CREATE INDEX IF NOT EXISTS fedora_trackers_component ON fedora_trackers(component);
+CREATE TABLE IF NOT EXISTS fedora_components (
+	name TEXT PRIMARY KEY,
+	seen TEXT NOT NULL
+);
 DROP TABLE IF EXISTS fedora_sync_pages;
 `
 
@@ -98,7 +110,12 @@ const attributionKey = "attribution"
 //     an update;
 //   - fedora_meta: the attribution version the stored builds and ids were
 //     computed with. When it differs from attributionVersion, Migrate computes
-//     them again from each update's raw JSON.
+//     them again from each update's raw JSON;
+//   - fedora_trackers: Red Hat Bugzilla's open tracker bugs of the Fedora
+//     components in fedora_components, one row per CVE, with the releases
+//     each covers: "all" or a release number (TrackerSource);
+//   - fedora_components: the source packages that scans of Fedora RPMs met,
+//     with the day they were last met: the components TrackerSource reads.
 //
 // Version 0.3 kept the pages of a run in fedora_sync_pages and their count in
 // fedora_sync.run_pages; a run it left is resumed from its start.
