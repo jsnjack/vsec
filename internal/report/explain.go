@@ -526,7 +526,7 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 	e = cleanExplanation(e)
 	p := painter(color)
 	var b strings.Builder
-	head := "\n  " + p.paint(ansiBold, p.link(URL(e.ID), e.ID))
+	head := "\n  " + p.paint(ansiBold, p.link(pageURL(e.ID, e.Details), e.ID))
 	if e.Severity != findings.Unknown {
 		head += " · " + p.paint(severityColor(e.Severity), e.Severity.String())
 		if e.RatedBy != "" {
@@ -840,10 +840,10 @@ func ExplainTSV(w io.Writer, e Explanation) error {
 		if f := a.Finding; f != nil {
 			fixed, advisory = cmp.Or(f.FixedIn, fixed), cmp.Or(f.Advisory, advisory)
 		}
-		row(e.ID, a.Location, a.Verdict, a.Ecosystem, a.Package, a.Version, strings.Join(a.Why, "; "), source, rng, fixed, advisory, URL(e.ID))
+		row(e.ID, a.Location, a.Verdict, a.Ecosystem, a.Package, a.Version, strings.Join(a.Why, "; "), source, rng, fixed, advisory, pageURL(e.ID, e.Details))
 	}
 	for _, p := range e.Clear {
-		row(e.ID, p, VerdictNotNamed, "", "", "", "", "", "", "", "", URL(e.ID))
+		row(e.ID, p, VerdictNotNamed, "", "", "", "", "", "", "", "", pageURL(e.ID, e.Details))
 	}
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return fmt.Errorf("write explanation: %w", err)

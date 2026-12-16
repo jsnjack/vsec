@@ -290,6 +290,12 @@ Grype database, GitHub's first, and fills in what is missing; it also fills in
 the severity of any finding that has none. A Go vulnerability database id
 (`GO-…`) has no record there, so a finding with no other id stays unknown.
 
+Red Hat rates and describes many CVEs before NVD does, so its record, also in
+the Grype database, fills in a severity, score or description that is then
+still missing, marked as Red Hat's. While NVD does not have a CVE at all, its
+page there says only that, so the reports link Red Hat's page instead
+(`Details.Page`).
+
 ## Vulnerability details
 
 Each finding also carries what the report needs to judge an attack, from the

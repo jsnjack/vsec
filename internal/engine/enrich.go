@@ -16,22 +16,25 @@ import (
 // the vulnerability details (CVSS, weakness types, description) that a match's
 // own record lacks, as Fedora's and Go's records do. It looks up each id of a
 // finding: GitHub advisories before NVD for the severity; for the details the
-// finding's own id first, then its other CVEs, then GitHub advisories. fs is
-// changed in place.
+// finding's own id first, then its other CVEs, then GitHub advisories. Red
+// Hat's record of a CVE fills what is then still missing: Red Hat rates and
+// describes a CVE days before NVD does, and links the page that explains it
+// while NVD has none. fs is changed in place.
 func (d *DB) Enrich(fs []findings.Finding) error {
 	cache := map[string]*vulnerability.Metadata{}
-	return enrich(fs, func(id string) (*vulnerability.Metadata, error) {
-		if m, ok := cache[id]; ok {
+	return enrich(fs, func(id, namespace string) (*vulnerability.Metadata, error) {
+		key := namespace + "\x00" + id
+		if m, ok := cache[key]; ok {
 			return m, nil
 		}
 		// Deprecated for matches, which now carry their metadata; it is still
 		// the only lookup of one record by id. FindVulnerabilities by id
 		// returns a record per affected package, each with its own metadata.
-		m, err := d.provider.VulnerabilityMetadata(vulnerability.Reference{ID: id, Namespace: metadataNamespace(id)}) //nolint:staticcheck // see above
+		m, err := d.provider.VulnerabilityMetadata(vulnerability.Reference{ID: id, Namespace: namespace}) //nolint:staticcheck // see above
 		if err != nil {
 			return nil, fmt.Errorf("look up %s: %w", id, err)
 		}
-		cache[id] = m
+		cache[key] = m
 		return m, nil
 	})
 }
@@ -48,7 +51,10 @@ func metadataNamespace(id string) string {
 	return ""
 }
 
-func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metadata, error)) error {
+// redHatNamespace names Grype's provider of Red Hat's CVE records.
+const redHatNamespace = "rhel"
+
+func enrich(fs []findings.Finding, lookup func(id, namespace string) (*vulnerability.Metadata, error)) error {
 	for i := range fs {
 		f := &fs[i]
 		described := slices.Contains(f.Matchers, findings.MatcherGrype) || slices.Contains(f.Matchers, findings.MatcherVendored)
@@ -65,7 +71,7 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 			if metadataNamespace(id) == "" {
 				continue
 			}
-			m, err := lookup(id)
+			m, err := lookup(id, metadataNamespace(id))
 			if err != nil {
 				return err
 			}
@@ -92,8 +98,55 @@ func enrich(fs []findings.Finding, lookup func(id string) (*vulnerability.Metada
 		for _, r := range found {
 			f.Details.Fill(detailsOf(r.meta))
 		}
+		if err := fillFromRedHat(f, found, lookup); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// fillFromRedHat completes f from Red Hat's records of its CVEs, its own id
+// first, when found, the records looked up before, left it without a
+// severity, a score or a description.
+func fillFromRedHat(f *findings.Finding, found []record, lookup func(id, namespace string) (*vulnerability.Metadata, error)) error {
+	if f.Severity != findings.Unknown && f.Details.CVSS != "" && f.Details.Description != "" {
+		return nil
+	}
+	for _, id := range append([]string{f.ID}, f.Aliases...) {
+		if !strings.HasPrefix(id, "CVE-") {
+			continue
+		}
+		m, err := lookup(id, redHatNamespace)
+		if err != nil {
+			return err
+		}
+		if !hasRecord(m) {
+			continue
+		}
+		if s := severity(m); f.Severity == findings.Unknown && s != findings.Unknown {
+			f.Severity, f.SeverityFrom = s, raterOf(redHatNamespace)
+		}
+		f.KEV = f.KEV || len(m.KnownExploited) > 0
+		for _, e := range m.EPSS {
+			f.EPSS = max(f.EPSS, e.EPSS)
+		}
+		d := detailsOf(m)
+		if d.CVSS != "" && d.CVSSSource == "" {
+			d.CVSSSource = raterOf(redHatNamespace)
+		}
+		inNVD := slices.ContainsFunc(found, func(r record) bool { return r.id == id && hasRecord(r.meta) })
+		if id == f.ID && !inNVD {
+			d.Page = m.DataSource
+		}
+		f.Details.Fill(d)
+	}
+	return nil
+}
+
+// hasRecord reports whether m comes from a record: for an id a provider does
+// not have, Grype answers with the provider's name where a record has its page.
+func hasRecord(m *vulnerability.Metadata) bool {
+	return m != nil && strings.HasPrefix(m.DataSource, "https://")
 }
 
 // record is the Grype metadata of one id of a finding.

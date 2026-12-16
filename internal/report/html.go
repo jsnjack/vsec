@@ -35,6 +35,9 @@ type Page struct {
 	// ThirdParty are the places' RPMs their distribution did not build,
 	// which qualify an answer that a vulnerability affects none of them.
 	ThirdParty []ThirdPartyRPM
+	// Describe fills in the severity and details of vulnerabilities, given
+	// by their ids alone, for the answers to a search (engine.DB.Enrich).
+	Describe func([]findings.Finding) error
 }
 
 //go:embed page.html
@@ -397,6 +400,7 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		for _, id := range pr.IDs {
 			link(id)
 		}
+		d.URLs[r.id] = r.url
 		link(r.advisory)
 		d.Rows = append(d.Rows, pr)
 	}

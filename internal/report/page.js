@@ -176,6 +176,12 @@
       /^FEDORA-/.test(part) ? extLink("https://bodhi.fedoraproject.org/updates/" + part, part)
         : /^\d{6,}$/.test(part) ? extLink("https://bugzilla.redhat.com/show_bug.cgi?id=" + part, part) : part);
   }
+  // siteOf names who runs the page at url, for a link to it.
+  const SITES = { "nvd.nist.gov": "NVD", "access.redhat.com": "Red Hat", "github.com": "GitHub", "pkg.go.dev": "the Go vulnerability database", "osv.dev": "OSV" };
+  function siteOf(url) {
+    const host = new URL(url).hostname;
+    return SITES[host] || host;
+  }
   // breakable lets a path or a module name wrap only after a slash, as
   // "github.com/andybalholm/ brotli", never inside a name.
   function breakable(s) {
@@ -1216,6 +1222,27 @@
     return "in " + names.slice(0, MAX_PLACES).join(", ") + " and " + plural(names.length - MAX_PLACES, "other " + unit.replace(/s$/, ""), "other " + unit);
   }
 
+  // aboutVuln says what the vulnerability v of the scan's answers is: its
+  // severity and who rated it, its score, what an attack does and needs, its
+  // description, and the page that explains it.
+  function aboutVuln(v) {
+    const x = v.details || {}, out = [];
+    const known = v.severity && v.severity !== "unknown";
+    if (known || x.cvss_score) {
+      const from = cvssFrom(x.cvss_source);
+      out.push(el("p", { class: "about" }, known ? pill(v.severity) : null, known && v.severity_from ? " rated by " + v.severity_from : "",
+        x.cvss_score ? (known ? " · " : "") + "CVSS " + x.cvss_score.toFixed(1) + (from && from !== v.severity_from ? " from " + from : "") : "",
+        x.cia ? " · " + impactText(x.cia) : "",
+        x.access ? " · " + [x.access, ...(x.conditions || [])].join(", ") : ""));
+    } else if (v.severity) {
+      out.push(el("p", { class: "muted about", text: "Severity unknown: no source of the data rates it yet" }));
+    }
+    if (x.description || v.url) {
+      out.push(el("p", { class: "about desc" }, x.description ? x.description + " " : "", v.url ? extLink(v.url, "Read more at " + siteOf(v.url)) : null));
+    }
+    return out;
+  }
+
   // lookupAnswer says why id is no row of the page, as vsec explain says it:
   // the package versions its records name in each place and what decided
   // each, from the scan's answers l.
@@ -1238,6 +1265,7 @@
         : undecided.size ? "vsec cannot tell whether " + id + " affects " + plural(undecided.size, one, unit) + ": someone names it for a package they ship, but no data gives versions to compare"
           : id + " affects none of " + plural(l.places.length, one, unit) }));
     if (others.length) out.push(el("p", { class: "muted", text: "also " + others.join(", ") }));
+    out.push(...aboutVuln(v));
     for (const [verdict, title] of LOOKUP_VERDICTS) {
       const entries = v.entries.filter((e) => e.verdict === verdict);
       if (!entries.length) continue;

@@ -514,7 +514,7 @@ func groupRow(vs []row, rows []int, ecosystem string) row {
 func groupIDs(p painter, vs []row, rows []int) string {
 	ids := make([]string, len(rows))
 	for k, i := range rows {
-		ids[k] = p.link(URL(vs[i].id), idText(vs[i]))
+		ids[k] = p.link(vs[i].url, idText(vs[i]))
 		if a := vs[i].advisory; a != "" && vs[i].ecosystem == "rpm" {
 			ids[k] = p.link(URL(a), a) + " " + ids[k]
 		}

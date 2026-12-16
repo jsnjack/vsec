@@ -115,7 +115,8 @@ CREATE TABLE IF NOT EXISTS vulnerabilities (
 	kev_added       TEXT NOT NULL,
 	kev_due         TEXT NOT NULL,
 	ransomware      INTEGER NOT NULL,
-	status          TEXT NOT NULL
+	status          TEXT NOT NULL,
+	page            TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS matched (
 	inventory_id TEXT PRIMARY KEY REFERENCES inventories(id),
@@ -195,6 +196,7 @@ var addedColumns = []struct{ table, column, definition string }{
 	{"findings", "fix_in_testing", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "fix_expected", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "fix_outlook", "TEXT NOT NULL DEFAULT ''"},
+	{"vulnerabilities", "page", "TEXT NOT NULL DEFAULT ''"},
 	{"releases", "policy", "TEXT NOT NULL DEFAULT ''"},
 }
 

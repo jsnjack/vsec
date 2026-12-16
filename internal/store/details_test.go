@@ -22,6 +22,7 @@ func TestDetailsRoundTrip(t *testing.T) {
 	full := findings.Details{
 		Description: "A flaw.", CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", CVSSScore: 9.8, CVSSSource: "nvd@nist.gov",
 		CWEs: []string{"CWE-787"}, EPSSPercentile: 0.95, KEVAdded: added, KEVDue: added.AddDate(0, 0, 21), Ransomware: true, Status: findings.StatusDisputed,
+		Page: "https://access.redhat.com/security/cve/CVE-2026-1",
 	}
 	a := finding("CVE-2026-1")
 	a.Details = full

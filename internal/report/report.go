@@ -339,6 +339,7 @@ type row struct {
 	inTesting string
 	expected  time.Time
 	outlook   string
+	url       string // the page that explains id
 	nvd       bool
 	locations []string
 	inFiles   bool // found in files of a source scan
@@ -452,7 +453,7 @@ func vulnerabilities(list []findings.Finding) []row {
 			i = len(out)
 			index[key] = i
 			ids[i] = map[string]bool{}
-			out = append(out, row{severity: f.Severity, pkg: f.Package, version: f.Version, id: f.ID, ecosystem: f.Ecosystem})
+			out = append(out, row{severity: f.Severity, pkg: f.Package, version: f.Version, id: f.ID, ecosystem: f.Ecosystem, url: pageURL(f.ID, f.Details)})
 		}
 		r := &out[i]
 		r.members = append(r.members, fi)
@@ -665,6 +666,15 @@ func displayVersion(v string) string {
 		parts[i] = strings.TrimPrefix(p, "0:")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// pageURL returns the page that explains id, the vulnerability d describes:
+// while NVD does not have a CVE, its page there says only that.
+func pageURL(id string, d findings.Details) string {
+	if d.Page != "" {
+		return d.Page
+	}
+	return URL(id)
 }
 
 // URL returns a page that explains a vulnerability or advisory id.
@@ -1159,7 +1169,7 @@ func TSV(w io.Writer, list []findings.Finding) error {
 		fields := []string{
 			strings.ToLower(f.Severity.String()), f.ID, strings.Join(f.Aliases, ","), f.Ecosystem, f.Package, f.Version,
 			f.FixedIn, fixState(f), f.Advisory, reach(f), strconv.FormatBool(f.Shipped), strconv.FormatBool(isOpen(f)),
-			strconv.FormatBool(f.KEV), strconv.FormatFloat(f.EPSS, 'f', -1, 64), f.Data, strings.Join(f.Matchers, ","), f.Location, strings.Join(f.Paths, ","), f.Inventory, URL(f.ID), f.RPM,
+			strconv.FormatBool(f.KEV), strconv.FormatFloat(f.EPSS, 'f', -1, 64), f.Data, strings.Join(f.Matchers, ","), f.Location, strings.Join(f.Paths, ","), f.Inventory, pageURL(f.ID, f.Details), f.RPM,
 			strconv.FormatBool(isOpen(f) && fixRoute(f) != ""),
 		}
 		for i := range fields {

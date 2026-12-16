@@ -86,6 +86,43 @@ func TestPackedLookup(t *testing.T) {
 	}
 }
 
+// Each answer says what the vulnerability is: its severity and who rated
+// it, and the page that explains it, NVD's unless another is given. The
+// description stays out where the answer is that no version is in range.
+func TestLookupDescribes(t *testing.T) {
+	undecided := record("web", "qs", "CVE-2026-1")
+	undecided.Undecided = true
+	p := Page{Kinds: map[string]string{"web": "image"}, Records: []findings.Record{undecided, record("web", "ws", "GHSA-aaaa-bbbb-cccc", "CVE-2026-2")}}
+	p.Describe = func(fs []findings.Finding) error {
+		for i := range fs {
+			fs[i].Severity, fs[i].SeverityFrom = findings.Medium, "Red Hat"
+			fs[i].Details = findings.Details{Description: "A flaw.", CVSS: "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:H", CVSSScore: 6.5, CVSSSource: "Red Hat"}
+			if fs[i].ID == "CVE-2026-1" {
+				fs[i].Details.Page = "https://access.redhat.com/security/cve/CVE-2026-1"
+			}
+		}
+		return nil
+	}
+	l := lookupOf(p, nil, "images")
+	if err := l.describe(p.Describe); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, v := range l.Vulns {
+		if v.Severity != "medium" || v.SeverityFrom != "Red Hat" || v.Details.CVSSScore != 6.5 || v.Details.Access != "remote, unauthenticated" {
+			t.Errorf("%q: %s from %s, details %+v", v.IDs, v.Severity, v.SeverityFrom, v.Details)
+		}
+		got = append(got, v.Entries[0].Verdict+" | "+v.Details.Description+" | "+v.URL)
+	}
+	want := []string{
+		VerdictUndecided + " | A flaw. | https://access.redhat.com/security/cve/CVE-2026-1",
+		VerdictFixed + " |  | https://nvd.nist.gov/vuln/detail/CVE-2026-2",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("answers %q\nwant %q", got, want)
+	}
+}
+
 // The page links the Fedora updates and bugs that a line of evidence names,
 // and no other number.
 func TestPageLinked(t *testing.T) {

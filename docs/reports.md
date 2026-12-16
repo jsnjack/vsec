@@ -75,7 +75,8 @@ plan, what has no fix yet, what does not count, then the result line.
 - The result line is a pass (✓) when nothing is fixable, also with
   vulnerabilities that have no fix yet, and a warning (!) otherwise.
 - Ids link to their explanation, on terminals that support links (OSC 8) and
-  in the Markdown summary: CVE ids to NVD, `GHSA-` to GitHub, `GO-` to
+  in the Markdown summary: CVE ids to NVD, or to Red Hat while NVD
+  does not have them, `GHSA-` to GitHub, `GO-` to
   pkg.go.dev, `FEDORA-` to Bodhi, Red Hat errata to Red Hat, any other id to
   OSV.
 - "no Fedora fix yet" in the HTML report is a CVE that someone names for a
@@ -383,7 +384,11 @@ as text only.
 
 A CVE, GHSA, GO, PYSEC or RUSTSEC id typed alone in the filter box filters
 the rows like any other word. When no row has it, the page says why, as
-`vsec explain` does ([explain.md](explain.md)):
+`vsec explain` does ([explain.md](explain.md)). The answer begins with what
+the vulnerability is: its severity and who rated it, the CVSS score, what an
+attack does and needs, the description, and a link to the page that explains
+it, NVD's or, while NVD does not have it, Red Hat's. The description is left
+out, for the page's size, when every version is outside the affected range.
 
 - The filters hide its rows: the page names how many, to clear the filters.
 - On a page of `vsec scan`: the package versions its records name in each

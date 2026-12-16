@@ -23,7 +23,10 @@ func TestEnrich(t *testing.T) {
 		"CVE-2026-6": {Description: "Another flaw.", Cvss: nvdCVSS, CWEs: []vulnerability.CWE{{CWE: "CWE-400"}}},
 	}
 	var asked []string
-	lookup := func(id string) (*vulnerability.Metadata, error) {
+	lookup := func(id, namespace string) (*vulnerability.Metadata, error) {
+		if namespace == redHatNamespace {
+			return nil, nil // TestEnrichFromRedHat
+		}
 		asked = append(asked, id)
 		return meta[id], nil
 	}
@@ -72,6 +75,60 @@ func TestEnrich(t *testing.T) {
 	wantAsked := []string{"GHSA-aaaa-bbbb-cccc", "CVE-2026-1", "CVE-2026-1", "CVE-2026-2", "GHSA-aaaa-bbbb-cccc", "CVE-2026-5", "CVE-2026-6"}
 	if !reflect.DeepEqual(asked, wantAsked) {
 		t.Errorf("looked up %v, want %v", asked, wantAsked)
+	}
+}
+
+// Red Hat's record fills what NVD and GitHub leave open, and its page is the
+// one to read while NVD does not have the CVE; it overrides neither.
+func TestEnrichFromRedHat(t *testing.T) {
+	const vector = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:H"
+	nvdPage := func(id string) string { return "https://nvd.nist.gov/vuln/detail/" + id }
+	page := func(id string) string { return "https://access.redhat.com/security/cve/" + id }
+	redHat := func(id string) *vulnerability.Metadata {
+		return &vulnerability.Metadata{Severity: "Medium", DataSource: page(id), Description: "Red Hat's summary.",
+			Cvss: []vulnerability.Cvss{{Version: "3.1", Vector: vector, Metrics: vulnerability.CvssMetrics{BaseScore: 6.5}}}}
+	}
+	meta := map[string]*vulnerability.Metadata{
+		// Grype answers for an id NVD lacks with the provider's name alone.
+		"nvd CVE-2026-1":  {DataSource: "nvd"},
+		"rhel CVE-2026-1": redHat("CVE-2026-1"),
+		// NVD has it but has not analysed it.
+		"nvd CVE-2026-2":  {DataSource: nvdPage("CVE-2026-2"), Description: "NVD's summary."},
+		"rhel CVE-2026-2": redHat("CVE-2026-2"),
+		// NVD answers everything.
+		"nvd CVE-2026-3": {Namespace: "nvd:cpe", DataSource: nvdPage("CVE-2026-3"), Severity: "High", Description: "NVD's summary.",
+			Cvss: []vulnerability.Cvss{{Source: "nvd@nist.gov", Version: "3.1", Vector: vector, Metrics: vulnerability.CvssMetrics{BaseScore: 7.1}}}},
+		"rhel CVE-2026-3": redHat("CVE-2026-3"),
+		// Neither has it.
+		"nvd CVE-2026-4":  {DataSource: "nvd"},
+		"rhel CVE-2026-4": {DataSource: "rhel"},
+	}
+	lookup := func(id, namespace string) (*vulnerability.Metadata, error) {
+		if namespace == redHatNamespace {
+			return meta["rhel "+id], nil
+		}
+		return meta["nvd "+id], nil
+	}
+	fs := []findings.Finding{{ID: "CVE-2026-1"}, {ID: "CVE-2026-2"}, {ID: "CVE-2026-3"}, {ID: "CVE-2026-4"},
+		{ID: "CVE-2026-1", Severity: findings.Low, SeverityFrom: "Fedora"}}
+	if err := enrich(fs, lookup); err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		sev     findings.Severity
+		from    string
+		details findings.Details
+	}{
+		{findings.Medium, "Red Hat", findings.Details{Description: "Red Hat's summary.", CVSS: vector, CVSSScore: 6.5, CVSSSource: "Red Hat", Page: page("CVE-2026-1")}},
+		{findings.Medium, "Red Hat", findings.Details{Description: "NVD's summary.", CVSS: vector, CVSSScore: 6.5, CVSSSource: "Red Hat"}},
+		{findings.High, "NVD", findings.Details{Description: "NVD's summary.", CVSS: vector, CVSSScore: 7.1, CVSSSource: "nvd@nist.gov"}},
+		{findings.Unknown, "", findings.Details{}},
+		{findings.Low, "Fedora", findings.Details{Description: "Red Hat's summary.", CVSS: vector, CVSSScore: 6.5, CVSSSource: "Red Hat", Page: page("CVE-2026-1")}},
+	}
+	for i, w := range want {
+		if f := fs[i]; f.Severity != w.sev || f.SeverityFrom != w.from || !reflect.DeepEqual(f.Details, w.details) {
+			t.Errorf("finding %d (%s): %v from %q\n%+v\nwant %v from %q\n%+v", i, f.ID, f.Severity, f.SeverityFrom, f.Details, w.sev, w.from, w.details)
+		}
 	}
 }
 

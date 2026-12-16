@@ -193,6 +193,7 @@ func runScan(ctx context.Context, inputs []string, o output, as string, ecosyste
 	}
 	page.Kinds, page.Targets = out.Kinds, inputs
 	page.Records, page.SetAside, page.Data, page.ThirdParty = out.Records, out.SetAside, data.Snapshot.Time, out.ThirdParty
+	page.Describe = data.Grype.Enrich
 	// A file of --output that could not be written fails the scan after
 	// everything else is printed.
 	perr := printFindings(d, header, out.Findings, shown, c, fields, len(out.Failures) > 0, o, name, page)

@@ -138,6 +138,9 @@ type Details struct {
 	KEVDue         time.Time // CISA's deadline for US federal agencies to fix it
 	Ransomware     bool      // CISA knows of its use in ransomware campaigns
 	Status         string    // StatusRejected, StatusDisputed, …; "" when active
+	// Page is the web page that describes the CVE when NVD does not have it
+	// yet, such as Red Hat's; "" when NVD does.
+	Page string
 }
 
 // CVE record states other than active, from the Grype database.
@@ -168,6 +171,9 @@ func (d *Details) Fill(o Details) {
 	d.Ransomware = d.Ransomware || o.Ransomware
 	if d.Status == "" {
 		d.Status = o.Status
+	}
+	if d.Page == "" {
+		d.Page = o.Page
 	}
 }
 
