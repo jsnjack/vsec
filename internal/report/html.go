@@ -174,6 +174,9 @@ type pageRow struct {
 	EPSS         float64       `json:"epss,omitempty"`
 	Advisory     string        `json:"advisory,omitempty"`
 	NoDistroFix  string        `json:"no_distro_fix,omitempty"` // who names it for an RPM its distribution has not fixed yet
+	InTesting    string        `json:"in_testing,omitempty"`    // the build Fedora is testing that fixes it
+	Expected     string        `json:"fix_expected,omitempty"`  // when that build is likely to reach stable
+	Outlook      string        `json:"fix_outlook,omitempty"`   // what is known about when the fix comes
 	NVD          bool          `json:"nvd,omitempty"`
 	Due          string        `json:"due,omitempty"`      // the earliest deadline of its open findings
 	DueDays      int           `json:"due_days,omitempty"` // days left until Due; negative when overdue
@@ -294,7 +297,10 @@ func pageDataOf(h Header, list []findings.Finding, p Page) pageData {
 		pr := pageRow{
 			Severity: severityKey(r.severity), Package: r.pkg, Version: displayVersion(r.version),
 			Ecosystem: r.ecosystem, Packages: r.pkgs, ID: r.id, Status: r.fix, KEV: r.kev,
-			Advisory: r.advisory, NoDistroFix: r.noDistroFix, NVD: r.nvd, Found: []pageFound{}, Kinds: []string{}, Findings: []pageFinding{},
+			Advisory: r.advisory, NoDistroFix: r.noDistroFix, InTesting: r.inTesting, Outlook: r.outlook, NVD: r.nvd, Found: []pageFound{}, Kinds: []string{}, Findings: []pageFinding{},
+		}
+		if !r.expected.IsZero() {
+			pr.Expected = r.expected.UTC().Format(time.DateOnly)
 		}
 		found := map[string]map[string]bool{}
 		idSet := map[string]bool{}

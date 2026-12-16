@@ -82,6 +82,24 @@ CREATE TABLE IF NOT EXISTS fedora_trackers (
 	PRIMARY KEY (bug, cve)
 );
 CREATE INDEX IF NOT EXISTS fedora_trackers_component ON fedora_trackers(component);
+CREATE TABLE IF NOT EXISTS fedora_testing (
+	alias        TEXT NOT NULL,
+	release      INTEGER NOT NULL,
+	build        TEXT NOT NULL,
+	name         TEXT NOT NULL,
+	epoch        INTEGER NOT NULL,
+	version      TEXT NOT NULL,
+	rel          TEXT NOT NULL,
+	cve          TEXT NOT NULL,
+	severity     TEXT NOT NULL,
+	tied         INTEGER NOT NULL,
+	entered      TEXT NOT NULL,
+	queued       INTEGER NOT NULL,
+	stable_days  INTEGER NOT NULL,
+	votes        INTEGER NOT NULL,
+	votes_needed INTEGER NOT NULL,
+	PRIMARY KEY (alias, build, cve)
+);
 CREATE TABLE IF NOT EXISTS fedora_components (
 	name TEXT PRIMARY KEY,
 	seen TEXT NOT NULL
@@ -114,6 +132,9 @@ const attributionKey = "attribution"
 //   - fedora_trackers: Red Hat Bugzilla's open tracker bugs of the Fedora
 //     components in fedora_components, one row per CVE, with the releases
 //     each covers: "all" or a release number (TrackerSource);
+//   - fedora_testing: the updates Fedora has not pushed to stable yet, one row
+//     per build and CVE it names, replaced by every sync. They fix nothing for
+//     a user of the release, so they stay out of fedora_updates;
 //   - fedora_components: the source packages that scans of Fedora RPMs met,
 //     with the day they were last met: the components TrackerSource reads.
 //
@@ -472,7 +493,8 @@ func stripComments(raw []byte) ([]byte, error) {
 	return out, nil
 }
 
-// storeVersion is a short digest of every stored update of a release.
+// storeVersion is a short digest of every stored update of a release, those
+// in testing included.
 func storeVersion(ctx context.Context, db *sql.DB, release int) (string, time.Time, error) {
 	rows, err := db.QueryContext(ctx, `SELECT alias, digest, date_pushed FROM fedora_updates WHERE release = ? ORDER BY alias`, release)
 	if err != nil {
@@ -494,6 +516,11 @@ func storeVersion(ctx context.Context, db *sql.DB, release int) (string, time.Ti
 	if err := rows.Err(); err != nil {
 		return "", time.Time{}, fmt.Errorf("read Fedora %d updates: %w", release, err)
 	}
+	testing, err := testingVersion(ctx, db, release)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	h.Write([]byte(testing))
 	return hex.EncodeToString(h.Sum(nil))[:12], newest, nil
 }
 

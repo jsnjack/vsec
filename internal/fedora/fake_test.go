@@ -18,8 +18,8 @@ import (
 	"github.com/jsnjack/vsec/internal/store"
 )
 
-// fakeBodhi serves /updates/, /rss/updates/ and /releases/ like Bodhi: stable
-// updates newest first, filtered by release, type, pushed_since and alias.
+// fakeBodhi serves /updates/, /rss/updates/ and /releases/ like Bodhi: updates
+// newest first, filtered by release, status, type, pushed_since and alias.
 type fakeBodhi struct {
 	mu       sync.Mutex
 	updates  []map[string]any
@@ -98,10 +98,12 @@ func (f *fakeBodhi) match(q url.Values) []map[string]any {
 	}
 	var out []map[string]any
 	for _, u := range f.updates {
-		pushed, _ := time.ParseInLocation(bodhiLayout, u["date_pushed"].(string), time.UTC)
+		at, _ := u["date_pushed"].(string)
+		pushed, _ := time.ParseInLocation(bodhiLayout, at, time.UTC)
 		switch {
 		case q.Has("alias") && !slices.Contains(q["alias"], u["alias"].(string)):
 		case q.Has("releases") && u["release"].(map[string]any)["name"] != q.Get("releases"):
+		case q.Has("status") && !slices.Contains(q["status"], u["status"].(string)):
 		case q.Has("type") && u["type"] != q.Get("type"):
 		case pushed.Before(since):
 		default:
@@ -142,14 +144,14 @@ func writeJSON(w http.ResponseWriter, v any) {
 	}
 }
 
-// pagesRequested lists the pages requested of path with the given type and
-// pushed_since, in the order they were requested.
+// pagesRequested lists the pages of stable updates requested of path with the
+// given type and pushed_since, in the order they were requested.
 func (f *fakeBodhi) pagesRequested(path, typ, since string) []int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []int
 	for _, r := range f.requests {
-		if r.path == path && r.q.Get("rows_per_page") != "1" && r.q.Get("page") != "" && r.q.Get("type") == typ && r.q.Get("pushed_since") == since {
+		if r.path == path && !slices.Contains(r.q["status"], "testing") && r.q.Get("rows_per_page") != "1" && r.q.Get("page") != "" && r.q.Get("type") == typ && r.q.Get("pushed_since") == since {
 			out = append(out, atoi(r.q.Get("page")))
 		}
 	}

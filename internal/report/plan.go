@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jsnjack/vsec/internal/display"
@@ -148,11 +149,13 @@ type waiting struct {
 	ecosystem string
 	pkg       string
 	version   string
-	pkgs      []string // the other binary packages of its source package
-	rpm       string   // the distribution's RPM that bundles it
-	waitsFor  string   // what has to happen first: "a Fedora update"
-	upstream  string   // the newest version upstream fixed one of them in
-	wontFix   int      // how many of its rows the vendor will not fix
+	pkgs      []string  // the other binary packages of its source package
+	rpm       string    // the distribution's RPM that bundles it
+	waitsFor  string    // what has to happen first: "a Fedora update"
+	upstream  string    // the newest version upstream fixed one of them in
+	testing   int       // how many of its rows a Fedora update in testing fixes
+	expected  time.Time // when the last of those is likely to reach stable; zero when one has no date
+	wontFix   int       // how many of its rows the vendor will not fix
 	rows      []int
 }
 
@@ -163,7 +166,17 @@ func (w waiting) text() string {
 		return "nothing: the vendor will not fix them"
 	}
 	s := w.waitsFor
-	if w.upstream != "" {
+	if w.testing > 0 {
+		if w.testing == len(w.rows) {
+			s += ", in testing"
+		} else {
+			s += ", " + strconv.Itoa(w.testing) + " of " + strconv.Itoa(len(w.rows)) + " in testing"
+		}
+		if !w.expected.IsZero() {
+			s += ", expected about " + w.expected.UTC().Format(time.DateOnly)
+		}
+	}
+	if w.upstream != "" && w.testing < len(w.rows) {
 		s += ", fixed upstream in " + w.upstream
 	}
 	if w.wontFix > 0 {
@@ -235,7 +248,9 @@ func planOf(vs []row, list []findings.Finding) plan {
 		if !ok {
 			k = len(p.waiting)
 			waitAt[key] = k
-			p.waiting = append(p.waiting, w)
+			first := w
+			first.testing, first.expected = 0, time.Time{} // counted below, per row
+			p.waiting = append(p.waiting, first)
 		}
 		g := &p.waiting[k]
 		g.rows = append(g.rows, i)
@@ -244,6 +259,17 @@ func planOf(vs []row, list []findings.Finding) plan {
 			g.wontFix++
 		} else if g.waitsFor == "" {
 			g.waitsFor = w.waitsFor
+		}
+		if w.testing > 0 {
+			switch {
+			case g.testing == 0:
+				g.expected = w.expected
+			case g.expected.IsZero() || w.expected.IsZero():
+				g.expected = time.Time{}
+			case w.expected.After(g.expected):
+				g.expected = w.expected
+			}
+			g.testing++
 		}
 		if w.upstream != "" && (g.upstream == "" || compareVersions(w.upstream, g.upstream) > 0) {
 			g.upstream = w.upstream
@@ -369,6 +395,9 @@ func waitingOf(r row, list []findings.Finding) waiting {
 	case f.NoDistroFix != "":
 		w.waitsFor = "a Fedora update"
 		w.upstream = f.FixedUpstream
+		if f.FixInTesting != "" {
+			w.testing, w.expected = 1, f.FixExpected
+		}
 	case f.FixState == findings.FixWontFix:
 		// Counted by planOf; the package waits for nothing.
 	case f.FixState == findings.FixAvailable:

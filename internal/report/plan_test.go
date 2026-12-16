@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jsnjack/vsec/internal/findings"
 	"github.com/jsnjack/vsec/internal/inventory"
@@ -90,6 +91,41 @@ func TestPlan(t *testing.T) {
 	c := Count(list)
 	if c.Open != 14 || c.Fixable != 7 || c.Changes != 4 || c.NoFixYet != 7 {
 		t.Errorf("counts open %d, fixable %d by %d, no fix yet %d: want 14, 7 by 4, 7", c.Open, c.Fixable, c.Changes, c.NoFixYet)
+	}
+}
+
+// A package that waits for a Fedora update says how many of its
+// vulnerabilities one in testing fixes, and when the last of those comes.
+func TestPlanInTesting(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 1, 0, 0, 0, time.UTC) }
+	waits := func(pkg, id, build, upstream string, expected time.Time) findings.Finding {
+		return findings.Finding{Location: "web", Shipped: true, Severity: findings.High, Ecosystem: "rpm", Package: pkg, Version: "1.0-1.fc44", ID: id,
+			FixState: findings.FixNone, NoDistroFix: "Fedora bug 1 is open", FixInTesting: build, FixExpected: expected, FixedUpstream: upstream}
+	}
+	list := []findings.Finding{
+		waits("glibc", "CVE-2026-1", "glibc-1.0-2.fc44", "", day(17)),
+		waits("glibc", "CVE-2026-2", "", "1.1", time.Time{}),
+		waits("glibc", "CVE-2026-3", "glibc-1.0-2.fc44", "", day(19)),
+		waits("sudo", "CVE-2026-4", "sudo-1.0-2.fc44", "1.1", day(18)),
+		waits("tar", "CVE-2026-5", "tar-1.0-2.fc44", "", time.Time{}),
+	}
+	got := map[string]string{}
+	for _, w := range planOf(vulnerabilities(list), list).waiting {
+		got[w.pkg] = w.text()
+	}
+	want := map[string]string{
+		"glibc": "a Fedora update, 2 of 3 in testing, expected about 2026-12-19, fixed upstream in 1.1",
+		"sudo":  "a Fedora update, in testing, expected about 2026-12-18",
+		"tar":   "a Fedora update, in testing",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("waiting %q\nwant %q", got, want)
+	}
+	if c := Count(list); c.Fixable != 0 || c.NoFixYet != 5 {
+		t.Errorf("fixable %d, no fix yet %d: want 0 and 5, as a build in testing is no fix to take yet", c.Fixable, c.NoFixYet)
+	}
+	if s := fixText(list[0]); s != "no Fedora fix yet, glibc-1.0-2.fc44 is in testing" {
+		t.Errorf("fix text %q", s)
 	}
 }
 

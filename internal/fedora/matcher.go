@@ -21,6 +21,7 @@ type Matcher struct {
 	mu      sync.Mutex
 	index   map[int]map[string][]fix
 	unfixed unfixedData // what Unfixed reads once
+	now     func() time.Time
 }
 
 // fix is one vulnerability id that one build fixes.
@@ -58,7 +59,7 @@ type MatchResult struct {
 
 // NewMatcher returns a matcher reading the store in db.
 func NewMatcher(db *sql.DB) *Matcher {
-	return &Matcher{db: db, index: map[int]map[string][]fix{}}
+	return &Matcher{db: db, index: map[int]map[string][]fix{}, now: time.Now}
 }
 
 // HasData reports whether a first sync of release completed.

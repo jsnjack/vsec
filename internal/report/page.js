@@ -169,6 +169,13 @@
   function extLink(url, text) {
     return el("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: text, onclick: (e) => e.stopPropagation() });
   }
+  // linked writes a sentence about Fedora's data with its updates and bugs as
+  // links: "Fedora bug 2598151 is open".
+  function linked(text) {
+    return text.split(/(FEDORA-\d{4}-[0-9a-f]{10}|(?<=Fedora bugs? (?:\d+, )*)\d{6,})/).filter(Boolean).map((part) =>
+      /^FEDORA-/.test(part) ? extLink("https://bodhi.fedoraproject.org/updates/" + part, part)
+        : /^\d{6,}$/.test(part) ? extLink("https://bugzilla.redhat.com/show_bug.cgi?id=" + part, part) : part);
+  }
   // breakable lets a path or a module name wrap only after a slash, as
   // "github.com/andybalholm/ brotli", never inside a name.
   function breakable(s) {
@@ -1035,6 +1042,9 @@
       td.append(el("span", { class: "status-fix" }, el("span", { class: "muted", text: "fixed in " }), el("span", { class: "v", text: r.fix_to })),
         el("span", { class: "route route-" + r.fix_route, title: ROUTE_HINT[r.fix_route], text: ROUTE_LABEL[r.fix_route] }));
       if (r.advisory) td.append(el("span", { class: "via muted" }, "via ", link(r.advisory)));
+    } else if (r.in_testing) {
+      td.append(el("span", { class: "status-other", title: r.fix_outlook, text: "fix in testing" }));
+      if (r.fix_expected) td.append(el("span", { class: "via muted", text: "expected about " + r.fix_expected }));
     } else if (urgent(r) && (/^no (Fedora )?fix/.test(r.status) || r.status.startsWith("won't fix"))) {
       td.append(el("span", { class: "nofix", title: "No fixed version: mitigate the exposure, replace the package, or accept the risk with a reason" },
         r.status.startsWith("won't") ? "won't fix" : "no fix yet", el("span", { class: "nofix-do", text: "mitigate or replace" })));
@@ -1236,7 +1246,7 @@
       for (const e of entries) {
         out.push(el("div", { class: "entry" },
           el("p", { class: "pkg", text: e.packages.join(", ") + " " + e.version }),
-          ...e.lines.map((line) => el("p", { text: line })),
+          ...e.lines.map((line) => el("p", null, ...linked(line))),
           el("p", { class: "muted", text: placeList(e.places.map((i) => l.places[i]).sort(), verdict !== "fixed") })));
       }
     }
@@ -1315,8 +1325,16 @@
     } else if (r.status === "fix not released yet") {
       out.push(el("p", { text: "Fixed upstream in a commit that no release contains yet. Pin that commit, or wait for the release." }));
     } else if (r.no_distro_fix) {
-      out.push(el("p", null, el("b", { text: "No Fedora update for this release fixes it yet. " }),
-        "Fedora's data names fixes only, so vsec concluded this: " + r.no_distro_fix + ", and the installed upstream version is in NVD's affected range."));
+      if (r.in_testing) {
+        const [head, ...rest] = r.fix_outlook.split(": ");
+        const others = r.no_distro_fix.split("; ").filter((part) => !part.includes(", in testing, "));
+        out.push(el("p", null, el("b", { text: head + ": " }), ...linked(rest.join(": "))));
+        if (others.length) out.push(el("p", null, ...linked(others.join("; ") + ".")));
+      } else {
+        out.push(el("p", null, el("b", { text: "No Fedora update for this release fixes it yet. " }),
+          "Fedora's data names fixes only, so vsec concluded this: ", ...linked(r.no_distro_fix), ", and the installed upstream version is in NVD's affected range."));
+        if (r.fix_outlook) out.push(el("p", null, ...linked(r.fix_outlook)));
+      }
       out.push(el("p", { text: urgent(r) ? "Until a Fedora update ships the fix: mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), or accept the risk with a reason; the next scan after the update shows the fixed build."
         : "Watch for the Fedora update; the next scan after it shows the fixed build." }));
     } else {

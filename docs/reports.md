@@ -81,7 +81,12 @@ plan, what has no fix yet, what does not count, then the result line.
 - "no Fedora fix yet" in the HTML report is a CVE that someone names for a
   Fedora RPM and no Fedora update for the release fixes
   ([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)); the
-  TSV has `fix_state` `no-fix` with `data` `fedora` for it.
+  TSV has `fix_state` `no-fix` with `data` `fedora` for it. When Fedora is
+  testing an update that fixes it, the page shows "fix in testing" and the
+  date to expect it, and "Waits for" says "a Fedora update, in testing,
+  expected about 2026-12-18"
+  ([matching.md](matching.md#when-the-fix-comes)). It counts as fixable only
+  once the update is stable.
 - Not counted: "not affected" is govulncheck's finding that the vulnerable
   code is not used, "not shipped" a package only tests or development use,
   and "not used" a package on a host that nothing uses, such as a kernel that

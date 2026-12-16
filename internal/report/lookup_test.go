@@ -86,6 +86,34 @@ func TestPackedLookup(t *testing.T) {
 	}
 }
 
+// The page links the Fedora updates and bugs that a line of evidence names,
+// and no other number.
+func TestPageLinked(t *testing.T) {
+	lines := []string{
+		"Fedora 44 updates: none fixes it; Fedora bug 2598151 is open; Red Hat 10 has not fixed it",
+		"Fedora bugs 2598151, 2598152 are open",
+		"Fix in testing: curl-8.18.0-18.fc44 since 2026-12-16 (FEDORA-2026-88969246c3, 2 of 3 votes)",
+		"headers-more 20261023",
+	}
+	in, err := json.Marshal(lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	runNode(t, "const extLink = (url, text) => '<' + url + '|' + text + '>';"+pageScript(t, "linked")+
+		"console.log(JSON.stringify("+string(in)+".map((l) => linked(l).join(''))));", &got)
+	bug := func(n string) string { return "<https://bugzilla.redhat.com/show_bug.cgi?id=" + n + "|" + n + ">" }
+	want := []string{
+		"Fedora 44 updates: none fixes it; Fedora bug " + bug("2598151") + " is open; Red Hat 10 has not fixed it",
+		"Fedora bugs " + bug("2598151") + ", " + bug("2598152") + " are open",
+		"Fix in testing: curl-8.18.0-18.fc44 since 2026-12-16 (<https://bodhi.fedoraproject.org/updates/FEDORA-2026-88969246c3|FEDORA-2026-88969246c3>, 2 of 3 votes)",
+		"headers-more 20261023",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("linked %q\nwant %q", got, want)
+	}
+}
+
 // The search box looks up only vulnerability ids, so a package such as
 // cross-spawn filters rows, and the command a reader copies quotes a target
 // such as an image pattern.

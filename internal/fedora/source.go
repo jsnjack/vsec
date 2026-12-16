@@ -24,7 +24,8 @@ const overlap = 24 * time.Hour
 
 const retryFix = "run vsec update again; the pages already fetched are kept"
 
-// Source syncs one Fedora release's stable updates from Bodhi into the store.
+// Source syncs one Fedora release's stable updates from Bodhi into the store,
+// and the updates in testing that name a CVE.
 type Source struct {
 	db      *sql.DB
 	pool    *Pool
@@ -46,13 +47,30 @@ func (s *Source) Label() string { return "Fedora " + strconv.Itoa(s.release) }
 
 // Sync fetches the updates pushed since the last sync, or every stable update on
 // the first sync, which is followed by one incremental pass for updates that moved
-// between pages while it ran.
+// between pages while it ran. It replaces the stored updates in testing.
 func (s *Source) Sync(ctx context.Context, p datasync.Progress) (datasync.Result, error) {
 	st, _, err := loadState(ctx, s.db, s.release)
 	if err != nil {
 		return datasync.Result{}, err
 	}
 	first := st.SyncedThrough.IsZero()
+	testingBefore, err := testingVersion(ctx, s.db, s.release)
+	if err != nil {
+		return datasync.Result{}, err
+	}
+	// The updates in testing are fetched while the stable ones are: they take
+	// 10 s, as long as a daily run, and nothing of one depends on the other.
+	fctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type fetched struct {
+		updates []bodhiUpdate
+		err     error
+	}
+	inTesting := make(chan fetched, 1)
+	go func() {
+		us, err := s.pool.fetchTesting(fctx, s.release)
+		inTesting <- fetched{us, err}
+	}()
 	var stats pageStats
 	if err := s.runPass(ctx, p, &stats); err != nil {
 		return s.failed(ctx, err)
@@ -62,6 +80,20 @@ func (s *Source) Sync(ctx context.Context, p datasync.Progress) (datasync.Result
 			return s.failed(ctx, err)
 		}
 	}
+	p.Status("reading the updates in testing")
+	got := <-inTesting
+	if got.err != nil {
+		return s.failed(ctx, got.err)
+	}
+	testing, err := s.storeTesting(ctx, got.updates)
+	if err != nil {
+		return s.failed(ctx, err)
+	}
+	p.Status("")
+	testingAfter, err := testingVersion(ctx, s.db, s.release)
+	if err != nil {
+		return datasync.Result{}, err
+	}
 	version, newest, err := storeVersion(ctx, s.db, s.release)
 	if err != nil {
 		return datasync.Result{}, err
@@ -70,10 +102,13 @@ func (s *Source) Sync(ctx context.Context, p datasync.Progress) (datasync.Result
 	if stats.Updates == 0 {
 		text = "no new updates"
 	}
+	if testing > 0 {
+		text += " · " + display.Count(testing) + " with CVE fixes in testing"
+	}
 	return datasync.Result{
 		Text:     text,
-		Fields:   []any{"updates", stats.Updates, "security", stats.Security, "cves", len(stats.CVEs)},
-		Changed:  stats.Updates > 0,
+		Fields:   []any{"updates", stats.Updates, "security", stats.Security, "cves", len(stats.CVEs), "testing", testing},
+		Changed:  stats.Updates > 0 || testingBefore != testingAfter,
 		DataTime: newest,
 		Version:  version,
 	}, nil

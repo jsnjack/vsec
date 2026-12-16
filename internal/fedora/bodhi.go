@@ -343,6 +343,13 @@ type bodhiUpdate struct {
 	DateStable   *string      `json:"date_stable"`
 	DateModified *string      `json:"date_modified"`
 	DateSubmit   *string      `json:"date_submitted"`
+	DateTesting  *string      `json:"date_testing"`
+	Request      string       `json:"request"`   // the state it is queued for, such as stable
+	Autotime     bool         `json:"autotime"`  // Bodhi pushes it to stable after StableDays in testing
+	Autokarma    bool         `json:"autokarma"` // Bodhi pushes it to stable once Karma is StableKarma
+	StableDays   int          `json:"stable_days"`
+	Karma        int          `json:"karma"`
+	StableKarma  int          `json:"stable_karma"`
 	Builds       []bodhiBuild `json:"builds"`
 	Bugs         []bodhiBug   `json:"bugs"`
 	Raw          json.RawMessage
@@ -497,17 +504,26 @@ func (p *Pool) fetchFeedPage(ctx context.Context, release, page int) (all, named
 	q := updatesQuery(release, "", time.Time{})
 	q.Set("rows_per_page", strconv.Itoa(feedRows))
 	q.Set("page", strconv.Itoa(page))
+	if all, named, err = p.readFeed(ctx, q); err != nil {
+		return nil, nil, fmt.Errorf("feed page %d of Fedora %d: %w", page, release, err)
+	}
+	return all, named, nil
+}
+
+// readFeed reads the page of Bodhi's RSS feed that q selects and returns the
+// aliases of its updates, and of those whose title or notes name a CVE.
+func (p *Pool) readFeed(ctx context.Context, q url.Values) (all, named []string, err error) {
 	var feed rssFeed
 	err = p.get(ctx, "/rss/updates/", q, "application/rss+xml", func(r io.Reader) error {
 		return xml.NewDecoder(r).Decode(&feed)
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("feed page %d of Fedora %d: %w", page, release, err)
+		return nil, nil, err
 	}
 	for _, it := range feed.Items {
 		alias := path.Base(strings.TrimRight(strings.TrimSpace(it.Link), "/"))
 		if !strings.HasPrefix(alias, "FEDORA-") {
-			return nil, nil, fmt.Errorf("feed page %d of Fedora %d: no update alias in link %q", page, release, it.Link)
+			return nil, nil, fmt.Errorf("no update alias in link %q", it.Link)
 		}
 		all = append(all, alias)
 		if cveRE.MatchString(it.Title) || cveRE.MatchString(it.Description) {

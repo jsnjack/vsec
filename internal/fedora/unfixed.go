@@ -40,6 +40,8 @@ type UnfixedResult struct {
 // otherFix is a build that Fedora's data says fixes a vulnerability.
 type otherFix struct {
 	Release int
+	Alias   string
+	Pushed  time.Time
 	NVR     string
 	EVR     EVR
 }
@@ -64,14 +66,23 @@ type unfixedData struct {
 	// before it is in none of them.
 	history   time.Time
 	published map[string]time.Time // id → when NVD published it, for ids read
+	// testing are the updates on their way to stable: release → source
+	// package → id → the builds that fix it. testingRead are the releases
+	// whose updates in testing were read.
+	testing     map[int]map[string]map[string][]testingFix
+	testingRead map[int]bool
+	paces       map[string]pace // source package → how long its updates are in testing
 }
 
 // Unfixed returns the vulnerabilities of the installed RPMs that no Fedora
 // update for release fixes yet. Fedora's data names fixes only, so such a
 // vulnerability shows nowhere in it. It takes the CVEs that someone ties to
-// an RPM's source package: Fedora's update of another release, an open
-// Fedora tracker bug in Bugzilla (TrackerSource) or Red Hat's data for the
-// same source package. It keeps those whose upstream version is in NVD's
+// an RPM's source package: Fedora's update of another release, an update of
+// this release still in testing, an open Fedora tracker bug in Bugzilla
+// (TrackerSource) or Red Hat's data for the same source package. An update in
+// testing with a newer build of the package decides, as it will once it is
+// stable; when it names the CVE for none of its packages, only where NVD
+// gives no range. Of the others it keeps those whose upstream version is in NVD's
 // affected range, for the products that Fedora's own fixes of the package
 // name, so that a CVE filed on the wrong component (node-tar's on GNU tar)
 // or a product that bundles the package (Java's libxslt) does not count.
@@ -82,6 +93,9 @@ type unfixedData struct {
 // Fedora updates begin is undecided: a release vsec does not read may have
 // fixed it, as Fedora 39 fixed avahi's CVEs of 2023, which NVD's range of
 // avahi before 0.9 still gives Fedora's 0.9~rc2.
+//
+// Each finding says when to expect its fix: the date an update in testing is
+// likely to reach stable, or how long the release usually takes.
 //
 // On 24 Fedora 44 images it found 97 CVEs in 20 source packages, among them
 // 14 of openssl 3.5.9, which OpenSSL fixed in 3.5.10 and Fedora 44 had not
@@ -131,17 +145,22 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 	if err := d.readCPEs(up, need); err != nil {
 		return UnfixedResult{}, err
 	}
-	var redHatOnly []string
+	var dated []string // the ids whose publication matters
 	for _, g := range groups {
-		for _, id := range d.candidates(g.name, release) {
+		ids := d.candidates(g.name, release)
+		for _, id := range ids {
 			if d.redHatOnly(g.name, id, release) {
-				redHatOnly = append(redHatOnly, id)
+				dated = append(dated, id)
 			}
 		}
+		if len(ids) > 0 && d.testingRead[release] {
+			dated = append(dated, d.releaseFixes(g.name, release)...)
+		}
 	}
-	if err := d.readPublished(up, redHatOnly); err != nil {
+	if err := d.readPublished(up, dated); err != nil {
 		return UnfixedResult{}, err
 	}
+	now := m.now()
 	var res UnfixedResult
 	for _, g := range groups {
 		named := map[string]bool{}
@@ -152,11 +171,41 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 		products := d.productsOf(g.name)
 		version := upstreamVersion(g.installed)
 		first := slices.MinFunc(g.pkgs, func(a, b inventory.Package) int { return strings.Compare(a.Name, b.Name) })
+		wait := ""
+		if d.testingRead[release] {
+			wait = waitOutlook(g.name, release, d.lagOf(g.name, release))
+		}
 		for _, id := range d.candidates(g.name, release) {
 			if named[id] || logged[id] || fixedInBuild(d.fixes[g.name][id], release, g.installed) {
 				continue
 			}
-			evidence := d.evidence(g.name, id, release)
+			others := d.evidence(g.name, id, release)
+			evidence := others
+			source := UpdatesSource(release)
+			tested, testing := d.inTesting(g.name, id, release, g.installed)
+			if testing && CompareEVR(g.installed, tested.EVR) >= 0 {
+				if tested.Tied || !d.namedElsewhere(g.name, id, release) {
+					res.Records = append(res.Records, findings.Record{Finding: unfixedFinding(first, g.name, location, id, ""), Source: source, Range: "< " + tested.EVR.String(),
+						Note: "the installed build has the fix, from an update that is still in testing (" + tested.Alias + ")"})
+					continue
+				}
+				testing = false // the update names it for another of its packages
+			}
+			outlook := findings.Finding{FixOutlook: wait}
+			if testing {
+				p, err := d.paceOf(ctx, m.db, g.name)
+				if err != nil {
+					return UnfixedResult{}, err
+				}
+				outlook.FixOutlook, outlook.FixExpected = testingOutlook(g.name, tested, p, now)
+				outlook.FixInTesting = tested.NVR
+				evidence = joinNotes(tested.Alias+", in testing, fixes it in "+tested.NVR, others)
+			}
+			unfixed := func(p inventory.Package, evidence string) findings.Finding {
+				f := unfixedFinding(p, g.name, location, id, evidence)
+				f.FixInTesting, f.FixExpected, f.FixOutlook = outlook.FixInTesting, outlook.FixExpected, outlook.FixOutlook
+				return f
+			}
 			var ranges []findings.Record
 			for _, r := range d.cpes[id] {
 				if products[r.Package] && r.Range != "" {
@@ -164,15 +213,36 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 				}
 			}
 			hit, decided := affectedRange(version, ranges)
-			source := UpdatesSource(release)
 			before := d.beforeHistory(g.name, id, release)
 			switch {
+			case testing && (tested.Tied || !decided):
+				// Fedora says the installed build lacks the fix, whatever NVD's
+				// range says, as Match will once the update is stable. NVD's
+				// range decides only a CVE that an update of several packages
+				// names for none of them.
+				fixed, rng := "", "< "+tested.EVR.String()
+				note := "none in stable fixes it yet"
+				if hit != nil {
+					note += "; NVD: affected " + hit.Range
+					if hit.FixState == findings.FixAvailable {
+						fixed = hit.FixedIn
+					}
+				}
+				for _, p := range g.pkgs {
+					f := unfixed(p, evidence)
+					f.FixedUpstream = fixed
+					if s := findings.ParseSeverity(tested.Severity); s != findings.Unknown {
+						f.Severity, f.SeverityFrom = s, "Fedora" // as Match rates a stable update's
+					}
+					res.Findings = append(res.Findings, f)
+					res.Records = append(res.Records, findings.Record{Finding: f, Source: source, Range: rng, Affected: true, Note: joinNotes(note, others)})
+				}
 			case decided && hit != nil && before != "":
-				r := findings.Record{Finding: unfixedFinding(first, g.name, location, id, ""), Source: source, Range: hit.Range, Undecided: true,
+				r := findings.Record{Finding: unfixed(first, ""), Source: source, Range: hit.Range, Undecided: true,
 					Note: joinNotes("none fixes it; NVD: affected "+hit.Range, evidence, before)}
 				res.Records = append(res.Records, r)
 			case !decided:
-				r := findings.Record{Finding: unfixedFinding(first, g.name, location, id, ""), Source: source, Undecided: true,
+				r := findings.Record{Finding: unfixed(first, ""), Source: source, Undecided: true,
 					Note: joinNotes("none fixes it", evidence, noRange(products))}
 				res.Records = append(res.Records, r)
 			case hit == nil:
@@ -187,7 +257,7 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 				}
 				note := joinNotes("none fixes it yet; NVD: affected "+hit.Range, evidence)
 				for _, p := range g.pkgs {
-					f := unfixedFinding(p, g.name, location, id, evidence)
+					f := unfixed(p, evidence)
 					f.FixedUpstream = fixed
 					res.Findings = append(res.Findings, f)
 					res.Records = append(res.Records, findings.Record{Finding: f, Source: source, Range: hit.Range, Affected: true, Note: note})
@@ -231,7 +301,7 @@ func (m *Matcher) loadUnfixed(ctx context.Context) error {
 	}
 	d.fixes = map[string]map[string][]otherFix{}
 	rows, err := m.db.QueryContext(ctx, `
-		SELECT b.name, u.release, b.nvr, b.epoch, b.version, b.rel, c.cve
+		SELECT b.name, u.release, u.alias, u.date_pushed, b.nvr, b.epoch, b.version, b.rel, c.cve
 		FROM fedora_cves c
 		JOIN fedora_builds b ON b.alias = c.alias AND b.nvr = c.build
 		JOIN fedora_updates u ON u.alias = c.alias
@@ -241,11 +311,12 @@ func (m *Matcher) loadUnfixed(ctx context.Context) error {
 	}
 	defer closeRows(ctx, rows)
 	for rows.Next() {
-		var name, id string
+		var name, id, pushed string
 		var f otherFix
-		if err := rows.Scan(&name, &f.Release, &f.NVR, &f.EVR.Epoch, &f.EVR.Version, &f.EVR.Release, &id); err != nil {
+		if err := rows.Scan(&name, &f.Release, &f.Alias, &pushed, &f.NVR, &f.EVR.Epoch, &f.EVR.Version, &f.EVR.Release, &id); err != nil {
 			return fmt.Errorf("read the CVEs of Fedora's builds: %w", err)
 		}
+		f.Pushed = parseStored(pushed)
 		if d.fixes[name] == nil {
 			d.fixes[name] = map[string][]otherFix{}
 		}
@@ -281,6 +352,9 @@ func (m *Matcher) loadUnfixed(ctx context.Context) error {
 		return fmt.Errorf("read when the Fedora updates begin: %w", err)
 	}
 	d.history = parseStored(first.String)
+	if err := d.loadTesting(ctx, m.db); err != nil {
+		return err
+	}
 	d.loaded = true
 	return nil
 }
@@ -375,14 +449,17 @@ func (d *unfixedData) attributed(name string) []string {
 }
 
 // candidates returns the CVEs someone ties to the source package name for
-// release: Fedora's builds of other releases, open tracker bugs that cover
-// release, and Red Hat's records.
+// release: Fedora's builds of other releases, its builds in testing, open
+// tracker bugs that cover release, and Red Hat's records.
 func (d *unfixedData) candidates(name string, release int) []string {
 	set := map[string]bool{}
 	for id, fs := range d.fixes[name] {
 		if slices.ContainsFunc(fs, func(f otherFix) bool { return f.Release != release }) {
 			set[id] = true
 		}
+	}
+	for id := range d.testing[release][name] {
+		set[id] = true
 	}
 	for id, ts := range d.trackers[name] {
 		if slices.ContainsFunc(ts, func(t trackerRef) bool { return covers(t, release) }) {
@@ -403,10 +480,21 @@ func (d *unfixedData) candidates(name string, release int) []string {
 	})
 }
 
+// namedElsewhere reports whether anyone but an update in testing ties id to
+// the source package name for release.
+func (d *unfixedData) namedElsewhere(name, id string, release int) bool {
+	_, redHat := newestRedHat(d.redHat[name], id)
+	return redHat || slices.ContainsFunc(d.fixes[name][id], func(f otherFix) bool { return f.Release != release }) ||
+		slices.ContainsFunc(d.trackers[name][id], func(t trackerRef) bool { return covers(t, release) })
+}
+
 // redHatOnly reports whether only Red Hat's data ties id to the source
-// package name for release: no Fedora build of another release fixes it
-// and no open tracker covers release.
+// package name for release: no Fedora build of another release or in testing
+// fixes it and no open tracker covers release.
 func (d *unfixedData) redHatOnly(name, id string, release int) bool {
+	if len(d.testing[release][name][id]) > 0 {
+		return false
+	}
 	if slices.ContainsFunc(d.fixes[name][id], func(f otherFix) bool { return f.Release != release }) {
 		return false
 	}

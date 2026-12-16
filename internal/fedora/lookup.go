@@ -57,6 +57,39 @@ func (m *Matcher) Fixes(ctx context.Context, ids []string) ([]findings.Record, e
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read Fedora updates: %w", err)
 	}
+	testing, err := m.testingRecords(ctx, ids)
+	return append(out, testing...), err
+}
+
+// testingRecords returns the builds of the updates in testing that name one
+// of ids, also one named for the whole update, as Fixes does. Each gives no fix: a user of the release does not get it yet.
+func (m *Matcher) testingRecords(ctx context.Context, ids []string) ([]findings.Record, error) {
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := m.db.QueryContext(ctx, `SELECT release, alias, name, epoch, version, rel, cve FROM fedora_testing
+		WHERE cve IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`) ORDER BY release, name, alias`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("look up Fedora updates in testing of %s: %w", strings.Join(ids, ", "), err)
+	}
+	defer closeRows(ctx, rows)
+	var out []findings.Record
+	for rows.Next() {
+		var release int
+		var alias, name, id string
+		var evr EVR
+		if err := rows.Scan(&release, &alias, &name, &evr.Epoch, &evr.Version, &evr.Release, &id); err != nil {
+			return nil, fmt.Errorf("read Fedora updates in testing: %w", err)
+		}
+		r := findings.Record{Source: "Fedora " + strconv.Itoa(release) + " testing", Range: "< " + evr.String()}
+		r.Ecosystem, r.Package, r.SourcePackage, r.ID = inventory.RPM, name, name, id
+		r.FixState, r.FixInTesting = findings.FixNone, name+"-"+evr.Version+"-"+evr.Release
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read Fedora updates in testing: %w", err)
+	}
 	return out, nil
 }
 
@@ -64,13 +97,13 @@ func (m *Matcher) Fixes(ctx context.Context, ids []string) ([]findings.Record, e
 // whether vsec's data holds the update.
 func (m *Matcher) UpdateCVEs(ctx context.Context, alias string) ([]string, bool, error) {
 	var n int
-	if err := m.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fedora_updates WHERE alias = ?`, alias).Scan(&n); err != nil {
+	if err := m.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM fedora_updates WHERE alias = ?) + (SELECT COUNT(*) FROM fedora_testing WHERE alias = ?)`, alias, alias).Scan(&n); err != nil {
 		return nil, false, fmt.Errorf("look up Fedora update %s: %w", alias, err)
 	}
 	if n == 0 {
 		return nil, false, nil
 	}
-	rows, err := m.db.QueryContext(ctx, `SELECT DISTINCT cve FROM fedora_cves WHERE alias = ? ORDER BY cve`, alias)
+	rows, err := m.db.QueryContext(ctx, `SELECT cve FROM fedora_cves WHERE alias = ? UNION SELECT cve FROM fedora_testing WHERE alias = ? ORDER BY cve`, alias, alias)
 	if err != nil {
 		return nil, true, fmt.Errorf("look up the CVEs of Fedora update %s: %w", alias, err)
 	}

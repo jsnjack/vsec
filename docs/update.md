@@ -61,6 +61,15 @@ Measured on 2026-12-08: Fedora 45 in 2 min 42 s with 85 requests, against about
 update: a Rawhide-era update from June that names its CVEs only in a bug title,
 which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
 
+### Updates in testing
+
+Each run also reads the release's updates that are not stable yet, to say
+which CVEs have a fix on its way ([data.md](data.md#updates-in-testing)). On
+2026-12-16 Fedora 44 had 370, of which 61 were security updates: those take
+about 10 s as JSON, read while the stable updates are, and the feed shows in
+2 s which of the rest name a CVE. The release's line counts those that name
+one: "39 with CVE fixes in testing", `testing=39`.
+
 ## Updates before a scan
 
 `scan`, `diff`, `explain` and `rescan` match against the newest data, so they
@@ -186,7 +195,7 @@ ok task=grype-db built=2026-12-08T06:21:00Z changed=false duration=0.4s
 progress task=fedora-44 done=12 total=318 unit=pages elapsed=30s
 ok task=govulndb entries=4890 changed=true duration=2.1s
 ok task=fedora-trackers open=275 components=201 changed=true duration=4.9s
-ok task=fedora-44 updates=58 security=9 cves=21 changed=true duration=12s
+ok task=fedora-44 updates=58 security=9 cves=21 testing=39 changed=true duration=12s
 result=ok sources=5 changed=4 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
 ```
 

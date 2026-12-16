@@ -314,10 +314,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - Never call Bodhi or Bugzilla while matching; only `cmd.updateData` does.
 - Fedora's data names fixes only, so Grype's CLI and Trivy miss what Fedora
   has not fixed (97 CVEs on 24 images). `fedora.Matcher.Unfixed` takes them
-  from other releases' fixes, open Bugzilla trackers and Red Hat's data, and
-  compares versions only with NVD products named like the package: Red Hat
-  files Go's CVEs on skopeo, Bugzilla node-tar's on GNU tar. Anonymous
-  Bugzilla searches give 20 bugs at most; page with `limit` and `offset`.
+  from other releases' fixes, updates in testing, open Bugzilla trackers and
+  Red Hat's data, and compares versions only with NVD products named like the
+  package: Red Hat files Go's CVEs on skopeo, Bugzilla node-tar's on GNU tar.
+  Anonymous Bugzilla searches give 20 bugs; page with `limit` and `offset`.
 - Syft does not read `.gitignore`; pass git's ignored paths to it as
   exclusions. `git ls-files` does not descend into nested repositories
   (worktrees under `.claude/worktrees`, clones, submodules), so exclude those

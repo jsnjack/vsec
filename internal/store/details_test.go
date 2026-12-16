@@ -28,6 +28,7 @@ func TestDetailsRoundTrip(t *testing.T) {
 	a.FixDate = time.Date(2026, 11, 28, 1, 0, 0, 0, time.UTC)
 	a.SeverityFrom = "Debian"
 	a.NoDistroFix, a.FixedUpstream = "Fedora bug 1 is open", "4.17.21"
+	a.FixInTesting, a.FixExpected, a.FixOutlook = "lodash-4.17.21-1.fc44", time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC), "Fix in testing: …"
 	// The same id in another package, from a matcher that knew less: the
 	// stored details keep what the first finding had.
 	b := finding("CVE-2026-1")
@@ -50,6 +51,9 @@ func TestDetailsRoundTrip(t *testing.T) {
 	}
 	if f := got["lodash CVE-2026-1"]; f.NoDistroFix != a.NoDistroFix || f.FixedUpstream != a.FixedUpstream {
 		t.Errorf("lodash: no distribution fix %q, fixed upstream %q; want %q, %q", f.NoDistroFix, f.FixedUpstream, a.NoDistroFix, a.FixedUpstream)
+	}
+	if f := got["lodash CVE-2026-1"]; f.FixInTesting != a.FixInTesting || !f.FixExpected.Equal(a.FixExpected) || f.FixOutlook != a.FixOutlook {
+		t.Errorf("lodash: in testing %q, expected %v, outlook %q; want %q, %v, %q", f.FixInTesting, f.FixExpected, f.FixOutlook, a.FixInTesting, a.FixExpected, a.FixOutlook)
 	}
 	if f := got["lodash-es CVE-2026-1"]; f.Details.Description != "A flaw." || !f.FixDate.IsZero() {
 		t.Errorf("lodash-es: description %q, fix date %v; want the shared details and no fix date", f.Details.Description, f.FixDate)

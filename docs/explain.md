@@ -71,6 +71,14 @@ open tracker bugs and Red Hat's data name, compared with NVD's range:
     openssl-libs 1:3.5.9-1.fc44
       no Fedora fix yet, fixed upstream in 3.5.10
       Fedora 44 updates: none fixes it yet; NVD: affected >= 3.5.0, < 3.5.10; Fedora 46 fixed it in openssl-4.0.4-1.fc46; Fedora bug 2578093 is open
+      No Fedora 44 update in testing names it either, so there is no date. As a guide, Fedora 44's last 4 openssl updates with CVE fixes came a median of 13 days after NVD published the CVEs.
+```
+
+The last line says when to expect the fix
+([matching.md](matching.md#when-the-fix-comes)). With one in testing it reads:
+
+```
+      Fix in testing: sudo-1.9.17-11.p2.fc44 since 2026-12-16 (FEDORA-2026-0123456789, 1 of 3 votes). Expected in stable about 2026-12-18, as the last 4 updates of sudo spent a median of 2 days in testing; by 2026-12-31 at the latest, unless testers vote against it.
 ```
  Matches that `findings.Merge` or Grype's ignore rules
 set aside carry the rule's reason, such as an RPM that installs the

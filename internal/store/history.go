@@ -441,15 +441,16 @@ func storedFindings(ctx context.Context, tx *sql.Tx, inventoryID string) ([]stor
 func upsertFinding(ctx context.Context, tx *sql.Tx, inventoryID, key string, first, last int64, reopened bool, f findings.Finding) error {
 	aliases, matchers, paths := jsonList(f.Aliases), jsonList(f.Matchers), jsonList(f.Paths)
 	reopenedAt := sql.NullInt64{Int64: last, Valid: reopened}
-	_, err := tx.ExecContext(ctx, `INSERT INTO findings(inventory_id, key, location, ecosystem, package, version, source_package, vuln_id, aliases, severity, severity_from, fixed_in, fix_state, advisory, matchers, data, reachability, shipped, kev, epss, paths, fix_date, no_distro_fix, fixed_upstream, first_seen, last_seen, gone_at, reopened_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+	_, err := tx.ExecContext(ctx, `INSERT INTO findings(inventory_id, key, location, ecosystem, package, version, source_package, vuln_id, aliases, severity, severity_from, fixed_in, fix_state, advisory, matchers, data, reachability, shipped, kev, epss, paths, fix_date, no_distro_fix, fixed_upstream, fix_in_testing, fix_expected, fix_outlook, first_seen, last_seen, gone_at, reopened_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
 		ON CONFLICT(inventory_id, key) DO UPDATE SET location = excluded.location, source_package = excluded.source_package, aliases = excluded.aliases,
 			severity = excluded.severity, severity_from = excluded.severity_from, fixed_in = excluded.fixed_in, fix_state = excluded.fix_state, advisory = excluded.advisory, matchers = excluded.matchers,
 			data = excluded.data, reachability = excluded.reachability, shipped = excluded.shipped, kev = excluded.kev, epss = excluded.epss, paths = excluded.paths,
-			fix_date = excluded.fix_date, no_distro_fix = excluded.no_distro_fix, fixed_upstream = excluded.fixed_upstream, last_seen = excluded.last_seen, gone_at = NULL,
+			fix_date = excluded.fix_date, no_distro_fix = excluded.no_distro_fix, fixed_upstream = excluded.fixed_upstream,
+			fix_in_testing = excluded.fix_in_testing, fix_expected = excluded.fix_expected, fix_outlook = excluded.fix_outlook, last_seen = excluded.last_seen, gone_at = NULL,
 			first_seen = min(findings.first_seen, excluded.first_seen), reopened_at = coalesce(excluded.reopened_at, findings.reopened_at)`,
 		inventoryID, key, f.Location, f.Ecosystem, f.Package, f.Version, f.SourcePackage, f.ID, aliases, int(f.Severity), f.SeverityFrom, f.FixedIn, f.FixState, f.Advisory,
-		matchers, f.Data, f.Reachability, f.Shipped, f.KEV, f.EPSS, paths, formatTime(f.FixDate), f.NoDistroFix, f.FixedUpstream, first, last, reopenedAt)
+		matchers, f.Data, f.Reachability, f.Shipped, f.KEV, f.EPSS, paths, formatTime(f.FixDate), f.NoDistroFix, f.FixedUpstream, f.FixInTesting, formatTime(f.FixExpected), f.FixOutlook, first, last, reopenedAt)
 	if err != nil {
 		return fmt.Errorf("save finding %s in %s: %w", f.ID, f.Package, err)
 	}
@@ -532,7 +533,7 @@ func (s *Store) OpenFindings(ctx context.Context, inventoryIDs []string) ([]Hist
 		args[i], marks[i] = id, "?"
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT f.inventory_id, f.location, f.ecosystem, f.package, f.version, f.source_package, f.vuln_id, f.aliases, f.severity, f.severity_from, f.fixed_in, f.fix_state, f.advisory,
-			f.matchers, f.data, f.reachability, f.shipped, f.kev, f.epss, f.paths, f.fix_date, f.no_distro_fix, f.fixed_upstream, f.first_seen, f.last_seen,
+			f.matchers, f.data, f.reachability, f.shipped, f.kev, f.epss, f.paths, f.fix_date, f.no_distro_fix, f.fixed_upstream, f.fix_in_testing, f.fix_expected, f.fix_outlook, f.first_seen, f.last_seen,
 			coalesce(v.description, ''), coalesce(v.cvss, ''), coalesce(v.cvss_score, 0), coalesce(v.cvss_source, ''), coalesce(v.cwes, '[]'),
 			coalesce(v.epss_percentile, 0), coalesce(v.kev_added, ''), coalesce(v.kev_due, ''), coalesce(v.ransomware, 0), coalesce(v.status, '')
 		FROM findings f LEFT JOIN vulnerabilities v ON v.id = f.vuln_id
@@ -544,11 +545,11 @@ func (s *Store) OpenFindings(ctx context.Context, inventoryIDs []string) ([]Hist
 	var out []History
 	for rows.Next() {
 		var h History
-		var aliases, matchers, paths, cwes, fixDate, kevAdded, kevDue string
+		var aliases, matchers, paths, cwes, fixDate, fixExpected, kevAdded, kevDue string
 		var sev int
 		d := &h.Details
 		if err := rows.Scan(&h.Inventory, &h.Location, &h.Ecosystem, &h.Package, &h.Version, &h.SourcePackage, &h.ID, &aliases, &sev, &h.SeverityFrom, &h.FixedIn, &h.FixState, &h.Advisory,
-			&matchers, &h.Data, &h.Reachability, &h.Shipped, &h.KEV, &h.EPSS, &paths, &fixDate, &h.NoDistroFix, &h.FixedUpstream, &h.FirstSeen, &h.LastSeen,
+			&matchers, &h.Data, &h.Reachability, &h.Shipped, &h.KEV, &h.EPSS, &paths, &fixDate, &h.NoDistroFix, &h.FixedUpstream, &h.FixInTesting, &fixExpected, &h.FixOutlook, &h.FirstSeen, &h.LastSeen,
 			&d.Description, &d.CVSS, &d.CVSSScore, &d.CVSSSource, &cwes, &d.EPSSPercentile, &kevAdded, &kevDue, &d.Ransomware, &d.Status); err != nil {
 			return nil, fmt.Errorf("scan finding: %w", err)
 		}
@@ -564,7 +565,7 @@ func (s *Store) OpenFindings(ctx context.Context, inventoryIDs []string) ([]Hist
 		for _, t := range []struct {
 			raw string
 			dst *time.Time
-		}{{fixDate, &h.FixDate}, {kevAdded, &d.KEVAdded}, {kevDue, &d.KEVDue}} {
+		}{{fixDate, &h.FixDate}, {fixExpected, &h.FixExpected}, {kevAdded, &d.KEVAdded}, {kevDue, &d.KEVDue}} {
 			v, err := parseTime(t.raw)
 			if err != nil {
 				return nil, err

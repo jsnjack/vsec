@@ -130,14 +130,22 @@ Fedora 46 had shipped. `fedora.Matcher.Unfixed` finds them in four steps,
 for each source package (SOURCERPM) installed:
 
 1. **Who names a CVE for the package.** Fedora's update of another release
-   that names it for a build of the package; an open Fedora tracker bug in
+   that names it for a build of the package; an update of this release that is
+   still in testing ([data.md](data.md#updates-in-testing)); an open Fedora tracker bug in
    Bugzilla that covers the release ([data.md](data.md#open-cve-trackers));
    Red Hat's data for the source package of the same name, for RHEL 9 and
    later, from Grype's database.
 2. **Fedora decides first.** A CVE that Fedora's update for the release
    names is left to the matcher above. A CVE fixed in another release in a
    build of the installed version whose release is not above the installed
-   one, or named by the installed build's changelog, counts as fixed.
+   one, or named by the installed build's changelog, counts as fixed. A CVE
+   that an update in testing ties to a newer build of the package is open
+   whatever NVD's range says, as it will be once that update is stable; NVD's
+   range of glibc's CVE-2026-121757 ends at 2.41, and Fedora fixes it in 2.43.
+   An update of several packages that names the CVE for none of them, as
+   nginx's with its rebuilt modules, counts for each of them unless NVD's range
+   leaves the version out, as it will once stable. An installed build that came
+   from testing has the fix.
 3. **NVD's range decides the rest.** The installed upstream version (sudo's
    `1.9.17-10.p2` as `1.9.17p2`) is compared with NVD's affected ranges for
    the products named like the package (`libexpat` for expat, `node.js` for
@@ -157,6 +165,25 @@ when NVD gives one, "fixed upstream in 3.5.10"; the details name who names
 it ("Fedora 46 fixed it in openssl-4.0.4-1.fc46; Fedora bug 2578093 is
 open"). `vsec explain` gives each CVE named this way a verdict: open,
 outside the range, or "cannot tell" ([explain.md](explain.md)).
+
+#### When the fix comes
+
+Each such CVE says when to expect its fix (`fedora.testingOutlook`,
+`waitOutlook`), also one whose verdict is "cannot tell":
+
+- **In testing:** the build, its update, the votes it has, and a date. The date
+  is when the update entered testing plus the median time the package's last
+  10 security updates spent there, at most Bodhi's own 7 or 14 days. Over 852
+  updates of Fedora 43 and 44 that was 2.0 days off on average, and Bodhi's
+  days alone 3.7. With fewer than 3 past updates, or once the usual time has
+  passed, it is Bodhi's date; an update queued for stable comes with the next
+  daily push. Testers can vote an update down, so the date is an estimate.
+- **Not in testing:** no date, because nothing says when a maintainer starts.
+  As a guide, the text gives how long after NVD published them the release's
+  last 10 updates of the package fixed their CVEs, as a median.
+
+An update that fixes a CVE without naming it, such as a new upstream version,
+is not recognised, in testing or in stable.
 
 An image saved before vsec 0.5 has the changelogs of the RPMs that own a
 language package only. A scan of the image by its reference reads every

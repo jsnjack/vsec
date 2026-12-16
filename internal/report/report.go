@@ -334,18 +334,23 @@ type row struct {
 	// noDistroFix says who names the vulnerability for an RPM its
 	// distribution has not fixed yet (findings.Finding.NoDistroFix).
 	noDistroFix string
-	nvd         bool
-	locations   []string
-	inFiles     bool // found in files of a source scan
-	inImages    bool // found in images
-	open        bool // one of its findings is open
-	kev         bool
-	rejected    bool   // a finding would be open but its CVE was rejected
-	shipped     bool   // one of its findings is shipped
-	used        bool   // one of its findings is used: not on a host unused
-	unused      string // why a finding of it is on a host but not used
-	fixable     bool   // an open finding of it has a released fix
-	members     []int  // indexes of its findings in the list rows was given
+	// inTesting, expected and outlook say when its fix comes, as
+	// findings.Finding.FixInTesting, FixExpected and FixOutlook do.
+	inTesting string
+	expected  time.Time
+	outlook   string
+	nvd       bool
+	locations []string
+	inFiles   bool // found in files of a source scan
+	inImages  bool // found in images
+	open      bool // one of its findings is open
+	kev       bool
+	rejected  bool   // a finding would be open but its CVE was rejected
+	shipped   bool   // one of its findings is shipped
+	used      bool   // one of its findings is used: not on a host unused
+	unused    string // why a finding of it is on a host but not used
+	fixable   bool   // an open finding of it has a released fix
+	members   []int  // indexes of its findings in the list rows was given
 	// inventories are the locations of the findings that describe it:
 	// "source", an image or the host, which the HTML report filters by.
 	inventories []string
@@ -420,6 +425,7 @@ func describe(r *row, list []findings.Finding, locate func(findings.Finding) []s
 	}
 	f := list[first]
 	r.fix, r.noDistroFix, r.advisory = fixText(f), f.NoDistroFix, f.Advisory
+	r.inTesting, r.expected, r.outlook = f.FixInTesting, f.FixExpected, f.FixOutlook
 }
 
 // vulnerabilities groups list as the HTML report's rows and every count do:
@@ -620,6 +626,8 @@ func fixText(f findings.Finding) string {
 		return "fix not released yet"
 	case f.FixState == findings.FixWontFix:
 		return "won't fix"
+	case f.FixState == findings.FixNone && f.NoDistroFix != "" && f.FixInTesting != "":
+		return "no Fedora fix yet, " + f.FixInTesting + " is in testing"
 	case f.FixState == findings.FixNone && f.NoDistroFix != "" && f.FixedUpstream != "":
 		return "no Fedora fix yet, fixed upstream in " + f.FixedUpstream
 	case f.FixState == findings.FixNone && f.NoDistroFix != "":
@@ -1212,6 +1220,7 @@ func cleanFindings(list []findings.Finding) []findings.Finding {
 	for i, f := range list {
 		f.Inventory, f.Location, f.Ecosystem, f.Package, f.Version = clean(f.Inventory), clean(f.Location), clean(f.Ecosystem), clean(f.Package), clean(f.Version)
 		f.SourcePackage, f.ID, f.FixedIn, f.Advisory, f.Unused, f.RPM, f.FixedUpstream = clean(f.SourcePackage), clean(f.ID), clean(f.FixedIn), clean(f.Advisory), clean(f.Unused), clean(f.RPM), clean(f.FixedUpstream)
+		f.FixInTesting, f.FixOutlook = clean(f.FixInTesting), clean(f.FixOutlook)
 		f.Aliases, f.Paths = cleanAll(f.Aliases), cleanAll(f.Paths)
 		out[i] = f
 	}

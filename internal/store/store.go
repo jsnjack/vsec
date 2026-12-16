@@ -94,6 +94,9 @@ CREATE TABLE IF NOT EXISTS findings (
 	severity_from  TEXT NOT NULL DEFAULT '',
 	no_distro_fix  TEXT NOT NULL DEFAULT '',
 	fixed_upstream TEXT NOT NULL DEFAULT '',
+	fix_in_testing TEXT NOT NULL DEFAULT '',
+	fix_expected   TEXT NOT NULL DEFAULT '',
+	fix_outlook    TEXT NOT NULL DEFAULT '',
 	first_seen     INTEGER NOT NULL REFERENCES snapshots(id),
 	last_seen      INTEGER NOT NULL REFERENCES snapshots(id),
 	gone_at        INTEGER REFERENCES snapshots(id),
@@ -189,6 +192,9 @@ var addedColumns = []struct{ table, column, definition string }{
 	{"findings", "reopened_at", "INTEGER REFERENCES snapshots(id)"},
 	{"findings", "no_distro_fix", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "fixed_upstream", "TEXT NOT NULL DEFAULT ''"},
+	{"findings", "fix_in_testing", "TEXT NOT NULL DEFAULT ''"},
+	{"findings", "fix_expected", "TEXT NOT NULL DEFAULT ''"},
+	{"findings", "fix_outlook", "TEXT NOT NULL DEFAULT ''"},
 	{"releases", "policy", "TEXT NOT NULL DEFAULT ''"},
 }
 

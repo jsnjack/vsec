@@ -149,7 +149,7 @@ func TestSourceFirstSync(t *testing.T) {
 	if got := count(); got != kept {
 		t.Errorf("stored updates = %d, want %d", got, kept)
 	}
-	wantFields := []any{"updates", kept, "security", s.security, "cves", kept}
+	wantFields := []any{"updates", kept, "security", s.security, "cves", kept, "testing", 0}
 	if !res.Changed || !reflect.DeepEqual(res.Fields, wantFields) {
 		t.Errorf("result = %+v, want changed with fields %v", res, wantFields)
 	}
@@ -311,7 +311,7 @@ func TestSourceReadsPagesAddedDuringRun(t *testing.T) {
 	// Bodhi pushes 1000 updates while the first feed page is read, moving the
 	// oldest updates to a fourth page.
 	fake.fail = func(r fakeRequest) (int, string) {
-		if !added && r.path == "/rss/updates/" {
+		if !added && r.path == "/rss/updates/" && r.q.Get("status") == "stable" {
 			added = true
 			for i := range 1000 {
 				pushed := syncNow.Add(-time.Duration(i+1) * time.Minute).Format(bodhiLayout)
@@ -429,8 +429,8 @@ func TestSourceDailySync(t *testing.T) {
 		wantChanged bool
 		wantFields  []any
 	}{
-		{"new updates since the last sync, also one naming its CVE only in a bug", "+2 updates · 1 security · 2 CVEs", true, []any{"updates", 2, "security", 1, "cves", 2}},
-		{"nothing new", "no new updates", false, []any{"updates", 0, "security", 0, "cves", 0}},
+		{"new updates since the last sync, also one naming its CVE only in a bug", "+2 updates · 1 security · 2 CVEs", true, []any{"updates", 2, "security", 1, "cves", 2, "testing", 0}},
+		{"nothing new", "no new updates", false, []any{"updates", 0, "security", 0, "cves", 0, "testing", 0}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

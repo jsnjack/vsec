@@ -7,6 +7,7 @@ most ecosystems; vsec keeps its own data where Grype's is incomplete or late.
 |---|---|---|---|
 | Grype database | Anchore, rebuilt daily | PyPI, npm, Go modules, Go standard library; Fedora as a cross-check | 3.6 GB on disk, 35 s download |
 | Fedora advisory store | Bodhi API | Fedora RPM matching | 1,553 F44 security updates; 100 rows per ~25 s |
+| Fedora updates in testing | Bodhi API and feed | Which CVEs have a fix on its way, and when to expect it | 39 F44 updates naming CVEs, about 10 s |
 | Fedora open CVE trackers | Red Hat Bugzilla | CVEs with no Fedora fix yet | 275 open trackers of 201 components in 16 requests, 4.9 s |
 | Go vulnerability database mirror | vuln.go.dev | govulncheck | Not measured yet |
 
@@ -97,6 +98,22 @@ name a CVE.
 `updateinfo.xml` from a Fedora mirror is not used for history, because it drops
 superseded updates (582 of 1,553 Fedora 44 security updates were present). It
 can serve later as a fast check that the store is complete for current builds.
+
+### Updates in testing
+
+A Fedora update is submitted, enters testing with the next daily push
+(01:00–02:30 UTC) and reaches stable when testers vote for it or after 7 days,
+14 for a critical package. `vsec update` reads those on their way
+(`Pool.fetchTesting`) into `fedora_testing` on every run, replacing the rows
+of the release: the security updates as JSON, and those of other types whose
+title or notes Bodhi's feed shows to name a CVE. Their CVEs are attributed as
+those of stable updates are. They are not fixes: a CVE that one fixes stays
+open with no fix yet, and the report says which build fixes it and when to
+expect it ([matching.md](matching.md#when-the-fix-comes)).
+
+They are part of each `fedora-N` source, read while its stable updates are, so
+a failure to read them fails that source. A changed one changes the source's
+version, and `rescan` matches again.
 
 ### Open CVE trackers
 
@@ -191,6 +208,7 @@ that can be fetched again (Grype database, Go database mirror) lives under
 | `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version and the date it was released, for an RPM no Fedora update fixes yet who names it and the upstream fix, matcher(s), data source label, reachability, shipped flag, KEV, EPSS, first-seen snapshot, last-seen snapshot, the snapshot it was marked gone in and the one it last came back in ([matching.md](matching.md#findings-history)) |
 | `vulnerabilities` | per vulnerability id: description, CVSS vector, score and source, CWEs, EPSS percentile, KEV dates and ransomware use, CVE record state ([matching.md](matching.md#vulnerability-details)) |
 | `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |
+| `fedora_testing` | Updates on their way to stable, by build and CVE, with when they entered testing, whether they are queued for stable, the days and votes that push them |
 | `fedora_trackers`, `fedora_components` | Open CVE trackers, by bug, component and CVE, with the releases they cover; the components scans met and when |
 
 Opening a store adds the columns a newer vsec needs to its tables

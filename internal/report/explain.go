@@ -442,12 +442,18 @@ func evidence(a Answer) []string {
 			if r.Affected {
 				lines = appendNew(lines, recordText(r, false))
 			}
+			if r.FixOutlook != "" {
+				lines = appendNew(lines, r.FixOutlook)
+			}
 		}
 		return lines
 	}
 	lines = append(lines, a.Why...)
 	for i, r := range a.Records {
 		lines = appendNew(lines, recordText(r, i >= a.Checks))
+		if r.FixOutlook != "" {
+			lines = appendNew(lines, r.FixOutlook)
+		}
 	}
 	return lines
 }

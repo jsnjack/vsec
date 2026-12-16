@@ -110,9 +110,18 @@ type Finding struct {
 	// FixedUpstream is, with NoDistroFix, the upstream version that fixes
 	// it, from NVD's data; "" when NVD names none.
 	FixedUpstream string
-	FixDate       time.Time // when the fix was released; zero when unknown
-	Details       Details
-	GoReport      int // golang/vulndb issue the advisory was written from: GO-YYYY-<GoReport> is the same vulnerability
+	// FixInTesting is, with NoDistroFix, the build Fedora is testing that
+	// fixes it, such as "curl-8.18.0-18.fc44"; "" when none is.
+	FixInTesting string
+	// FixExpected is when that build is likely to reach the users of the
+	// release; zero when nothing gives a date.
+	FixExpected time.Time
+	// FixOutlook says, with NoDistroFix, what is known about when the fix
+	// comes, in sentences.
+	FixOutlook string
+	FixDate    time.Time // when the fix was released; zero when unknown
+	Details    Details
+	GoReport   int // golang/vulndb issue the advisory was written from: GO-YYYY-<GoReport> is the same vulnerability
 }
 
 // Details describe a vulnerability: the same for every finding of one id. They
