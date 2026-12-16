@@ -95,6 +95,10 @@ language package.
   when NVD gives no range for the package's product, or only Red Hat's data
   names it and NVD published it before the Fedora updates vsec reads begin:
   the verdict is "cannot tell", and the result says so.
+- A CVE that distributions name for a program that only NVD's versions are
+  compared with, such as an nginx in a third-party RPM, while NVD gives none
+  ([matching.md](matching.md#software-nvd-gives-no-versions-for-yet)): "cannot
+  tell" as well.
 - A package Syft does not catalogue, such as a binary built without
   version information. The inventory is the limit, as for `vsec scan`.
 - Software inside an RPM the distribution did not build that vsec does not

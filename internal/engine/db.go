@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/anchore/clio"
@@ -24,6 +25,7 @@ import (
 	"github.com/wagoodman/go-progress"
 
 	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/findings"
 )
 
 // RequiredProviders must be in every Grype database vsec installs.
@@ -39,6 +41,9 @@ type DB struct {
 	built    time.Time
 	schema   string
 	dir      string
+
+	unrangedMu sync.Mutex
+	unranged   map[string][]findings.Record // software name → what Unranged found for it
 }
 
 // DBDir returns where the Grype database lives under vsec's cache directory.

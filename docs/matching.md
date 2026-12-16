@@ -191,6 +191,20 @@ RPM's changelog once (`rpm-changelog-cves.json`); until then, and for an
 SBOM, the scan warns that its findings with no Fedora fix yet are not
 checked against the changelogs.
 
+## Software NVD gives no versions for yet
+
+A program no package manager installed, such as an nginx inside a third-party
+RPM, is matched by NVD's version ranges alone, and NVD publishes a CVE days to
+months before it adds them. Such a CVE matched nothing, so a lookup called the
+program not affected: nginx 1.31.10 was cleared of six CVEs that nginx fixed
+in 1.31.11. Now, when a distribution's data names a CVE for a package of the
+same name and NVD gives no range for it, the verdict is "cannot tell"
+(`engine.DB.Unranged`, `scan.unrangedNote`), with the newest version a
+distribution fixed it in and whether Fedora is testing one. That version is a
+hint only: 1.30.9 says nothing about nginx's 1.31 branch. It is no finding and
+is not counted; `vsec explain` and the page's filter box show it. The names must
+be the same, so Python found as `python` is not tied to Fedora's `python3.14`.
+
 ## govulncheck
 
 - Image inventories: binary mode on each stored extract.

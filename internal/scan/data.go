@@ -289,6 +289,13 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		in.Grype = append(in.Grype, vf...)
 		out.Records = append(out.Records, vr...)
 	}
+	if d.Evidence != nil {
+		unranged, err := d.unranged(ctx, u)
+		if err != nil {
+			return out, err
+		}
+		out.Records = append(out.Records, unranged...)
+	}
 	out.Result = findings.Merge(in)
 	if err := d.Grype.Enrich(out.Result.Findings); err != nil {
 		return out, err
