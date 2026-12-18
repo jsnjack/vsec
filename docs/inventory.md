@@ -139,6 +139,14 @@ what is inside them, so its third-party RPMs are never read inside.
   scan with the module and the reason, and nothing is saved: an inventory is
   never taken again, so one saved without the result would lack for good the
   GO ids only govulncheck finds.
+- govulncheck checks each module without a `go.work` above it (`GOWORK=off`),
+  with the versions its go.mod requires, which are the versions the inventory
+  lists. In a workspace Go builds every module with the highest version any
+  module of it requires, so a module that requires `golang.org/x/net v0.59.0`
+  was checked with another module's `v0.65.0`, and the advisories of
+  `v0.59.0` stayed open without a reachability verdict. A module that builds
+  only inside its workspace, because it imports a module of it that its
+  go.mod does not require, fails the scan with the `go.work` named.
 - A lockfile, manifest or package database that Syft cannot read or parse
   (merge-conflict markers, a broken rpmdb) fails the target with the file and
   Syft's reason. Syft skips such a file without an error, so the inventory

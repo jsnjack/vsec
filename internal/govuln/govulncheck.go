@@ -97,12 +97,19 @@ func ScanBinary(ctx context.Context, dbDir, path string) ([]findings.Finding, er
 
 // ScanSource scans the Go module in moduleDir in source mode, which follows calls
 // from the module's packages. It runs the go command and may download modules.
+//
+// It checks the module without a go.work above it (GOWORK=off), with the
+// versions its go.mod requires, which are the versions the inventory lists.
+// In a workspace Go builds every module with the highest version any of them
+// requires, so govulncheck checked versions the inventory does not list and
+// said nothing about those it does.
 func ScanSource(ctx context.Context, dbDir, moduleDir string) ([]findings.Finding, error) {
 	db, err := dbURL(dbDir)
 	if err != nil {
 		return nil, err
 	}
-	env := os.Environ()
+	// The go command takes the last of duplicate variables.
+	env := append(os.Environ(), "GOWORK=off")
 	if v, err := goVersion(ctx, moduleDir); err != nil {
 		slog.Debug("read go version", "dir", moduleDir, "error", err)
 	} else if norm := NormalizeGoVersion(v); norm != v {
@@ -111,9 +118,27 @@ func ScanSource(ctx context.Context, dbDir, moduleDir string) ([]findings.Findin
 	}
 	out, err := run(ctx, env, "-C", moduleDir, "-format=json", "-db="+db, "./...")
 	if err != nil {
+		if work := goWork(ctx, moduleDir); work != "" {
+			return nil, fmt.Errorf("scan module %s without %s, with the versions its go.mod requires: %w", moduleDir, work, err)
+		}
 		return nil, fmt.Errorf("scan module %s: %w", moduleDir, err)
 	}
 	return Parse(bytes.NewReader(out))
+}
+
+// goWork returns the go.work file the go command would use in dir, or "" when
+// there is none or it cannot tell.
+func goWork(ctx context.Context, dir string) string {
+	cmd := exec.CommandContext(ctx, "go", "env", "GOWORK")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	if work := strings.TrimSpace(string(out)); work != "off" {
+		return work
+	}
+	return ""
 }
 
 func goVersion(ctx context.Context, dir string) (string, error) {

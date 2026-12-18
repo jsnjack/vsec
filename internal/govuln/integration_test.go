@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/mod/module"
+	modzip "golang.org/x/mod/zip"
+
 	"github.com/jsnjack/vsec/internal/findings"
 	"github.com/jsnjack/vsec/internal/inventory"
 )
@@ -133,6 +136,123 @@ func TestScanWithTestDatabase(t *testing.T) {
 			t.Errorf("CVE-2099-0001 reachability = %q, want called (all: %v)", ids["CVE-2099-0001"], ids)
 		}
 	})
+}
+
+// writeFiles writes files, by slash-separated path below dir.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// isolateGo points the go command at proxy (a GOPROXY value) and at an empty
+// module cache, and keeps it on the local toolchain, so tests need no network.
+func isolateGo(t *testing.T, proxy string) {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("the go command is not installed")
+	}
+	t.Setenv("GOPROXY", proxy)
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	t.Setenv("GOFLAGS", "-modcacherw") // lets t.TempDir remove the cache
+	t.Setenv("GOTOOLCHAIN", "local")
+	t.Setenv("GOWORK", "")
+}
+
+// libProxy writes example.com/lib v1.0.0 and v1.1.0 to a directory laid out as
+// a module proxy and returns its GOPROXY value. GO-2099-0004 in testdata/db
+// affects lib.Hello before v1.1.0.
+func libProxy(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	at := filepath.Join(dir, "example.com", "lib", "@v")
+	mod := "module example.com/lib\n\ngo 1.21\n"
+	versions := []string{"v1.0.0", "v1.1.0"}
+	for _, v := range versions {
+		src := t.TempDir()
+		writeFiles(t, src, map[string]string{"go.mod": mod, "lib.go": "package lib\n\nfunc Hello() {}\n"})
+		var zipped bytes.Buffer
+		if err := modzip.CreateFromDir(&zipped, module.Version{Path: "example.com/lib", Version: v}, src); err != nil {
+			t.Fatal(err)
+		}
+		writeFiles(t, at, map[string]string{
+			v + ".info": `{"Version":"` + v + `","Time":"2099-01-01T00:00:00Z"}`,
+			v + ".mod":  mod,
+			v + ".zip":  zipped.String(),
+		})
+	}
+	writeFiles(t, at, map[string]string{"list": strings.Join(versions, "\n") + "\n"})
+	return "file://" + filepath.ToSlash(dir)
+}
+
+// TestSourceIgnoresWorkspace checks a module that a go.work joins with another
+// as its own go.mod states. app requires example.com/lib v1.0.0, which has
+// GO-2099-0004, and other requires v1.1.0. Inside the workspace Go builds app
+// with v1.1.0, so govulncheck reported nothing for the v1.0.0 the inventory
+// lists, and the advisory stayed open with no reachability.
+func TestSourceIgnoresWorkspace(t *testing.T) {
+	isolateGo(t, libProxy(t))
+	root := t.TempDir()
+	main := "package main\n\nimport \"example.com/lib\"\n\nfunc main() { lib.Hello() }\n"
+	writeFiles(t, root, map[string]string{
+		"go.work":       "go 1.21\n\nuse (\n\t./app\n\t./other\n)\n",
+		"app/go.mod":    "module example.com/app\n\ngo 1.21\n\nrequire example.com/lib v1.0.0\n",
+		"app/main.go":   main,
+		"other/go.mod":  "module example.com/other\n\ngo 1.21\n\nrequire example.com/lib v1.1.0\n",
+		"other/main.go": main,
+	})
+	for _, m := range []string{"app", "other"} {
+		cmd := exec.Command("go", "mod", "tidy")
+		cmd.Dir = filepath.Join(root, m)
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go mod tidy in %s: %v\n%s", m, err, out)
+		}
+	}
+	got, err := ScanSource(context.Background(), "testdata/db", filepath.Join(root, "app"))
+	if err != nil {
+		t.Fatalf("ScanSource: %v", err)
+	}
+	var lib []string
+	for _, f := range got {
+		if f.Package == "example.com/lib" {
+			lib = append(lib, f.ID+" "+f.Version+" "+f.Reachability)
+		}
+	}
+	want := "CVE-2099-0004 v1.0.0 " + findings.ReachCalled
+	if len(lib) != 1 || lib[0] != want {
+		t.Errorf("example.com/lib findings = %q, want [%q]", lib, want)
+	}
+}
+
+// TestSourceNeedsWorkspace: a module that builds only inside its go.work, here
+// one importing a module of the workspace its go.mod does not require, fails
+// with the go.work named.
+func TestSourceNeedsWorkspace(t *testing.T) {
+	isolateGo(t, "off")
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"go.work":          "go 1.21\n\nuse (\n\t./app\n\t./shared\n)\n",
+		"app/go.mod":       "module example.com/app\n\ngo 1.21\n",
+		"app/main.go":      "package main\n\nimport \"example.com/shared\"\n\nfunc main() { shared.Hello() }\n",
+		"shared/go.mod":    "module example.com/shared\n\ngo 1.21\n",
+		"shared/shared.go": "package shared\n\nfunc Hello() {}\n",
+	})
+	_, err := ScanSource(context.Background(), "testdata/db", filepath.Join(root, "app"))
+	if err == nil {
+		t.Fatal("ScanSource succeeded on a module that builds only inside its go.work")
+	}
+	if !strings.Contains(err.Error(), "go.work, with the versions its go.mod requires") {
+		t.Errorf("error does not name the go.work: %v", err)
+	}
 }
 
 // TestConcurrentScans runs several in-process scans at once; under -race it shows
