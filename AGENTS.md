@@ -112,6 +112,7 @@ vsec update                       # refresh all vulnerability data, in parallel
 vsec scan [TARGET...]             # directory (default .), REPO@REF, image, image pattern, file or / (the host)
 vsec [TARGET...]                  # the same as vsec scan
 vsec diff A B                     # what B fixed, added and still has, on the same data
+vsec diff --base REF [B]          # B against where its branch left REF, as a PR
 vsec explain ID [TARGET...]       # whether a vulnerability affects them, and why
 vsec rescan                       # match every saved inventory against the newest data
 vsec report <product>@<release>   # open findings of a saved release
@@ -122,14 +123,16 @@ Flags: the standard ones on the root command, `--config`/`-c`,
 `--format html|tsv` or `--html`, and `--output`/`-o FILE.html|FILE.tsv` to
 write the findings to a file as well; on `scan` and `report` also `json`, the
 fix plan, `--fail-on fixable`, and `--ecosystem`, to show only some
-([docs/reports.md](docs/reports.md)); and `--as product@version` on `scan`, to
-save its targets as one release ([docs/scan.md](docs/scan.md#releases)).
+([docs/reports.md](docs/reports.md)); `--base REF` and `--fail-on new` on
+`diff`; and `--as product@version` on `scan`, to save its targets as one
+release ([docs/scan.md](docs/scan.md#releases)).
 `vsec` without a command is `vsec scan`, with the same targets and flags.
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
 stale data, a data source that failed to update, an image that could not be
-read and an inventory that could not be taken whole, and with
-`--fail-on fixable` while anything is fixable. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
+read and an inventory that could not be taken whole, with
+`--fail-on fixable` while anything is fixable, and with `--fail-on new` when
+B added one. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
 and a Markdown summary in `$WAKE_SUMMARY` ([docs/ci.md](docs/ci.md)).
 
 ---
@@ -172,11 +175,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   output counts the open findings it left out, and the HTML page keeps every
   row with the filter preselected, so a filtered report never looks complete.
 - `--output`/`-o FILE` writes the findings to a file besides stdout, so CI
-  keeps the TSV in its log and the page as an artifact from one scan. The
-  extension names the format, and a format name such as `html` is refused as
-  a file name, because Grype and Syft take `-o FORMAT`. A file is written to
-  a temporary file and renamed, so a failed run keeps the earlier one: `>`
-  empties it before vsec starts.
+  keeps the TSV in its log and the page as an artifact from one scan
+  ([docs/reports.md](docs/reports.md#writing-the-findings-to-files)).
 - `vsec` without a command is `vsec scan`, built from the same code
   (`cmd.addScan`), because scanning is the common use. A first argument that
   is no existing path and is one or two letters off a command name, such as
@@ -196,7 +196,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   the working copy and gives the full release command: the difference between
   scanning files and scanning shipped images confused every new user.
 - `REPO@REF` is fetched into vsec's own bare, shallow clone
-  (`~/.cache/vsec/git/<host>/<path>.git`), never from or into a user's clone.
+  (`~/.cache/vsec/git/<host>/<path>.git`), never from or into a user's clone
+  but for the merge base of `diff --base`.
   One clone per repository is shared by processes, as in gdiff: a fetch takes
   an exclusive `flock`, the `.vsec.toml` read and the export take it shared
   for those reads only, never for a whole scan, and each scan exports the

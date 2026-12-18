@@ -444,6 +444,72 @@ func DiffTSV(w io.Writer, d Diff) error {
 	return nil
 }
 
+// DiffMarkdown writes a comparison as the Markdown summary of a CI job: the
+// two sides, the counts, and the new, fixed and still open vulnerabilities
+// as the terminal lists them, new first, as a review reads them.
+func DiffMarkdown(w io.Writer, d Diff) error {
+	d = cleanDiff(d)
+	fixed, added, open := d.Count()
+	var b strings.Builder
+	fmt.Fprintf(&b, "### vsec diff: %s → %s\n\n", mdEscape(d.A.Title), mdEscape(d.B.Title))
+	for _, s := range []struct {
+		name string
+		h    Header
+	}{{"A", d.A}, {"B", d.B}} {
+		line := "**" + s.name + "** " + mdEscape(s.h.Title)
+		if len(s.h.Details) > 0 {
+			line += " · " + mdEscape(strings.Join(s.h.Details, " · "))
+		}
+		b.WriteString(line + "<br>\n")
+	}
+	b.WriteString("Both " + mdEscape(d.Matched) + "\n\n")
+	fmt.Fprintf(&b, "**New in B: %s** · fixed in B: %s · still open: %s\n\n", display.Count(added), display.Count(fixed), display.Count(open))
+	if notes := append(slices.Clone(d.A.Notes), d.B.Notes...); len(notes) > 0 {
+		for _, n := range notes {
+			b.WriteString("- ⚠️ " + mdEscape(n) + "\n")
+		}
+		b.WriteString("\n")
+	}
+	for _, g := range []struct{ kind, title, open string }{
+		{ChangeNew, "New in B", " open"}, {ChangeFixed, "Fixed in B", " open"}, {ChangeOpen, "Still open", ""},
+	} {
+		var group []Change
+		for _, c := range d.Changes {
+			if c.Kind == g.kind {
+				group = append(group, c)
+			}
+		}
+		if len(group) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "<details%s><summary>%s: %s</summary>\n\n", g.open, g.title, display.Count(len(group)))
+		b.WriteString("| Severity | Package | A → B | Vulnerability | Found in |\n|---|---|---|---|---|\n")
+		for i, c := range group {
+			if i == maxSummaryRows {
+				fmt.Fprintf(&b, "\n%d more in the full output.\n", len(group)-maxSummaryRows)
+				break
+			}
+			id := mdEscape(c.idText())
+			if u := URL(c.ID); u != "" {
+				id = "[" + mdEscape(c.ID) + "](" + u + ")" + strings.TrimPrefix(id, mdEscape(c.ID))
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", c.Severity, mdEscape(c.Package), mdEscape(c.versions()), id, mdEscape(c.where(painter(false))))
+		}
+		b.WriteString("\n</details>\n\n")
+	}
+	b.WriteString("\n")
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		return fmt.Errorf("write summary: %w", err)
+	}
+	return nil
+}
+
+// AppendDiffSummary appends a comparison's Markdown summary to every CI
+// summary file.
+func AppendDiffSummary(d Diff) error {
+	return appendSummary(func(w io.Writer) error { return DiffMarkdown(w, d) })
+}
+
 // DiffHTML writes a comparison as the HTML report's page: the rows the
 // terminal lists, each with its change and the package's versions in A and
 // B, and the details, filters and Scanned section of both sides. The fixed

@@ -2,13 +2,16 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/jsnjack/vsec/internal/datasync"
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/report"
 	"github.com/jsnjack/vsec/internal/scan"
@@ -19,12 +22,20 @@ import (
 
 func diffCommand() *cobra.Command {
 	var flags outputFlags
+	var base string
 	cmd := &cobra.Command{
-		Use:   "diff A B",
+		Use:   "diff A B | --base REF [B]",
 		Short: "Compare the vulnerabilities of two targets",
 		Long: `Scan two targets and print the vulnerabilities B fixed, those it added and
 those still open. A and B are any targets vsec scan takes, such as two tags of
 an image pattern, two repository tags, or a directory and an image.
+
+--base REF compares a branch with the commit where it left REF, as a pull
+request does: B is a directory of a clone, the current one when left out, and
+A is the merge base of its HEAD and REF, found in that clone as it is (git
+fetch first). Changes REF gained since are not B's, so they are not counted.
+A is scanned as REPO@COMMIT of the clone's origin and saved as that commit,
+but read from the clone, which needs no network or login.
 
 Both are matched now against the same, newest vulnerability data, so every
 difference is in what the targets contain, not in what was known when each
@@ -36,29 +47,47 @@ version: an upgrade that still has it leaves it open, with both versions.
 
 On a terminal the comparison is printed as a table. Otherwise, as in CI, it
 is printed as TSV on stdout, one row per vulnerability, with the result as
-logfmt on stderr. --format tsv prints TSV on a terminal too. --html (or
+logfmt on stderr, and a Markdown summary is appended to $WAKE_SUMMARY and
+$GITHUB_STEP_SUMMARY. --format tsv prints TSV on a terminal too. --html (or
 --format html) writes the HTML report of the comparison: on a terminal it is
 saved in the cache directory and opened in the browser, otherwise written to
 stdout. -o FILE also writes the comparison to FILE, whatever stdout gets:
-FILE.html as the page, FILE.tsv as TSV.`,
-		Example: `  vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
+FILE.html as the page, FILE.tsv as TSV.
+
+The exit status is 0 also when B added vulnerabilities; --fail-on new makes
+it 1 then, as a check on a pull request needs.`,
+		Example: `  vsec diff --base main                              # this branch against where it left main
+  vsec diff --base origin/main --fail-on new         # in CI: fail when the branch adds one
+  vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
   vsec diff github.com/acme/shop@v1.4.1 github.com/acme/shop@v1.4.2
-  vsec diff github.com/acme/shop@main .              # the working copy against main
+  vsec diff github.com/acme/shop@main .              # the working copy against main as it is now
   vsec diff --html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'`,
-		Args: cobra.ExactArgs(2),
+		Args: func(_ *cobra.Command, args []string) error {
+			switch {
+			case base != "" && len(args) > 1:
+				return fmt.Errorf("--base takes one target, B, or none for the current directory: A is where B's branch left %s", base)
+			case base == "" && len(args) != 2:
+				return errors.New("diff takes two targets, A and B, or --base REF to compare this branch with where it left REF, such as vsec diff --base main")
+			}
+			return nil
+		},
 		RunE: func(c *cobra.Command, args []string) error {
 			out, err := flags.resolve()
 			if err != nil {
 				return err
 			}
-			return runDiff(c.Context(), args[0], args[1], out)
+			return runDiff(c.Context(), args, base, out)
 		},
 	}
 	addOutputFlags(cmd, &flags)
+	cmd.Flags().StringVar(&base, "base", "", "Compare B with the commit where its branch left `REF`, a branch, tag or commit of B's clone, as a pull request does")
+	cmd.Flags().StringVar(&flags.failOn, "fail-on", "", "Exit with status 1 when B adds a vulnerability: `new`, the only value")
 	return cmd
 }
 
-func runDiff(ctx context.Context, inputA, inputB string, o output) error {
+// runDiff compares the targets of args: A and B, or with base B alone, "."
+// when left out, against the merge base of its branch and base.
+func runDiff(ctx context.Context, args []string, base string, o output) error {
 	d := newDisplay()
 	env, closeEnv, err := environment(ctx, d)
 	if err != nil {
@@ -66,8 +95,25 @@ func runDiff(ctx context.Context, inputA, inputB string, o output) error {
 	}
 	defer closeEnv()
 	var targets [2]target.Target
-	for i, input := range []string{inputA, inputB} {
-		if targets[i], err = target.Detect(input, env.Cwd); err != nil {
+	if base == "" {
+		for i, input := range args {
+			if targets[i], err = target.Detect(input, env.Cwd); err != nil {
+				return fail(d, "Diff", err)
+			}
+		}
+	} else {
+		input := "."
+		if len(args) == 1 {
+			input = args[0]
+		}
+		if targets[1], err = target.Detect(input, env.Cwd); err != nil {
+			return fail(d, "Diff", err)
+		}
+		if targets[1].Kind != target.Directory {
+			return fail(d, "Diff", datasync.WithFix(fmt.Errorf("--base %s finds A in B's clone, and %s is a %s, not a directory", base, input, targets[1].Kind),
+				"run it in a clone of the branch, or name both sides: vsec diff A B"))
+		}
+		if targets[0], err = scan.MergeBase(ctx, targets[1].Input, base); err != nil {
 			return fail(d, "Diff", err)
 		}
 	}
@@ -87,8 +133,13 @@ func runDiff(ctx context.Context, inputA, inputB string, o output) error {
 	}
 	diff := report.Diff{A: outs[0].Header(nil), B: outs[1].Header(nil), Matched: scan.MatchedText(data.Snapshot, outs[1].Matched)}
 	diff.A.Title, diff.B.Title = cmpTitle(outs[0], targets[0]), cmpTitle(outs[1], targets[1])
+	names := [2]string{pageName(outs[0], targets[0]), pageName(outs[1], targets[1])}
+	if base != "" {
+		diff.A.Details = append([]string{"merge base of B and " + base}, diff.A.Details...)
+		names[0] = path.Base(base)
+	}
 	diff.Changes = report.Compare(outs[0].Findings, outs[1].Findings, outs[0].Versions, outs[1].Versions)
-	return printDiff(d, diff, outs, targets, data.Snapshot.Time, o)
+	return printDiff(d, diff, outs, targets, names, data.Snapshot.Time, o)
 }
 
 // announceSide names the side about to be scanned above its task lines, on
@@ -101,10 +152,12 @@ func announceSide(d *display.Display, side, input string) {
 }
 
 // printDiff prints a comparison, with the warnings and failures of both
-// sides: a table on a terminal, TSV otherwise, or the HTML page, and writes
-// the files of --output. It returns ErrReported when a side could not be read
-// completely or a file could not be written.
-func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, snapshot time.Time, o output) error {
+// sides: a table on a terminal, TSV otherwise, or the HTML page, writes the
+// files of --output, and appends the CI summary. names name the sides in the
+// page's file name. It returns ErrReported when a side could not be read
+// completely, a file could not be written, or --fail-on new is set and B
+// added a vulnerability.
+func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, names [2]string, snapshot time.Time, o output) error {
 	var failures []string
 	for i, out := range outs {
 		for _, w := range out.Warnings {
@@ -134,15 +187,25 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 	}
 	interactive := display.Interactive(stdout)
 	saved := saveFiles(d, o.files, !interactive, write)
-	if err := printDiffMain(d, diff, outs, targets, snapshot, o.format, failures, !allSaved(saved), write); err != nil {
-		return err
+	gate := ""
+	if _, added, _ := diff.Count(); o.failOnNew && added > 0 {
+		gate = "--fail-on new: B adds " + display.Plural(added, "vulnerabilities")
+	}
+	perr := printDiffMain(d, diff, names, snapshot, o.format, failures, !allSaved(saved), gate, write)
+	// The summary is written also when the page or a file could not be,
+	// so the job's summary says what was compared.
+	if err := report.AppendDiffSummary(diff); err != nil {
+		slog.Warn("write CI summary", "error", err)
+	}
+	if perr != nil {
+		return perr
 	}
 	if interactive {
 		if err := listSaved(saved); err != nil {
 			return err
 		}
 	}
-	if len(failures) > 0 || !allSaved(saved) {
+	if len(failures) > 0 || !allSaved(saved) || gate != "" {
 		return ErrReported
 	}
 	return nil
@@ -150,19 +213,21 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 
 // printDiffMain prints a comparison to stdout in the format of --format, as
 // printDiff describes.
-func printDiffMain(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, snapshot time.Time, format string, failures []string, unsaved bool, write func(string, io.Writer) error) error {
+func printDiffMain(d *display.Display, diff report.Diff, names [2]string, snapshot time.Time, format string, failures []string, unsaved bool, gate string, write func(string, io.Writer) error) error {
 	fixed, added, open := diff.Count()
 	mark, text := display.OK, report.DiffText(diff)
 	switch {
 	case len(failures) > 0:
 		mark, text = display.Failed, text+" · some parts could not be read"
+	case gate != "":
+		mark, text = display.Failed, text+" · "+gate
 	case added > 0:
 		mark = display.Warning
 	}
 	interactive := display.Interactive(stdout)
 	if format == formatHTML && interactive {
 		closeDisplay(d)
-		path, err := savePage("diff-"+pageName(outs[0], targets[0])+"-"+pageName(outs[1], targets[1]), func(w io.Writer) error { return write(formatHTML, w) })
+		path, err := savePage("diff-"+names[0]+"-"+names[1], func(w io.Writer) error { return write(formatHTML, w) })
 		if err != nil {
 			return err
 		}
@@ -180,13 +245,20 @@ func printDiffMain(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, 
 		if len(failures) > 0 {
 			writeStderr(display.Failed, "some parts could not be read; see the failed lines above")
 		}
+		if gate != "" {
+			writeStderr(display.Failed, gate)
+		}
 		return nil
 	}
 	if unsaved && len(failures) == 0 {
 		mark, text = display.Failed, text+" · "+unsavedText
 	}
-	finish(d, mark, text, "a", diff.A.Title, "b", diff.B.Title, "fixed", fixed, "new", added, "still_open", open,
-		"snapshot", snapshot, "failures", len(failures))
+	fields := []any{"a", diff.A.Title, "b", diff.B.Title, "fixed", fixed, "new", added, "still_open", open,
+		"snapshot", snapshot, "failures", len(failures)}
+	if gate != "" {
+		fields = append(fields, "error", gate)
+	}
+	finish(d, mark, text, fields...)
 	if format == formatHTML {
 		return write(formatHTML, stdout)
 	}

@@ -38,7 +38,7 @@ type outputFlags struct {
 	files  []string
 	failOn string
 	// plan is set for the commands that make a fix plan, and so have JSON
-	// and --fail-on: a comparison has none.
+	// and --fail-on fixable: a comparison has none, and --fail-on new.
 	plan bool
 }
 
@@ -57,8 +57,12 @@ func addPlanFlags(c *cobra.Command, o *outputFlags) {
 	c.Flags().StringVar(&o.failOn, "fail-on", "", "Exit with status 1 while a vulnerability is `fixable`, the only value")
 }
 
-// failOnFixable is the value of --fail-on.
-const failOnFixable = "fixable"
+// The values of --fail-on: fixable for a scan or report, new for a
+// comparison.
+const (
+	failOnFixable = "fixable"
+	failOnNew     = "new"
+)
 
 // output is what the output flags chose: the format of stdout, and the files
 // to write besides it.
@@ -67,6 +71,8 @@ type output struct {
 	files  []outputFile
 	// failOnFixable fails the command while something is fixable.
 	failOnFixable bool
+	// failOnNew fails a comparison when B added a vulnerability.
+	failOnNew bool
 }
 
 // outputFile is a file of --output and the format its extension names.
@@ -100,10 +106,14 @@ func (o outputFlags) resolve() (output, error) {
 		}
 		format = formatHTML
 	}
-	if o.failOn != "" && o.failOn != failOnFixable {
+	switch {
+	case o.failOn == "", o.plan && o.failOn == failOnFixable, !o.plan && o.failOn == failOnNew:
+	case o.plan:
 		return output{}, fmt.Errorf("unknown --fail-on %q: use fixable", o.failOn)
+	default:
+		return output{}, fmt.Errorf("unknown --fail-on %q: use new", o.failOn)
 	}
-	out := output{format: format, failOnFixable: o.failOn == failOnFixable}
+	out := output{format: format, failOnFixable: o.plan && o.failOn == failOnFixable, failOnNew: !o.plan && o.failOn == failOnNew}
 	for _, name := range o.files {
 		f, err := outputFileOf(name)
 		if err != nil {

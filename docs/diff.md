@@ -5,13 +5,57 @@ those it added and those still open. A and B are any targets `vsec scan`
 takes ([scan.md](scan.md#targets)):
 
 ```
+vsec diff --base main                         # this branch against where it left main
 vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
 vsec diff github.com/acme/shop@v1.4.1 github.com/acme/shop@v1.4.2
-vsec diff github.com/acme/shop@main .        # the working copy against main
+vsec diff github.com/acme/shop@main .        # the working copy against main as it is now
 vsec diff --html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
 ```
 
 [TOC]
+
+## Reviewing a branch
+
+`vsec diff --base REF [B]` compares a branch with the commit where it left
+REF, as a pull request's changes are shown: what the branch fixed, what it
+added and what it still has. B is a directory of a clone, the current
+directory when left out, and REF a branch, tag or commit of that clone.
+
+```
+gh pr checkout 123 && vsec diff --base main   # review a pull request
+vsec diff --base origin/main --fail-on new    # a check on every pull request
+vsec diff --base HEAD                         # what the uncommitted changes do
+```
+
+- **A is the merge base** of B's HEAD and REF (`git merge-base REF HEAD`),
+  not REF's tip. Against the tip, every fix merged into REF after the branch
+  was cut would read as new in B until the branch was rebased, and every
+  vulnerability REF gained as fixed. After REF is merged into the branch, the
+  merge base is the merged commit.
+- **REF is read from the clone as it is.** vsec never fetches into it: run
+  `git fetch` first, or the branch's merges of newer REF commits count as
+  its own. A shallow clone, as CI checks out by default, may lack the
+  history: vsec says so, and `git fetch --unshallow` (or `fetch-depth: 0` in
+  GitHub Actions) fixes it.
+- **A is the origin's commit.** It is scanned and saved as
+  `REPO@COMMIT` of the clone's `origin` (`github.com/acme/shop@3f2a1bc…`),
+  so the next branch from the same commit reads its SBOM from the archive.
+  It is fetched into vsec's cache clone from B's clone, which holds it,
+  never from the remote: a commit is the same wherever it is read, and a CI
+  checkout keeps its login in its own config, where vsec's clone cannot use
+  it. A clone without an `origin` is refused with the `REPO@COMMIT` to name
+  instead.
+- **B is the working copy**, uncommitted changes included, as `vsec .` scans
+  it, and saved only when the clone is clean.
+- The header names A with `merge base of B and main`.
+
+## Failing a check
+
+The exit status is 0 also when B added vulnerabilities. `--fail-on new`
+makes it 1 then, after the rows are printed, so a pull request's check fails
+on what the branch added and passes on what it only kept: the vulnerabilities
+it shares with main are main's to fix. Without a terminal the result line
+says `result=failed` with `error="--fail-on new: B adds 2 vulnerabilities"`.
 
 ## Both sides on the same data
 
@@ -97,7 +141,10 @@ page to a file and keeps the table or the TSV
 Without a terminal, as in CI, `diff` prints TSV on stdout, one row per
 vulnerability with the column `change` (`fixed`, `new`, `open`), and the
 result as logfmt on stderr ([ci.md](ci.md#diff)). `--format tsv` prints TSV
-on a terminal too. The exit status is 0 also when B added vulnerabilities.
+on a terminal too. It appends a Markdown summary to `$WAKE_SUMMARY` and
+`$GITHUB_STEP_SUMMARY`: both sides, the counts, the new and fixed rows, and
+the still open ones folded. The exit status is 0 also when B added
+vulnerabilities, unless `--fail-on new` is set ([Failing a check](#failing-a-check)).
 
 ## Later
 

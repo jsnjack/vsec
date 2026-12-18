@@ -65,6 +65,10 @@ type Target struct {
 	Input string // what to scan: an absolute path, a reference, a Syft input, or REPO@REF as given
 	Repo  string // a Repo target's address: github.com/org/repo, git@host:org/repo.git or a URL
 	Ref   string // a Repo target's tag, branch or commit
+	// From is the local clone a Repo target's commit is fetched from instead
+	// of Repo, for the merge base of vsec diff --base, which that clone
+	// holds. Detect never sets it: a typed target is fetched from its remote.
+	From string
 }
 
 // localPrefixes name images that are in no registry and at no path: Podman's

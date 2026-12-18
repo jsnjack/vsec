@@ -1437,12 +1437,17 @@ func SummaryFiles() []string {
 // AppendSummary appends a Markdown summary to every CI summary file. Several
 // tasks of one job may write to the same file, so it appends.
 func AppendSummary(h Header, list []findings.Finding) error {
+	return appendSummary(func(w io.Writer) error { return Markdown(w, h, list) })
+}
+
+// appendSummary appends what write writes to every CI summary file.
+func appendSummary(write func(io.Writer) error) error {
 	for _, path := range SummaryFiles() {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
 			return fmt.Errorf("open CI summary %s: %w", path, err)
 		}
-		if err := Markdown(f, h, list); err != nil {
+		if err := write(f); err != nil {
 			return fmt.Errorf("%w; close: %v", err, f.Close())
 		}
 		if err := f.Close(); err != nil {

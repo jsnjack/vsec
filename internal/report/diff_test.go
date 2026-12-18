@@ -236,3 +236,51 @@ func TestCompareSharedIDs(t *testing.T) {
 		t.Errorf("two CVEs of one advisory id: %+v; want one fixed and one new", got)
 	}
 }
+
+// A comparison's CI summary leads with what B added, the rows a review
+// needs, then what it fixed, with what is still open folded away, and
+// appends to the summary files of the job.
+func TestDiffMarkdown(t *testing.T) {
+	a, b, va, vb := diffFixture()
+	d := Diff{A: Header{Title: "github.com/acme/shop@0123456", Details: []string{"merge base of B and main"}}, B: Header{Title: "~/shop", Details: []string{"branch feature"}, Notes: []string{"B: image api: 401 unauthorized"}},
+		Matched: "matched against the data of 2026-12-18 09:00 UTC", Changes: Compare(a, b, va, vb)}
+	var out bytes.Buffer
+	if err := DiffMarkdown(&out, d); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"### vsec diff: github.com/acme/shop@0123456 → ~/shop",
+		"**A** github.com/acme/shop@0123456 · merge base of B and main",
+		"**New in B: 1** · fixed in B: 3 · still open: 2",
+		"- ⚠️ B: image api: 401 unauthorized",
+		"<details open><summary>New in B: 1</summary>",
+		"| none → 1.0.0 |",
+		"<details open><summary>Fixed in B: 3</summary>",
+		"<details><summary>Still open: 2</summary>",
+		"](https://",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Index(got, "New in B: 1</summary>") > strings.Index(got, "Fixed in B: 3</summary>") {
+		t.Errorf("new rows after fixed ones:\n%s", got)
+	}
+
+	path := t.TempDir() + "/summary.md"
+	t.Setenv("WAKE_SUMMARY", path)
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	for range 2 {
+		if err := AppendDiffSummary(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := readFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(data, "### vsec diff:"); n != 2 {
+		t.Errorf("%d summaries, want 2 appended", n)
+	}
+}

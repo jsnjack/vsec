@@ -157,6 +157,31 @@ func Head(ctx context.Context, top string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// MergeBase returns the commit where HEAD of the clone at top left ref, a
+// branch, tag or commit of the clone as it is: their best common ancestor, as
+// git merge-base finds it. In a shallow clone that lacks their history it
+// says to fetch it.
+func MergeBase(ctx context.Context, top, ref string) (string, error) {
+	if ref == "" || strings.HasPrefix(ref, "-") {
+		return "", fmt.Errorf("%q: %w", ref, ErrInvalidRef)
+	}
+	if _, err := run(ctx, top, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+		return "", fmt.Errorf("the clone at %s has no branch, tag or commit %s", top, ref)
+	}
+	out, err := run(ctx, top, "merge-base", ref, "HEAD")
+	if err == nil {
+		return strings.TrimSpace(string(out)), nil
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return "", err
+	}
+	if out, err := run(ctx, top, "rev-parse", "--is-shallow-repository"); err == nil && strings.TrimSpace(string(out)) == "true" {
+		return "", fmt.Errorf("HEAD and %s have no common commit in the shallow clone at %s: fetch their history first, such as git fetch --unshallow", ref, top)
+	}
+	return "", fmt.Errorf("HEAD and %s have no common commit", ref)
+}
+
 // Checkout says what is checked out in the clone at top: "tag v1.4.2" when
 // HEAD is at a tag, "branch main" on a branch, or "detached HEAD".
 func Checkout(ctx context.Context, top string) string {

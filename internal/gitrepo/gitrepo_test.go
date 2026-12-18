@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -224,4 +225,48 @@ func TestLatestTag(t *testing.T) {
 	if got := LatestTag(ctx, dir, "release-*"); got != "" {
 		t.Errorf("LatestTag(release-*) = %q, want none", got)
 	}
+}
+
+// vsec diff --base compares a branch with the commit where it left the base,
+// not with the base's tip: work merged into main after the branch was cut is
+// not the branch's. A ref the clone lacks, an option and unrelated histories
+// are refused.
+func TestMergeBase(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t)
+	forked := rev(t, dir, "HEAD")
+	git(t, dir, "checkout", "-q", "-b", "feature")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "feature work")
+	git(t, dir, "checkout", "-q", "main")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "main moved on")
+	git(t, dir, "checkout", "-q", "feature")
+	if got, err := MergeBase(ctx, dir, "main"); err != nil || got != forked {
+		t.Errorf("MergeBase(main) = %q, %v; want %s", got, err, forked)
+	}
+	git(t, dir, "merge", "-q", "--no-edit", "main")
+	if got, err := MergeBase(ctx, dir, "main"); err != nil || got != rev(t, dir, "main") {
+		t.Errorf("MergeBase(main) after merging main = %q, %v; want main's tip", got, err)
+	}
+	if got, err := MergeBase(ctx, dir, "HEAD"); err != nil || got != rev(t, dir, "HEAD") {
+		t.Errorf("MergeBase(HEAD) = %q, %v; want HEAD", got, err)
+	}
+	for _, ref := range []string{"nope", "-h", ""} {
+		if got, err := MergeBase(ctx, dir, ref); err == nil {
+			t.Errorf("MergeBase(%q) = %q, want an error", ref, got)
+		}
+	}
+	git(t, dir, "checkout", "-q", "--orphan", "other")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "unrelated")
+	if _, err := MergeBase(ctx, dir, "main"); err == nil || !strings.Contains(err.Error(), "no common commit") {
+		t.Errorf("MergeBase(main) of unrelated histories = %v, want no common commit", err)
+	}
+}
+
+func rev(t *testing.T, dir, name string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-parse", name).Output()
+	if err != nil {
+		t.Fatalf("git rev-parse %s: %v", name, err)
+	}
+	return strings.TrimSpace(string(out))
 }

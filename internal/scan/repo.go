@@ -54,6 +54,9 @@ func fetchRepo(ctx context.Context, env *Env, t target.Target) (*fetchedRepo, er
 		dir:    gitrepo.CloneDir(env.CacheDir, config.NormalizeRemote(t.Repo)),
 		url:    config.FetchURL(t.Repo),
 	}
+	if t.From != "" {
+		r.url = t.From
+	}
 	task := env.Display.Task("repo:"+t.Input, "Repository")
 	task.Status("fetching " + t.Ref + " from " + r.url)
 	commit, kind, err := gitrepo.FetchRef(ctx, r.dir, r.url, t.Ref)
@@ -125,6 +128,30 @@ func (r *fetchedRepo) settings(ctx context.Context, env *Env, product string) (c
 // github.com/acme/shop.
 func repoName(address string) string {
 	return path.Base(config.NormalizeRemote(address))
+}
+
+// MergeBase is side A of vsec diff --base REF: the commit where the branch
+// of the clone that holds dir left REF, as a target of the clone's origin at
+// that commit. It is scanned and saved as that commit of the repository, as
+// REPO@COMMIT is, but fetched from the clone, which holds it: a commit is the
+// same wherever it is read, and the clone needs no network or login, which a
+// CI checkout may keep in its own config.
+func MergeBase(ctx context.Context, dir, ref string) (target.Target, error) {
+	top, err := gitrepo.Top(ctx, dir)
+	if err != nil {
+		return target.Target{}, datasync.WithFix(fmt.Errorf("--base %s: %s: %w", ref, tildePath(dir), err), "run it in a clone of the repository, or name A: vsec diff REPO@REF B")
+	}
+	commit, err := gitrepo.MergeBase(ctx, top, ref)
+	if err != nil {
+		return target.Target{}, fmt.Errorf("--base %s: %w", ref, err)
+	}
+	origin := gitrepo.Origin(ctx, top)
+	if origin == "" {
+		return target.Target{}, datasync.WithFix(fmt.Errorf("--base %s: the clone at %s has no origin remote to name the repository by", ref, tildePath(top)),
+			"name A: vsec diff REPO@"+commit+" "+tildePath(dir))
+	}
+	repo := fetchAddress(origin)
+	return target.Target{Kind: target.Repo, Input: repo + "@" + commit, Repo: repo, Ref: commit, From: top}, nil
 }
 
 // fetchAddress is how a REPO@REF target names the clone's origin: host/path,

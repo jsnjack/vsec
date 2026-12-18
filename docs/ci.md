@@ -9,8 +9,8 @@ tables:
 |---|---|
 | stderr | One logfmt line per finished task, a `progress` line every 30 s per running task, `warning` lines, and one `result=` line at the end |
 | stdout | The findings as TSV with a header row (`scan`, `report`; the new findings for `rescan`; the compared vulnerabilities for `diff`) |
-| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended by `scan`, `rescan` and `report`: how many vulnerabilities are fixable and how many have no fix yet, by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), the fix plan, and the packages with no fix yet ([reports.md](reports.md#vsec-report)). `update` and `diff` append none |
-| Exit status | 0 on success, also with open findings; 1 with `--fail-on fixable` while anything is fixable, and on any error, a failed source, an image that could not be read, an inventory that could not be taken whole (a lockfile Syft cannot parse, a Go module or binary govulncheck cannot check), or stale data |
+| `$WAKE_SUMMARY`, `$GITHUB_STEP_SUMMARY` | A short Markdown summary appended by `scan`, `rescan` and `report`: how many vulnerabilities are fixable and how many have no fix yet, by severity, failures and warnings, what the scan read (every file of a directory scan, one line per ecosystem otherwise), the fix plan, and the packages with no fix yet ([reports.md](reports.md#vsec-report)). `diff` appends both sides, the counts and the new, fixed and still open rows ([diff.md](diff.md#the-html-page)); `update` appends none |
+| Exit status | 0 on success, also with open findings; 1 with `--fail-on fixable` while anything is fixable, with `--fail-on new` when `diff`'s B added a vulnerability, and on any error, a failed source, an image that could not be read, an inventory that could not be taken whole (a lockfile Syft cannot parse, a Go module or binary govulncheck cannot check), or stale data |
 
 wakeci runs tasks through pipes, so it always gets this output; a developer's
 terminal gets the live checklist and tables. `NO_COLOR` is respected either way.
@@ -78,7 +78,9 @@ the directory (`archive`). The `matching` task says how many SBOMs it matched
 result=ok a="registry.example.com/app/*:v1.4.1" b="registry.example.com/app/*:v1.4.2" fixed=32 new=0 still_open=42 snapshot=2026-12-08T12:40:00Z failures=0
 ```
 
-`result=warning` when `new` is above 0. The counts follow
+`result=warning` when `new` is above 0, and `result=failed` with
+`error="--fail-on new: B adds 2 vulnerabilities"` when `--fail-on new` is
+set ([diff.md](diff.md#failing-a-check)). The counts follow
 [diff.md](diff.md#what-it-prints): `new` plus `still_open` is B's `open`.
 The task lines of both sides come first, A's then B's; the line that names
 each side before its tasks is printed on a terminal only, so every line
@@ -165,6 +167,17 @@ vsec "github.com/acme/product-a@$TAG" "registry.example.com/project/*-production
 
 Binaries the job built are named as files: add `dist/cli_linux_amd64` to
 either command.
+
+A check on every pull request compares the branch with where it left the
+main branch and fails when it adds a vulnerability
+([diff.md](diff.md#reviewing-a-branch)). The checkout needs the history of
+both: a shallow one (GitHub Actions' default `fetch-depth: 1`) has no merge
+base, and vsec says so.
+
+```
+git fetch --unshallow origin main 2>/dev/null || git fetch origin main
+vsec diff --base origin/main --fail-on new > diff.tsv
+```
 
 For a page to keep as a build artifact, add `-o findings.html`: vsec writes
 the HTML report to the file and still prints the TSV on stdout

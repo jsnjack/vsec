@@ -63,6 +63,8 @@ For coding agents and scripts:
                                   upgrade, to which version, where it is and
                                   what that fixes, the worst first
   vsec TARGET --fail-on fixable   exit status 1 while anything is fixable
+  vsec diff --base main           what this branch fixed and added, against
+                                  the commit where it left main
   vsec explain ID TARGET          whether one vulnerability affects it, and why
 
   Without a terminal the default is TSV with every finding in every image,

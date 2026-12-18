@@ -55,11 +55,14 @@ You can pass several targets to get one report.
 | Scan a software bill of materials (SBOM) | `vsec ./web.cdx.json` |
 | Check installed software on the host | `vsec /` |
 | [Compare a tag with the working copy](docs/diff.md) | `vsec diff github.com/acme/shop@v1.4.1 .` |
+| [Review a branch or pull request](docs/diff.md#reviewing-a-branch) | `vsec diff --base main` |
 | [Check a CVE and see the evidence](docs/explain.md) | `vsec explain CVE-2024-35195 .` |
 
 `diff` checks both targets against the same advisories and lists what the
-second target fixed, added or left open. Omit the target from `explain` to
-check every saved inventory.
+second target fixed, added or left open. With `--base main`, it compares the
+current branch with the commit where it left `main`, and `--fail-on new`
+fails a CI check when the branch adds a vulnerability. Omit the target from
+`explain` to check every saved inventory.
 
 Directory scans skip files ignored by Git and nested repositories. They can
 also pull base images named in Dockerfiles, Containerfiles and Compose files.

@@ -47,7 +47,7 @@ func TestPrintDiff(t *testing.T) {
 			diff := report.Diff{A: report.Header{Title: targets[0].Input}, B: report.Header{Title: targets[1].Input}}
 			diff.Changes = report.Compare(c.a, c.b, nil, nil)
 			var errOut bytes.Buffer
-			err := printDiff(display.New(&errOut), diff, outs, targets, time.Date(2026, 12, 8, 12, 40, 0, 0, time.UTC), output{format: c.format})
+			err := printDiff(display.New(&errOut), diff, outs, targets, [2]string{"v1", "v2"}, time.Date(2026, 12, 8, 12, 40, 0, 0, time.UTC), output{format: c.format})
 			if !errors.Is(err, c.wantErr) {
 				t.Errorf("printDiff = %v, want %v", err, c.wantErr)
 			}
@@ -64,6 +64,77 @@ func TestPrintDiff(t *testing.T) {
 				t.Errorf("stdout %q, want it to hold %q", got, c.wantOut)
 			}
 		})
+	}
+}
+
+// --fail-on new fails a comparison, and vsec exits 1, when B added a
+// vulnerability, after the rows are printed, so a pull request's check says
+// which; one that only fixed or kept vulnerabilities passes. The CI summary
+// is appended either way.
+func TestPrintDiffFailOnNew(t *testing.T) {
+	curl := findings.Finding{Location: "web", Ecosystem: "rpm", Package: "curl", Version: "8.18.0-6.fc44", ID: "CVE-2026-11352", Severity: findings.High, Shipped: true}
+	for _, c := range []struct {
+		name       string
+		a, b       []findings.Finding
+		wantResult string
+		wantErr    error
+	}{
+		{"B added one", nil, []findings.Finding{curl}, `result=failed `, ErrReported},
+		{"B fixed one", []findings.Finding{curl}, nil, "result=ok ", nil},
+		{"both have it", []findings.Finding{curl}, []findings.Finding{curl}, "result=ok ", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			summary := t.TempDir() + "/summary.md"
+			t.Setenv("WAKE_SUMMARY", summary)
+			t.Setenv("GITHUB_STEP_SUMMARY", "")
+			out := useStdout(t)
+			outs := [2]*scan.Outcome{{Title: "a", Findings: c.a}, {Title: "b", Findings: c.b}}
+			targets := [2]target.Target{{Kind: target.Repo, Input: "github.com/acme/shop@0123456789012345678901234567890123456789"}, {Kind: target.Directory, Input: "/src/shop"}}
+			diff := report.Diff{A: report.Header{Title: targets[0].Input}, B: report.Header{Title: "~/shop"}}
+			diff.Changes = report.Compare(c.a, c.b, nil, nil)
+			var errOut bytes.Buffer
+			err := printDiff(display.New(&errOut), diff, outs, targets, [2]string{"main", "shop"}, time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), output{failOnNew: true})
+			if !errors.Is(err, c.wantErr) {
+				t.Errorf("printDiff = %v, want %v", err, c.wantErr)
+			}
+			lines := strings.Split(strings.TrimSuffix(errOut.String(), "\n"), "\n")
+			last := lines[len(lines)-1]
+			if !strings.HasPrefix(last, c.wantResult) || strings.Contains(last, `error="--fail-on new: B adds 1 vulnerability"`) != (c.wantErr != nil) {
+				t.Errorf("result line %q, want %q with the gate only when it fails", last, c.wantResult)
+			}
+			if got := out(); !strings.Contains(got, "CVE-2026-11352") {
+				t.Errorf("stdout %q, want the rows", got)
+			}
+			if data, err := os.ReadFile(summary); err != nil || !strings.Contains(string(data), "### vsec diff: github.com/acme/shop@") {
+				t.Errorf("CI summary %q, %v; want the comparison", data, err)
+			}
+		})
+	}
+}
+
+// diff takes A and B, or --base and at most B, and says which.
+func TestDiffArgs(t *testing.T) {
+	for _, c := range []struct {
+		base    string
+		args    []string
+		wantErr string
+	}{
+		{"", []string{"a", "b"}, ""},
+		{"", []string{"a"}, "two targets, A and B, or --base REF"},
+		{"main", nil, ""},
+		{"main", []string{"."}, ""},
+		{"main", []string{"a", "b"}, "--base takes one target"},
+	} {
+		cmd := diffCommand()
+		if c.base != "" {
+			if err := cmd.Flags().Set("base", c.base); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := cmd.Args(cmd, c.args)
+		if (err == nil) != (c.wantErr == "") || err != nil && !strings.Contains(err.Error(), c.wantErr) {
+			t.Errorf("--base %q %v: %v, want %q", c.base, c.args, err, c.wantErr)
+		}
 	}
 }
 
@@ -90,7 +161,7 @@ func TestPrintDiffWritesOutputFiles(t *testing.T) {
 			diff := report.Diff{A: report.Header{Title: targets[0].Input}, B: report.Header{Title: targets[1].Input}}
 			diff.Changes = report.Compare(outs[0].Findings, nil, nil, nil)
 			var errOut bytes.Buffer
-			err := printDiff(display.New(&errOut), diff, outs, targets, time.Date(2026, 12, 8, 12, 40, 0, 0, time.UTC), output{files: c.files})
+			err := printDiff(display.New(&errOut), diff, outs, targets, [2]string{"v1", "v2"}, time.Date(2026, 12, 8, 12, 40, 0, 0, time.UTC), output{files: c.files})
 			if !errors.Is(err, c.wantErr) {
 				t.Errorf("printDiff = %v, want %v", err, c.wantErr)
 			}
