@@ -129,10 +129,19 @@ func repoName(address string) string {
 
 // fetchAddress is how a REPO@REF target names the clone's origin: host/path,
 // or the origin as written when it names a port, which host/path would drop
-// so that the fetch went to the default port.
+// so that the fetch went to the default port. It drops credentials, which
+// would be printed and saved with the address: an HTTPS login goes through
+// git's credential helper, and SSH keeps only its user.
 func fetchAddress(origin string) string {
 	if u, err := url.Parse(origin); err == nil && u.Port() != "" {
-		return origin
+		switch {
+		case u.User == nil:
+		case u.Scheme == "http" || u.Scheme == "https":
+			u.User = nil
+		default:
+			u.User = url.User(u.User.Username())
+		}
+		return u.String()
 	}
 	return config.NormalizeRemote(origin)
 }

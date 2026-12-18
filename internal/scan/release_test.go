@@ -122,6 +122,10 @@ func TestFetchAddress(t *testing.T) {
 		"https://github.com/acme/shop.git":            "github.com/acme/shop",
 		"ssh://git@git.example.com:2222/org/repo.git": "ssh://git@git.example.com:2222/org/repo.git",
 		"https://git.example.com:8443/org/repo":       "https://git.example.com:8443/org/repo",
+		// Credentials would be printed and saved with the address.
+		"https://ci-token:secret@git.example.com:8443/org/repo": "https://git.example.com:8443/org/repo",
+		"ssh://git:secret@git.example.com:2222/org/repo.git":    "ssh://git@git.example.com:2222/org/repo.git",
+		"https://ci-token:secret@gitlab.example.com/org/repo":   "gitlab.example.com/org/repo",
 	} {
 		if got := fetchAddress(in); got != want {
 			t.Errorf("fetchAddress(%q) = %q, want %q", in, got, want)
