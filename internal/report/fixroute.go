@@ -48,19 +48,23 @@ func fixRoute(f findings.Finding) string {
 	return best
 }
 
-// fixTarget returns the fixed version of f that route leads to: the nearest
+// fixTarget returns the fixed version of f that route leads to: the lowest
 // one of that step, so a patch route names the patch release.
 func fixTarget(f findings.Finding, route string) string {
 	fixed := releasedFix(f)
 	if route == routeRebuild {
 		return fixed
 	}
+	lowest := ""
 	for _, v := range strings.Split(fixed, ", ") {
-		if versionStep(f.Version, v) == route {
-			return v
+		if versionStep(f.Version, v) == route && (lowest == "" || compareVersions(v, lowest) < 0) {
+			lowest = v
 		}
 	}
-	return fixed
+	if lowest == "" {
+		return fixed
+	}
+	return lowest
 }
 
 // versionStep compares an installed and a fixed version by their leading

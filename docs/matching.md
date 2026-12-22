@@ -264,6 +264,22 @@ to the golang/vulndb issue that the GO id is numbered after
 - Later: accepted risks are applied last; the finding stays, with state
   "accepted" or "not affected" and a reference to the risk entry.
 
+## Fixed versions
+
+A finding names the fixed versions of its advisory. When they are
+pre-releases, vsec names the lowest stable version with the fix instead
+(`scan.stableFixes`), here and in the fix plan, the TSV and the HTML report:
+
+1. A stable version the advisory also names, above the installed one.
+2. Otherwise the lowest stable release at or above the pre-release that Grype
+   does not match for the vulnerability, from the versions `vsec update`
+   stored ([data.md](data.md#package-releases)). `widget 2.6.3` with a fix in
+   3.0.0-alpha.0 is fixed in 3.0.0. The date of the pre-release is left out.
+
+The pre-release stays when the installed version is a pre-release itself, when
+no stable release has the fix yet, and for ecosystems other than npm, Python
+and Go. `vsec explain` shows the advisory's own version with its record.
+
 ## Deduplication
 
 One finding per inventory, package, version and vulnerability (after alias

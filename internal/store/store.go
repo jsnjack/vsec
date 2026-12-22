@@ -126,6 +126,13 @@ CREATE TABLE IF NOT EXISTS matched (
 CREATE TABLE IF NOT EXISTS wanted_fedora (
 	release INTEGER PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS package_releases (
+	ecosystem  TEXT NOT NULL,
+	package    TEXT NOT NULL,
+	stable     TEXT NOT NULL,
+	checked_at TEXT NOT NULL,
+	PRIMARY KEY (ecosystem, package)
+);
 `
 
 // DefaultPath returns ~/.local/share/vsec/vsec.db, honouring XDG_DATA_HOME.

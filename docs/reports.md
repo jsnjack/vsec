@@ -204,7 +204,9 @@ agent can read; its JSON was 17 KB.
   replaces two versions that both have it, so it can be shorter.
 - `fix` holds the changes in the order of the table, known exploited and most
   severe first. `to` is the lowest version that fixes everything in `fixes`; a
-  newer one is fine, such as one that another change requires. `step` is `rebuild`,
+  newer one is fine, such as one that another change requires. It is a stable
+  release unless the installed version is a pre-release or no stable one has
+  the fix ([matching.md](matching.md#fixed-versions)). `step` is `rebuild`,
   `patch`, `minor`, `major`, or `upgrade` when the versions do not compare. A
   rebuild has `packages` instead of `package`, `from` and `to`. `rpm` names the
   RPM of the product that the package is built into.

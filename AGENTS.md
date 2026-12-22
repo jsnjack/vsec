@@ -65,6 +65,7 @@ internal/discover/    Base images, manifests without lockfiles and unpinned requ
 internal/engine/      The only package that imports Grype, Syft and stereoscope.
 internal/govuln/      govulncheck in-process: binary extracts, source mode, the Go database mirror.
 internal/fedora/      Bodhi sync, Bugzilla trackers, Fedora advisory store, Fedora RPM matcher.
+internal/releases/    Stable versions, for pre-release fixes.
 internal/ranges/      Whether a Python or npm version range allows a version.
 internal/findings/    Merges matcher output: alias graph, filters, deduplication, labels.
 internal/datasync/    `update`: runs every data source in parallel and records a snapshot.
@@ -241,13 +242,14 @@ vsec reads the logins `podman login` and `docker login` already saved.
   (aliases, the golang/vulndb issue; for distribution packages the CVEs, not
   the per-release advisory), whatever the version, and
   counts as the report's rows do: fixed by A's rows, new and still open by
-  B's, so they add up to what `vsec B` reports as open.
+  B's, so they add up to `vsec B`'s open ones.
 - Layers are cached by digest, because release images share base layers.
 - Both lockfiles and images are scanned, because each sees packages the other
   cannot ([docs/inventory.md](docs/inventory.md#what-each-side-sees)).
 - Fedora RPMs are matched by vsec's own Fedora matcher on its own Bodhi
   data; Grype's Fedora matches are kept as a cross-check. Grype's Fedora data
   misses CVE ids that appear only in update notes and lags Bodhi by a day.
+- Only `update` asks package indexes for versions.
 - vsec does not rebuild Grype's database; it owns only data it does better.
 - Go dependencies come from binary build info, never from `go.sum`, which
   lists module versions that are not linked.
@@ -291,10 +293,9 @@ vsec reads the logins `podman login` and `docker login` already saved.
   provider wrapper records what they read and a record is in range when
   they matched it. No second version comparison can drift from Grype's.
   The scan page carries them, compressed, for its filter box.
-- The HTML report gives no verdict or score for urgency. It shows severity,
-  impact and probability (EPSS, KEV), sorts by probability and maps rows by
-  both ([docs/matching.md](docs/matching.md#risk)). A rule-based "act now"
-  label hid the facts it came from. Impact holds only the CVSS facts, which
+- The HTML report gives no verdict or score for urgency: a rule-based "act
+  now" label hid the facts it came from
+  ([docs/matching.md](docs/matching.md#risk)). Impact holds only the CVSS facts, which
   describe the vulnerability anywhere; a separate Affected column holds the
   evidence about the product, because the two in one cell read as one claim.
 - Company-specific settings (registries, products, customers) live in the

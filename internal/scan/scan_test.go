@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/releases"
 	"github.com/jsnjack/vsec/internal/store"
 )
 
@@ -42,6 +43,7 @@ func TestCheckFresh(t *testing.T) {
 		{"Grype build too old", []store.SourceState{{Name: "grype-db", CheckedAt: now, DataTime: now.Add(-6 * 24 * time.Hour)}}, "grype-db (built 144h0m0s ago)", nil},
 		{"stale Fedora releases do not stop a scan", []store.SourceState{fresh, {Name: "fedora-43"}, {Name: "fedora-44", CheckedAt: now.Add(-50 * time.Hour)}}, "",
 			map[int]string{43: "never updated", 44: "50h0m0s old"}},
+		{"package releases never stop a scan", []store.SourceState{fresh, {Name: releases.SourceID}}, "", map[int]string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

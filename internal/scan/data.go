@@ -24,6 +24,7 @@ import (
 	"github.com/jsnjack/vsec/internal/govuln"
 	"github.com/jsnjack/vsec/internal/inventory"
 	"github.com/jsnjack/vsec/internal/registry"
+	"github.com/jsnjack/vsec/internal/releases"
 	"github.com/jsnjack/vsec/internal/store"
 )
 
@@ -131,12 +132,15 @@ func hoursMinutes(d time.Duration) string {
 // maxAge, or when the Grype database itself is older than Grype accepts. A
 // Fedora release that is stale or was never synced does not stop a scan: it
 // matters only to images of that release, so it is returned, release → how
-// old, and reported per image.
+// old, and reported per image. The package releases never stop one.
 func CheckFresh(snap *store.Snapshot, maxAge time.Duration, now time.Time) (map[int]string, error) {
 	var stale []string
 	fedoraStale := map[int]string{}
 	for _, src := range snap.Sources {
 		var problem string
+		if src.Name == releases.SourceID {
+			continue // it only chooses which fixed version to name
+		}
 		switch {
 		case src.CheckedAt.IsZero():
 			problem = "never updated"
@@ -297,6 +301,9 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 		out.Records = append(out.Records, unranged...)
 	}
 	out.Result = findings.Merge(in)
+	if err := d.stableFixes(ctx, out.Result.Findings); err != nil {
+		return out, err
+	}
 	if err := d.Grype.Enrich(out.Result.Findings); err != nil {
 		return out, err
 	}

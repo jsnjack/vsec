@@ -12,6 +12,7 @@ import (
 	"github.com/jsnjack/vsec/internal/engine"
 	"github.com/jsnjack/vsec/internal/fedora"
 	"github.com/jsnjack/vsec/internal/govuln"
+	"github.com/jsnjack/vsec/internal/releases"
 	"github.com/jsnjack/vsec/internal/scan"
 	"github.com/jsnjack/vsec/internal/store"
 )
@@ -26,15 +27,19 @@ func updateData(ctx context.Context, env *scan.Env, d *display.Display) (datasyn
 	pool := fedora.NewPool(fedora.DefaultURL, fedora.DefaultWorkers)
 	d.SetStats(pool.Stats)
 	defer d.SetStats(nil)
-	releases, releasesErr := fedoraReleases(ctx, env.Store, pool, d)
+	fedoras, releasesErr := fedoraReleases(ctx, env.Store, pool, d)
+	grype := &awaited{Source: engine.DBSource{Dir: engine.DBDir(env.CacheDir), Version: Version}, done: make(chan struct{})}
 	sources := []datasync.Source{
-		engine.DBSource{Dir: engine.DBDir(env.CacheDir), Version: Version},
+		grype,
 		govuln.NewMirror(filepath.Join(env.CacheDir, "govulndb"), govuln.DefaultBaseURL),
 	}
-	for _, r := range releases {
+	for _, r := range fedoras {
 		sources = append(sources, fedora.NewSource(env.Store.DB(), pool, r))
 	}
-	sources = append(sources, fedora.NewTrackerSource(env.Store.DB(), fedora.BugzillaURL))
+	sources = append(sources, fedora.NewTrackerSource(env.Store.DB(), fedora.BugzillaURL),
+		releases.NewSource(env.Store.DB(), releases.DefaultURLs, func(ctx context.Context) ([]releases.Fix, error) {
+			return grypeFixes(ctx, env, grype.done)
+		}))
 	sum, err := datasync.Run(ctx, env.Store, sources, d, Version)
 	if releasesErr != nil {
 		// No Fedora release was synced at all: count the release list as a failed source.
@@ -43,6 +48,35 @@ func updateData(ctx context.Context, env *scan.Env, d *display.Display) (datasyn
 		err = errors.Join(err, releasesErr)
 	}
 	return sum, err
+}
+
+// awaited is a source that another one waits for.
+type awaited struct {
+	datasync.Source
+	done chan struct{} // closed when Sync returns
+}
+
+// Sync runs the source.
+func (a *awaited) Sync(ctx context.Context, p datasync.Progress) (datasync.Result, error) {
+	defer close(a.done)
+	return a.Source.Sync(ctx, p)
+}
+
+// grypeFixes lists the fixed versions the Grype database names, once this
+// update has installed the newest: an advisory new today can name a
+// pre-release.
+func grypeFixes(ctx context.Context, env *scan.Env, updated <-chan struct{}) (fixes []releases.Fix, err error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-updated:
+	}
+	db, err := engine.OpenDB(engine.DBDir(env.CacheDir))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	return db.Fixes()
 }
 
 // lockData takes the lock that lets one vsec at a time update the data,

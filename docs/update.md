@@ -16,6 +16,7 @@ data sources, and `report` works from what is stored. It changes data only:
 | Fedora, one per release | Bodhi updates pushed since the last sync | The release's whole history ([first sync](#the-first-fedora-sync)): 2 min 42 s for Fedora 45 | A count, one page per 100 updates and a count again: three requests per release, 12–13 s for a day of updates (58 for F44, 62 for F45) |
 | Go vulnerability database | Index, then only entries modified since the last sync | Not measured yet | Not measured yet |
 | Fedora tracker bugs | Every open tracker in Red Hat Bugzilla of the Fedora components scans met ([data.md](data.md#open-cve-trackers)) | Nothing until a scan meets a component | 4.9 s for 201 components (275 open trackers), 33 s for 1,635 (a workstation and 24 images) |
+| Package releases | The stable versions of packages whose advisories name a pre-release as the fix, after the Grype database is in ([data.md](data.md#package-releases)) | 11 s for 367 packages (2026-12-22) | 5 s with nothing to ask |
 
 Fedora releases synced, so that any Fedora image is matched on Bodhi data:
 
@@ -89,7 +90,7 @@ then uses its data. `vsec update` waits for the same lock, `update.lock`
 beside the store.
 
 When a source fails to update, the scan still runs if that source is a Fedora
-release, which only its images warn about, or was updated within `max_age`;
+release, which only its images warn about, the package releases, or was updated within `max_age`;
 otherwise it is refused with the source named. On a terminal the sources show
 as in `vsec update`, followed by a "Vulnerability data" line with the time the
 update took; without a terminal they are `task=` lines before the scan's, and
@@ -195,8 +196,9 @@ ok task=grype-db built=2026-12-08T06:21:00Z changed=false duration=0.4s
 progress task=fedora-44 done=12 total=318 unit=pages elapsed=30s
 ok task=govulndb entries=4890 changed=true duration=2.1s
 ok task=fedora-trackers open=275 components=201 changed=true duration=4.9s
+ok task=package-releases packages=367 asked=0 no_stable_fix=95 changed=false duration=4.9s
 ok task=fedora-44 updates=58 security=9 cves=21 testing=39 changed=true duration=12s
-result=ok sources=5 changed=4 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
+result=ok sources=6 changed=4 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
 ```
 
 The first sync of a Fedora release reads its whole Bodhi history

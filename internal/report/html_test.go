@@ -297,6 +297,10 @@ func TestVersionStep(t *testing.T) {
 	if got := fixRoute(f); got != routePatch {
 		t.Errorf("fixRoute with two fixes = %q, want patch", got)
 	}
+	f.FixedIn = "3.1.10, 4.0.1, 3.1.4"
+	if got := fixTarget(f, routePatch); got != "3.1.4" {
+		t.Errorf("fixTarget of two patch releases = %q, want the lowest, 3.1.4", got)
+	}
 	f.FixedIn = "3.1.3-0.20260101000000-0123456789ab"
 	f.Ecosystem = "go"
 	if got := fixRoute(f); got != "" {

@@ -1,6 +1,6 @@
 # Vulnerability data and the local store
 
-vsec matches inventories against four kinds of data. Grype's database covers
+vsec matches inventories against five kinds of data. Grype's database covers
 most ecosystems; vsec keeps its own data where Grype's is incomplete or late.
 
 | Data | Source | Used for | Size and speed (measured 2026-12-08) |
@@ -10,6 +10,7 @@ most ecosystems; vsec keeps its own data where Grype's is incomplete or late.
 | Fedora updates in testing | Bodhi API and feed | Which CVEs have a fix on its way, and when to expect it | 39 F44 updates naming CVEs, about 10 s |
 | Fedora open CVE trackers | Red Hat Bugzilla | CVEs with no Fedora fix yet | 275 open trackers of 201 components in 16 requests, 4.9 s |
 | Go vulnerability database mirror | vuln.go.dev | govulncheck | Not measured yet |
+| Package releases | npm, PyPI and the Go module proxy | The stable version to name where an advisory names a pre-release | 367 packages, 11 s the first time (2026-12-22) |
 
 `vsec update` refreshes all of it in parallel ([update.md](update.md)) and
 ends by recording a data snapshot. Every finding refers to the snapshot that first and last produced it.
@@ -172,13 +173,44 @@ replaced by rename, and the previous directory is kept until the next update.
 A published database older than the installed one is refused with a warning,
 and the installed one stays in use.
 
+## Package releases
+
+GitHub's advisories name the first version with the fix, which can be a
+pre-release, such as "fixed in 3.0.0-alpha.0", although a product should move
+to 3.0.0. The advisory does not say which stable versions
+exist, and dropping the suffix is no answer: of 426 such npm fixes checked, 130
+have no stable release of that number, and of 343 Python ones 137 (2026-12-22).
+Ansible's 2.11.2rc1 is followed by 3.0.0 on PyPI, and payload's
+4.0.0-canary.34 by no stable release yet.
+
+`vsec update` therefore asks npm (`registry.npmjs.org`), PyPI (`pypi.org`) and
+the Go module proxy (`proxy.golang.org`) for the versions of every package
+with such an advisory (`releases.Source`), and stores the stable ones. Matching
+reads the store ([matching.md](matching.md#fixed-versions)), so a rescan
+needs no network.
+
+- It asks about all of these packages, not only those a scan met, so no
+  request tells an index what a product uses.
+- It runs after the Grype database of the same update is installed, whose
+  advisories say which packages to ask about.
+- A package without a stable fix is asked again when its answer is 20 hours
+  old, any other after 30 days. A package the index does not have has no
+  stable versions.
+- Versions withdrawn from PyPI (yanked) and releases without files are left
+  out. Go retractions are not read.
+- Private registries are not asked: the packages are those of public
+  advisories.
+- When an index does not answer, the source fails and keeps its answers. It
+  never stops a scan, however old it is, because it only chooses which
+  version to name.
+
 ## Freshness
 
 - `scan`, `diff`, `explain` and `rescan` first update data older than
   `max_age` (default 4 hours; [config.md](config.md);
   [update.md](update.md#updates-before-a-scan)). They refuse to work when a
-  source other than a Fedora release (the Grype and Go databases, the tracker
-  bugs) still was never updated or was last updated successfully more than
+  source other than a Fedora release or the package releases (the Grype and Go
+  databases, the tracker bugs) still was never updated or was last updated successfully more than
   `max_age` ago, and when the Grype database itself was built more than 5
   days ago, Grype's own limit. A source that fails keeps the time of its last
   successful update. The error names the stale source and ends with
@@ -209,6 +241,7 @@ that can be fetched again (Grype database, Go database mirror) lives under
 | `vulnerabilities` | per vulnerability id: description, CVSS vector, score and source, CWEs, EPSS percentile, KEV dates and ransomware use, CVE record state ([matching.md](matching.md#vulnerability-details)) |
 | `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |
 | `fedora_testing` | Updates on their way to stable, by build and CVE, with when they entered testing, whether they are queued for stable, the days and votes that push them |
+| `package_releases` | The stable versions of the packages whose advisories name a pre-release as the fix, and when the index was asked |
 | `fedora_trackers`, `fedora_components` | Open CVE trackers, by bug, component and CVE, with the releases they cover; the components scans met and when |
 
 Opening a store adds the columns a newer vsec needs to its tables
