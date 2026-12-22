@@ -10,9 +10,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/datasync"
@@ -171,7 +171,34 @@ func markTestOnly(pkgs []inventory.Package, refs []inventory.ModuleRef) {
 	}
 }
 
-// sourceGovuln runs govulncheck on each Go module, two at a time. It needs the go
+// sourceSlot lets one source-mode govulncheck run at a time in the process, also
+// when vsec diff reads two commits. A run holds the types, SSA form and call
+// graph of a module and everything it imports, up to 2 GB for a service of 100
+// dependencies, and uses every CPU by itself.
+var sourceSlot = make(chan struct{}, 1)
+
+// sourceGCPercent is GOGC while a module is checked: most of the heap is live
+// then, so the default of 100 lets it grow to twice what the check needs.
+const sourceGCPercent = 50
+
+// withSourceSlot runs fn alone among source-mode runs, with a tighter garbage
+// collector unless the user set GOGC.
+func withSourceSlot(ctx context.Context, fn func() error) error {
+	select {
+	case sourceSlot <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-sourceSlot }()
+	if os.Getenv("GOGC") == "" {
+		// The setting is the process's; the slot keeps runs from restoring
+		// each other's.
+		defer debug.SetGCPercent(debug.SetGCPercent(sourceGCPercent))
+	}
+	return fn()
+}
+
+// sourceGovuln runs govulncheck on each Go module, one at a time. It needs the go
 // command and the modules' dependencies. A module it cannot check fails the
 // inventory: saved without its results, the commit would lack for good the GO
 // ids only govulncheck finds and every "not affected" label.
@@ -183,41 +210,30 @@ func sourceGovuln(ctx context.Context, d *Data, root string, modules []string, t
 		return nil, datasync.WithFix(fmt.Errorf("govulncheck cannot check %s (%s): no go command", display.Plural(len(modules), "Go modules"), strings.Join(modules, ", ")),
 			"install Go and put the go command on PATH")
 	}
-	var mu sync.Mutex
 	var out []findings.Finding
 	var errs []error
-	done := 0
 	task.Progress(0, len(modules), "Go modules")
-	sem := make(chan struct{}, 2)
-	var wg sync.WaitGroup
-	for _, m := range modules {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			dir := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(m, "/")))
-			fs, err := govuln.ScanSource(ctx, d.GoDB, dir)
-			mu.Lock()
-			defer mu.Unlock()
-			done++
-			task.Progress(done, len(modules), "Go modules")
-			if err != nil {
-				errs = append(errs, fmt.Errorf("govulncheck %s: %w", m, err))
-				return
-			}
-			for i := range fs {
-				fs[i].Location, fs[i].Paths = "source", []string{path.Join(m, "go.mod")}
-			}
-			out = append(out, fs...)
-		}()
-	}
-	wg.Wait()
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	for i, m := range modules {
+		dir := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(m, "/")))
+		var fs []findings.Finding
+		err := withSourceSlot(ctx, func() (err error) {
+			fs, err = govuln.ScanSource(ctx, d.GoDB, dir)
+			return err
+		})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		task.Progress(i+1, len(modules), "Go modules")
+		if err != nil {
+			errs = append(errs, fmt.Errorf("govulncheck %s: %w", m, err))
+			continue
+		}
+		for i := range fs {
+			fs[i].Location, fs[i].Paths = "source", []string{path.Join(m, "go.mod")}
+		}
+		out = append(out, fs...)
 	}
 	if len(errs) > 0 {
-		sort.Slice(errs, func(i, j int) bool { return errs[i].Error() < errs[j].Error() })
 		return nil, errors.Join(errs...)
 	}
 	return out, nil

@@ -5,8 +5,12 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jsnjack/vsec/internal/datasync"
 	"github.com/jsnjack/vsec/internal/display"
@@ -58,5 +62,67 @@ func TestSourceGovulnFails(t *testing.T) {
 				t.Errorf("error %v, want %v", err, c.cause)
 			}
 		})
+	}
+}
+
+// Each source-mode run can need 2 GB, so runs never overlap, also those of
+// different targets, and the garbage collector's setting is put back after.
+func TestSourceSlot(t *testing.T) {
+	for _, c := range []struct {
+		name, gogc string
+		during     int
+	}{
+		{"tightens the garbage collector", "", sourceGCPercent},
+		{"keeps the user's GOGC", "80", 100}, // the runtime read GOGC at its start: 100 is set below
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("GOGC", c.gogc)
+			defer debug.SetGCPercent(debug.SetGCPercent(100))
+			var running, overlaps, wrong atomic.Int32
+			var wg sync.WaitGroup
+			for range 4 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					err := withSourceSlot(context.Background(), func() error {
+						if running.Add(1) > 1 {
+							overlaps.Add(1)
+						}
+						got := debug.SetGCPercent(c.during)
+						if got != c.during {
+							wrong.Add(1)
+						}
+						time.Sleep(5 * time.Millisecond)
+						running.Add(-1)
+						return nil
+					})
+					if err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			wg.Wait()
+			if n := overlaps.Load(); n > 0 {
+				t.Errorf("%d runs overlapped", n)
+			}
+			if n := wrong.Load(); n > 0 {
+				t.Errorf("%d runs did not have GC percent %d", n, c.during)
+			}
+			if got := debug.SetGCPercent(100); got != 100 {
+				t.Errorf("GC percent %d after the runs, want 100", got)
+			}
+		})
+	}
+}
+
+// A cancelled scan does not wait for another target's run to finish.
+func TestSourceSlotCancelled(t *testing.T) {
+	sourceSlot <- struct{}{}
+	defer func() { <-sourceSlot }()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := withSourceSlot(ctx, func() error { t.Error("ran without the slot"); return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error %v, want %v", err, context.Canceled)
 	}
 }

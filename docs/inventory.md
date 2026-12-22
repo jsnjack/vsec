@@ -139,6 +139,9 @@ what is inside them, so its third-party RPMs are never read inside.
   scan with the module and the reason, and nothing is saved: an inventory is
   never taken again, so one saved without the result would lack for good the
   GO ids only govulncheck finds.
+- Go modules are checked one at a time, also when `vsec diff` reads two
+  commits, with Go's garbage collector at `GOGC=50` unless `GOGC` is set.
+  A check holds a module and all its dependencies in memory.
 - govulncheck checks each module without a `go.work` above it (`GOWORK=off`),
   with the versions its go.mod requires, which are the versions the inventory
   lists. In a workspace Go builds every module with the highest version any
