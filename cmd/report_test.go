@@ -128,18 +128,23 @@ func captureStderr(t *testing.T, fn func()) string {
 // --fail-on fixable fails the command while something is fixable, after
 // printing the findings, and passes with open vulnerabilities that have no fix.
 func TestFailOnFixable(t *testing.T) {
+	const base = "registry.example.com/shop/base:2"
 	fixable := findings.Finding{Location: "web", Ecosystem: "npm", Package: "ws", Version: "8.0.0", ID: "GHSA-w", Severity: findings.High, Shipped: true, FixState: findings.FixAvailable, FixedIn: "8.0.1"}
 	waits := findings.Finding{Location: "web", Ecosystem: "npm", Package: "tar", Version: "7.0.0", ID: "GHSA-t", Severity: findings.Critical, Shipped: true, FixState: findings.FixNone}
 	cases := []struct {
 		name   string
 		list   []findings.Finding
+		unread []string // base images
 		out    output
-		err    error
+		gate   string // the result line's error; "" when the command passes
 		result string
 	}{
-		{"fixable", []findings.Finding{fixable, waits}, output{format: formatJSON, failOnFixable: true}, ErrReported, `result=failed open=2 fixable=1`},
-		{"fixable without the flag", []findings.Finding{fixable, waits}, output{format: formatJSON}, nil, `result=warning open=2 fixable=1`},
-		{"only no fix yet", []findings.Finding{waits}, output{format: formatJSON, failOnFixable: true}, nil, `result=ok open=1 fixable=0`},
+		{"fixable", []findings.Finding{fixable, waits}, nil, output{format: formatJSON, failOnFixable: true}, "--fail-on fixable: 1 fixable by 1 change", `result=failed open=2 fixable=1`},
+		{"fixable without the flag", []findings.Finding{fixable, waits}, nil, output{format: formatJSON}, "", `result=warning open=2 fixable=1`},
+		{"only no fix yet", []findings.Finding{waits}, nil, output{format: formatJSON, failOnFixable: true}, "", `result=ok open=1 fixable=0`},
+		{"an unread base image", []findings.Finding{waits}, []string{base}, output{format: formatJSON, failOnFixable: true}, "--fail-on fixable: could not read 1 base image: " + base, `result=failed open=1 fixable=0`},
+		{"fixable and an unread base image", []findings.Finding{fixable, waits}, []string{base}, output{format: formatJSON, failOnFixable: true}, "--fail-on fixable: 1 fixable by 1 change; could not read 1 base image: " + base, `result=failed open=2 fixable=1`},
+		{"an unread base image without the flag", []findings.Finding{waits}, []string{base}, output{format: formatJSON}, "", `result=ok open=1 fixable=0`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -150,13 +155,13 @@ func TestFailOnFixable(t *testing.T) {
 			stdout = file
 			defer func() { stdout = os.Stdout }()
 			counts := report.Count(c.list)
-			h := report.Header{Title: "shop"}
+			h := report.Header{Title: "shop", UnreadBases: c.unread}
 			got := captureStderr(t, func() {
-				if err := printFindings(newDisplay(), h, c.list, c.list, counts, countFields(counts, h), false, c.out, "shop", report.Page{}); !errors.Is(err, c.err) {
-					t.Errorf("printFindings = %v, want %v", err, c.err)
+				if err := printFindings(newDisplay(), h, c.list, c.list, counts, countFields(counts, h), false, c.out, "shop", report.Page{}); errors.Is(err, ErrReported) != (c.gate != "") {
+					t.Errorf("printFindings = %v, want the gate %q", err, c.gate)
 				}
 			})
-			if !strings.Contains(got, c.result) || strings.Contains(got, `error="--fail-on fixable: 1 fixable by 1 change"`) != (c.err != nil) {
+			if !strings.Contains(got, c.result) || strings.Contains(got, "error=") != (c.gate != "") || !strings.Contains(got, c.gate) {
 				t.Errorf("stderr:\n%s\nwant %s", got, c.result)
 			}
 			if b, err := os.ReadFile(file.Name()); err != nil || !strings.Contains(string(b), `"no_fix_yet": [`) || !strings.Contains(string(b), "GHSA-t") {

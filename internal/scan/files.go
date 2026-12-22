@@ -84,6 +84,13 @@ func (r *baseReading) describe(pkgs []inventory.Package, out *Outcome) {
 			b.Packages = len(u.Packages)
 		}
 	}
+	for _, f := range r.found {
+		for _, img := range f.Images {
+			if strings.HasPrefix(img.Skip, discover.SkipUnresolved) {
+				out.UnresolvedBases = append(out.UnresolvedBases, img.Ref)
+			}
+		}
+	}
 	out.Files = describeFiles(r.found, pkgs, r.bases)
 	out.Packages = installedOf("source", inventory.KindSource, pkgs)
 }

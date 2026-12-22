@@ -46,10 +46,10 @@ type Header struct {
 	// matched against is from: the JSON fix plan says whether it is complete.
 	Failures []string
 	Warnings []string
-	// Incomplete is set when a part was not read that is only a warning, such
-	// as a base image.
-	Incomplete bool
-	DataAsOf   time.Time
+	// UnreadBases are the base images that could not be read. Each is only a
+	// warning, but the findings are not complete without them.
+	UnreadBases []string
+	DataAsOf    time.Time
 }
 
 // FilterEcosystems keeps the findings in ecosystems and counts the open
@@ -1244,7 +1244,7 @@ func cleanFindings(list []findings.Finding) []findings.Finding {
 func cleanHeader(h Header) Header {
 	h.Title, h.Unit = clean(h.Title), clean(h.Unit)
 	h.Details, h.Notes, h.Ecosystems = cleanAll(h.Details), cleanAll(h.Notes), cleanAll(h.Ecosystems)
-	h.Failures, h.Warnings = cleanAll(h.Failures), cleanAll(h.Warnings)
+	h.Failures, h.Warnings, h.UnreadBases = cleanAll(h.Failures), cleanAll(h.Warnings), cleanAll(h.UnreadBases)
 	roots := make([]Root, len(h.Roots))
 	for i, r := range h.Roots {
 		r.Location, r.Kind, r.Read, r.SBOM, r.Saved, r.Key, r.Archive = clean(r.Location), clean(r.Kind), clean(r.Read), clean(r.SBOM), clean(r.Saved), clean(r.Key), clean(r.Archive)

@@ -120,6 +120,28 @@ func TestPrintDiffFailOnNew(t *testing.T) {
 	}
 }
 
+// A base image named by a variable without a default counts as unread only
+// when B uses it in more files than A.
+func TestUnreadBases(t *testing.T) {
+	const v, unknown = "${BASE_IMAGE}", "${BASE_IMAGE} (a variable without a default)"
+	for _, c := range []struct {
+		name string
+		a, b *scan.Outcome
+		want []string
+	}{
+		{"none", &scan.Outcome{}, &scan.Outcome{}, nil},
+		{"both sides have the variable", &scan.Outcome{UnresolvedBases: []string{v}}, &scan.Outcome{UnresolvedBases: []string{v}}, nil},
+		{"B dropped it", &scan.Outcome{UnresolvedBases: []string{v}}, &scan.Outcome{}, nil},
+		{"B added it", &scan.Outcome{}, &scan.Outcome{UnresolvedBases: []string{v}}, []string{unknown}},
+		{"B uses it in one more file", &scan.Outcome{UnresolvedBases: []string{v}}, &scan.Outcome{UnresolvedBases: []string{v, v}}, []string{unknown}},
+		{"beside an unread image of both", &scan.Outcome{UnreadBases: []string{"x:1"}}, &scan.Outcome{UnreadBases: []string{"x:1"}, UnresolvedBases: []string{v}}, []string{unknown, "x:1"}},
+	} {
+		if got := unreadBases([2]*scan.Outcome{c.a, c.b}); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // diff takes A and B, or --base and at most B, and says which.
 func TestDiffArgs(t *testing.T) {
 	for _, c := range []struct {

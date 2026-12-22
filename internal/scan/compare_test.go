@@ -178,6 +178,7 @@ func TestComparisonRecordsUnreadBaseImages(t *testing.T) {
 		{"only B's is unread", good, missing, nil, []string{missing}},
 		{"only A's is unread", missing, good, []string{missing}, nil},
 		{"both are unread", missing, missing, []string{missing}, []string{missing}},
+		{"a variable without a default", good, "${BASE_IMAGE}", nil, nil},
 		{"a local image that is not looked up", good, "app-base", nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -205,6 +206,9 @@ func TestComparisonRecordsUnreadBaseImages(t *testing.T) {
 			}
 			if !slices.Equal(outA.UnreadBases, c.wantA) || !slices.Equal(outB.UnreadBases, c.wantB) {
 				t.Errorf("unread base images: A %q, B %q; want %q and %q", outA.UnreadBases, outB.UnreadBases, c.wantA, c.wantB)
+			}
+			if want := strings.Contains(c.b, "$"); len(outA.UnresolvedBases) != 0 || slices.Contains(outB.UnresolvedBases, c.b) != want {
+				t.Errorf("unresolved base images: A %q, B %q; want %q in B = %v", outA.UnresolvedBases, outB.UnresolvedBases, c.b, want)
 			}
 			// A scan of several targets keeps what one of them misses.
 			all, err := RunAll(ctx, env, d, []target.Target{b, b})

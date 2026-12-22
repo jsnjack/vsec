@@ -54,7 +54,7 @@ func addPlanFlags(c *cobra.Command, o *outputFlags) {
 	o.plan = true
 	c.Flags().Lookup("format").Usage = "Output format: json (the fix plan, for scripts and agents), html (a page to open in a browser) or tsv (every finding); default: a table on a terminal, TSV otherwise"
 	c.Flags().Lookup("output").Usage = "Also write the findings to `FILE`: FILE.html as the HTML page, FILE.json as the fix plan, FILE.tsv as TSV; repeatable"
-	c.Flags().StringVar(&o.failOn, "fail-on", "", "Exit with status 1 while a vulnerability is `fixable`, the only value")
+	c.Flags().StringVar(&o.failOn, "fail-on", "", "Exit with status 1 while a vulnerability is `fixable`, the only value, or a base image could not be read")
 }
 
 // The values of --fail-on: fixable for a scan or report, new for a

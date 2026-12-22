@@ -39,19 +39,22 @@ type Outcome struct {
 	Warnings    []string
 	Failures    []string // parts that could not be read; the command exits 1
 	UnreadBases []string // base images the registry did not give, each also in Warnings: Findings lack theirs
-	Saved       bool
-	Changes     store.Change
-	Inventories int
-	Roots       []report.Root          // the places the scan read
-	Files       []report.File          // the files it found packages in
-	Packages    []report.Installed     // every package it read, for the HTML report
-	ThirdParty  []report.ThirdPartyRPM // the RPMs the distributions did not build, which only what vsec found inside is checked for
-	ListFiles   bool                   // list every file in the terminal: a scan of directories and repositories
-	Policy      findings.Policy        // the product's priority settings, for the HTML report
-	Kinds       map[string]string      // location → inventory kind (image, source or artifact)
-	Versions    report.Versions        // the versions of every package read, which diff compares
-	Matched     time.Time              // when the findings were matched
-	Hints       []string               // what to run next, for a person at a terminal
+	// UnresolvedBases are the base images named by a variable without a
+	// default, once per file that uses it.
+	UnresolvedBases []string
+	Saved           bool
+	Changes         store.Change
+	Inventories     int
+	Roots           []report.Root          // the places the scan read
+	Files           []report.File          // the files it found packages in
+	Packages        []report.Installed     // every package it read, for the HTML report
+	ThirdParty      []report.ThirdPartyRPM // the RPMs the distributions did not build, which only what vsec found inside is checked for
+	ListFiles       bool                   // list every file in the terminal: a scan of directories and repositories
+	Policy          findings.Policy        // the product's priority settings, for the HTML report
+	Kinds           map[string]string      // location → inventory kind (image, source or artifact)
+	Versions        report.Versions        // the versions of every package read, which diff compares
+	Matched         time.Time              // when the findings were matched
+	Hints           []string               // what to run next, for a person at a terminal
 	// Records and SetAside are kept with Data.Evidence: the records that name
 	// the packages read, and the matches rules kept out of Findings.
 	Records  []findings.Record

@@ -17,7 +17,7 @@ import (
 // complete without it.
 func TestJSONIncomplete(t *testing.T) {
 	var b strings.Builder
-	if err := JSON(&b, Header{Title: "shop", Incomplete: true, Warnings: []string{"base image could not be read"}}, nil); err != nil {
+	if err := JSON(&b, Header{Title: "shop", UnreadBases: []string{"registry.example.com/shop/base:2"}, Warnings: []string{"base image could not be read"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if s := b.String(); !strings.Contains(s, `"complete": false`) || !strings.Contains(s, `"failures": []`) {

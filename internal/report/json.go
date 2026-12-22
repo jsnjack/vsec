@@ -100,7 +100,7 @@ func JSON(w io.Writer, h Header, list []findings.Finding) error {
 	if err := field("target", h.Title); err != nil {
 		return err
 	}
-	if err := field("complete", len(h.Failures) == 0 && !h.Incomplete); err != nil {
+	if err := field("complete", len(h.Failures) == 0 && len(h.UnreadBases) == 0); err != nil {
 		return err
 	}
 	if !h.DataAsOf.IsZero() {

@@ -244,7 +244,9 @@ because a comparison has no fix plan.
 `--fail-on fixable` on `scan` and `report` exits with status 1 while anything
 is fixable, after printing everything as usual. The `result=` line is then
 `result=failed` with `error="--fail-on fixable: 3 fixable by 2 changes"`.
-Vulnerabilities with no fix yet never fail it, because nothing the product
+It also fails when a base image could not be read
+(`could not read 1 base image: …`), because what is fixable in it is then
+unknown. Vulnerabilities with no fix yet never fail it, because nothing the product
 changes would clear them. With `--ecosystem` it counts only those ecosystems.
 Without the flag the exit status is 0 also with fixable vulnerabilities.
 

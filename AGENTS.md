@@ -131,9 +131,9 @@ release ([docs/scan.md](docs/scan.md#releases)).
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
 stale data, a failed source (package releases only warn), an unread
-image and an inventory not taken whole, with
+image and a partial inventory, with
 `--fail-on fixable` while anything is fixable, and with `--fail-on new` when
-B added one or an unread base image. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
+B added one; both also on an unread base image. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
 and a Markdown summary in `$WAKE_SUMMARY` ([docs/ci.md](docs/ci.md)).
 
 ---

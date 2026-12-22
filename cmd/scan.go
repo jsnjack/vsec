@@ -72,7 +72,8 @@ is saved under ~/.cache/vsec/reports and opened, otherwise it is written to
 stdout. -o FILE also writes the findings to FILE, whatever stdout gets:
 FILE.html as the page, FILE.json as the fix plan, FILE.tsv as TSV.
 
---fail-on fixable exits with status 1 while anything is fixable, after
+--fail-on fixable exits with status 1 while anything is fixable, or when a
+base image could not be read, after
 printing everything: a gate for CI.
 
 --ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and
@@ -169,7 +170,7 @@ func runScan(ctx context.Context, inputs []string, o output, as string, ecosyste
 	shown, hidden := report.FilterEcosystems(out.Findings, ecosystems)
 	header.Ecosystems, header.HiddenOpen = ecosystems, hidden
 	header.Failures, header.Warnings, header.DataAsOf = out.Failures, out.Warnings, data.Snapshot.Time
-	header.Incomplete = len(out.UnreadBases) > 0
+	header.UnreadBases = out.UnreadBases
 	for _, w := range out.Warnings {
 		d.Warn(w, "")
 	}
@@ -243,7 +244,8 @@ func savedPage(ctx context.Context, env *scan.Env, out *scan.Outcome) (report.Pa
 // terminal too. The table, the plan and the TSV hold shown, the findings in the ecosystems of --ecosystem; the HTML
 // page holds all of list and opens with those ecosystems selected. Each file
 // of --output gets the same in the format its name gives; when one cannot be
-// written, or --fail-on fixable is set and something is fixable, printFindings
+// written, or --fail-on fixable is set and something is fixable or a base
+// image is unread, printFindings
 // still prints the findings and returns ErrReported.
 func printFindings(d *display.Display, h report.Header, list, shown []findings.Finding, c report.Counts, fields []any, failed bool, out output, name string, page report.Page) error {
 	interactive := display.Interactive(stdout)
@@ -257,8 +259,15 @@ func printFindings(d *display.Display, h report.Header, list, shown []findings.F
 		return report.TSV(w, shown)
 	})
 	gate := ""
-	if out.failOnFixable && c.Fixable > 0 {
-		gate = fmt.Sprintf("--fail-on fixable: %d fixable by %s", c.Fixable, display.Plural(c.Changes, "changes"))
+	if out.failOnFixable {
+		var why []string
+		if c.Fixable > 0 {
+			why = append(why, fmt.Sprintf("%d fixable by %s", c.Fixable, display.Plural(c.Changes, "changes")))
+		}
+		if len(h.UnreadBases) > 0 {
+			why = append(why, unreadText(h.UnreadBases))
+		}
+		gate = gateText("fixable", why)
 	}
 	if err := printMain(d, h, list, shown, c, fields, failed, !allSaved(saved), gate, out.format, name, page); err != nil {
 		return err
@@ -320,6 +329,19 @@ func printMain(d *display.Display, h report.Header, list, shown []findings.Findi
 		return report.JSON(stdout, h, shown)
 	}
 	return report.TSV(stdout, shown)
+}
+
+// gateText is the error of --fail-on flag for the reasons why, or "" without any.
+func gateText(flag string, why []string) string {
+	if len(why) == 0 {
+		return ""
+	}
+	return "--fail-on " + flag + ": " + strings.Join(why, "; ")
+}
+
+// unreadText says which base images are missing from the findings.
+func unreadText(refs []string) string {
+	return "could not read " + display.Plural(len(refs), "base images") + ": " + strings.Join(refs, ", ")
 }
 
 // writeStderr prints a result line after a table on stdout.

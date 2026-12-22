@@ -68,6 +68,11 @@ name has no registry and no tag, because vsec does not look it up
 401 both for a private image and for one it does not have, so it counts as
 unread.
 
+A base image from a variable without a default (`FROM ${BASE_IMAGE}`) counts as
+unread when B uses it in more files than A, because a branch could otherwise
+hide an image behind it. One that A has too does not count: a repository whose
+build always gives the argument could never pass.
+
 ## Both sides on the same data
 
 Findings are never stored. A scan keeps each target's SBOM when the target

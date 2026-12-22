@@ -58,8 +58,8 @@ FILE.html as the page, FILE.tsv as TSV.
 
 The exit status is 0 also when B added vulnerabilities; --fail-on new makes
 it 1 then, as a check on a pull request needs, and also when a base image of
-either side could not be read, because the comparison then misses its
-vulnerabilities.`,
+either side could not be read, or B newly takes one from a variable without a
+default, because the comparison then misses its vulnerabilities.`,
 		Example: `  vsec diff --base main                              # this branch against where it left main
   vsec diff --base origin/main --fail-on new         # in CI: fail when the branch adds one
   vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
@@ -203,9 +203,7 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 		if len(unread) > 0 {
 			why = append(why, unreadText(unread))
 		}
-		if len(why) > 0 {
-			gate = "--fail-on new: " + strings.Join(why, "; ")
-		}
+		gate = gateText("new", why)
 	}
 	perr := printDiffMain(d, diff, names, snapshot, o.format, failures, unread, !allSaved(saved), gate, write)
 	// The summary is written also when the page or a file could not be,
@@ -228,16 +226,22 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 }
 
 // unreadBases names the base images that could not be read on either side,
-// each once.
+// each once, and those B takes from a variable without a default in more files
+// than A does. One that A has too is left out: a build argument that is always
+// given would otherwise fail every check of its repository.
 func unreadBases(outs [2]*scan.Outcome) []string {
 	refs := slices.Concat(outs[0].UnreadBases, outs[1].UnreadBases)
+	uses := map[string]int{}
+	for _, ref := range outs[0].UnresolvedBases {
+		uses[ref]++
+	}
+	for _, ref := range outs[1].UnresolvedBases {
+		if uses[ref]--; uses[ref] < 0 {
+			refs = append(refs, ref+" (a variable without a default)")
+		}
+	}
 	slices.Sort(refs)
 	return slices.Compact(refs)
-}
-
-// unreadText says that the base images refs are missing from a comparison.
-func unreadText(refs []string) string {
-	return "could not read " + display.Plural(len(refs), "base images") + ": " + strings.Join(refs, ", ")
 }
 
 // printDiffMain prints a comparison to stdout in the format of --format, as
