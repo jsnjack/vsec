@@ -74,9 +74,28 @@ func (d *Data) lowestStable(ctx context.Context, f findings.Finding, pre []strin
 		return "", nil
 	}
 	versions = releases.From(f.Ecosystem, versions, first)
-	if len(versions) == 0 {
-		return "", nil
+	return inBatches(versions, func(batch []string) (string, error) { return d.firstUnaffected(ctx, f, batch) })
+}
+
+// inBatches gives find the versions a few at a time, twice as many after each
+// batch, until it returns one. The lowest version is nearly always the one,
+// and matching all of a package with many advisories, such as Django, took up
+// to 20 seconds.
+func inBatches(versions []string, find func([]string) (string, error)) (string, error) {
+	for size := 1; len(versions) > 0; size *= 2 {
+		batch := versions[:min(size, len(versions))]
+		v, err := find(batch)
+		if v != "" || err != nil {
+			return v, err
+		}
+		versions = versions[len(batch):]
 	}
+	return "", nil
+}
+
+// firstUnaffected returns the first of the versions of f's package that f's
+// vulnerability does not affect, or "".
+func (d *Data) firstUnaffected(ctx context.Context, f findings.Finding, versions []string) (string, error) {
 	pkgs := make([]inventory.Package, len(versions))
 	for i, v := range versions {
 		pkgs[i] = inventory.Package{Ecosystem: f.Ecosystem, Name: f.Package, Version: v}

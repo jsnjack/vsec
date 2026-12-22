@@ -3,6 +3,8 @@ package scan
 import (
 	"context"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -75,5 +77,30 @@ func TestStableFixes(t *testing.T) {
 				t.Errorf("fixed in %q, want %q", list[0].FixedIn, c.want)
 			}
 		})
+	}
+}
+
+// The lowest fix is found without matching the versions far above it, and a
+// fix in any place, also the last, is found.
+func TestInBatches(t *testing.T) {
+	var versions []string
+	for i := range 100 {
+		versions = append(versions, "1."+strconv.Itoa(i))
+	}
+	for _, c := range []struct {
+		want  string
+		given int // versions find was given
+	}{{"1.0", 1}, {"1.1", 3}, {"1.2", 3}, {"1.3", 7}, {"1.99", 100}, {"", 100}} {
+		var given []string
+		got, err := inBatches(versions, func(batch []string) (string, error) {
+			given = append(given, batch...)
+			if slices.Contains(batch, c.want) {
+				return c.want, nil
+			}
+			return "", nil
+		})
+		if err != nil || got != c.want || !slices.Equal(given, versions[:c.given]) {
+			t.Errorf("fix %q: got %q, %v after %d versions, want %d in order", c.want, got, err, len(given), c.given)
+		}
 	}
 }
