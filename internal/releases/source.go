@@ -293,9 +293,10 @@ func (s *Source) ask(ctx context.Context, k key) ([]string, error) {
 	return stable, nil
 }
 
-// get reads address with read. Connection errors, 429 and 5xx answers are
-// tried again; any other refusal means that the index does not offer the
-// package, and read is not called.
+// get reads address with read. Connection errors, 408, 429 and 5xx answers are
+// tried again. Only 404 and 410 mean that the index does not have the package,
+// and read is then not called; any other answer is an error, because it says
+// nothing about the versions there are.
 func (s *Source) get(ctx context.Context, address, accept string, read func(io.Reader) error) error {
 	wait := s.retryWait
 	var last error
@@ -330,17 +331,20 @@ func (s *Source) get(ctx context.Context, address, accept string, read func(io.R
 			if err = read(io.LimitReader(resp.Body, maxBody)); err != nil {
 				again, err = true, fmt.Errorf("read %s: %w", address, err)
 			}
-		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		case resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 			if n, convErr := strconv.Atoi(resp.Header.Get("Retry-After")); convErr == nil && n > 0 {
 				wait = min(time.Duration(n)*time.Second, time.Minute)
 			}
 			again, err = true, fmt.Errorf("GET %s: %s", address, resp.Status)
+		default:
+			err = fmt.Errorf("GET %s: %s", address, resp.Status)
 		}
 		if closeErr := resp.Body.Close(); closeErr != nil {
 			slog.Log(ctx, diagnostics.TraceLevel, "close response", "url", address, "error", closeErr)
 		}
 		if !again {
-			return nil
+			return err
 		}
 		last = err
 	}

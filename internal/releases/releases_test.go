@@ -2,6 +2,7 @@ package releases
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -169,5 +171,78 @@ func TestSync(t *testing.T) {
 	}
 	if want := []string{"/@acme%2Fui", "/pypi/gone/json"}; !reflect.DeepEqual(x.take(), want) {
 		t.Errorf("a day later the sync asked about others than those without a stable fix, %q", want)
+	}
+}
+
+// serve starts a source over one npm package per name, whose index is h, with
+// the stable version 1.0.0 stored for each a month and a day ago.
+func serve(t *testing.T, h http.HandlerFunc, names ...string) (*Source, *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "vsec.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	var fixes []Fix
+	for _, n := range names {
+		fixes = append(fixes, Fix{"npm", n, []string{"1.0.0-rc.1"}})
+	}
+	s := NewSource(st.DB(), URLs{NPM: srv.URL}, func(context.Context) ([]Fix, error) { return fixes, nil })
+	s.retryWait = time.Millisecond
+	now := time.Now()
+	s.now = func() time.Time { return now.Add(-settledAge - 24*time.Hour) }
+	for _, n := range names {
+		if err := s.save(ctx, key{"npm", n}, []string{"1.0.0"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.now = func() time.Time { return now }
+	return s, st
+}
+
+// Only 404 and 410 say that an index does not have a package. Any other
+// refusal is an error and keeps the versions stored before.
+func TestSyncKeepsVersionsOnRefusal(t *testing.T) {
+	for _, c := range []struct {
+		status  int
+		gone    bool
+		wantAsk int
+	}{
+		{http.StatusNotFound, true, 1},
+		{http.StatusGone, true, 1},
+		{http.StatusBadRequest, false, 1},
+		{http.StatusUnauthorized, false, 1},
+		{http.StatusForbidden, false, 1},
+		{http.StatusRequestTimeout, false, attempts},
+		{http.StatusUnavailableForLegalReasons, false, 1},
+	} {
+		t.Run(fmt.Sprint(c.status), func(t *testing.T) {
+			var asked atomic.Int32
+			s, st := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				asked.Add(1)
+				w.WriteHeader(c.status)
+			}, "widget")
+			_, err := s.Sync(context.Background(), display.New(io.Discard).Task(s.ID(), s.Label()))
+			if (err == nil) != c.gone {
+				t.Errorf("Sync error = %v, want one = %v", err, !c.gone)
+			}
+			want := []string{"1.0.0"}
+			if c.gone {
+				want = []string{}
+			}
+			if got, err := Stable(context.Background(), st.DB(), "npm", "widget"); err != nil || !slices.Equal(got, want) {
+				t.Errorf("stored versions = %q, %v; want %q", got, err, want)
+			}
+			if n := int(asked.Load()); n != c.wantAsk {
+				t.Errorf("asked %d times, want %d", n, c.wantAsk)
+			}
+		})
 	}
 }

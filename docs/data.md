@@ -194,8 +194,9 @@ needs no network.
 - It runs after the Grype database of the same update is installed, whose
   advisories say which packages to ask about.
 - A package without a stable fix is asked again when its answer is 20 hours
-  old, any other after 30 days. A package the index does not have has no
-  stable versions.
+  old, any other after 30 days. A package the index does not have (404 or 410)
+  has no stable versions. Any other refusal, such as 401, 403 or 451, is an
+  error and keeps the versions stored before.
 - Versions withdrawn from PyPI (yanked) and releases without files are left
   out. Go retractions are not read.
 - Private registries are not asked: the packages are those of public
