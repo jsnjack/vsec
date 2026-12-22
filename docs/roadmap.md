@@ -6,6 +6,7 @@ documents describe how they fit; this list keeps them in one place.
 | Command or flag | Purpose |
 |---|---|
 | `report --format csv\|openvex` | CSV and VEX statements |
+| GitHub advisories as a source | Those newer than Grype's daily build ([design](design/github-advisories.md)) |
 | `report --as-of DATE` | What was known about a release on a date |
 | `report --shipped` | Only findings in what ships |
 | `explain` over time | When each release gained and lost a vulnerability, from the findings history ([explain.md](explain.md)) |
