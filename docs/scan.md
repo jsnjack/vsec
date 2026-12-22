@@ -117,7 +117,9 @@ socket or Docker API access is needed. Local images are never saved.
   `ARG` defaults and build stages resolved, and the `image:` keys of services
   that are not built. Every base image is pulled from its registry, catalogued
   and matched, in parallel with the source, and saved by digest like any
-  registry image ([What is saved](#what-is-saved)).
+  registry image ([What is saved](#what-is-saved)). A scan of `REPO@REF` does
+  not read them, except as the side of a `vsec diff` with a directory
+  ([diff.md](diff.md#both-sides-read-the-same-way)).
   - A name without a registry or tag (`FROM app-base`) is taken to be built by
     another Containerfile and skipped. A name with a tag but no registry
     (`FROM app-base:1`) is looked up on Docker Hub; if it is not there, the

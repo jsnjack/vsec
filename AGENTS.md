@@ -149,9 +149,7 @@ vsec reads the logins `podman login` and `docker login` already saved.
 
 ## Design Decisions
 
-- Every new command or flag needs a real use first. `diff` came because
-  comparing two releases took two TSVs and `comm`, `explain` because a
-  report's missing row does not say why.
+- Every new command or flag needs a real use first.
 - `scan` decides each target's kind by seven fixed rules from what was typed
   alone ([docs/scan.md](docs/scan.md#targets)): no config, no git, no
   registry, so a target means the same in every directory, on every machine
@@ -237,6 +235,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   now. A stored list of findings is out of date the next day, and a diff of
   two stored lists counted CVEs published between the scans as new in the
   later release; the findings history keeps first and last seen.
+- `diff` reads both sides alike: beside a directory, `REPO@REF`'s base images
+  too (`scan.Comparison`), each resolved once.
 - `diff` matches a vulnerability by package and any id the two sides share
   (aliases, the golang/vulndb issue; for distribution packages the CVEs, not
   the per-release advisory), whatever the version, and

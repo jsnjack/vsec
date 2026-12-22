@@ -120,13 +120,18 @@ func sbomFields(m *inventory.Manifest, from string) []any {
 
 // Run scans one target.
 func Run(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, error) {
+	return run(ctx, env, d, t, nil)
+}
+
+// run scans one target, as a side of c unless c is nil.
+func run(ctx context.Context, env *Env, d *Data, t target.Target, c *Comparison) (*Outcome, error) {
 	var out *Outcome
 	var err error
 	switch t.Kind {
 	case target.Directory:
-		out, err = scanDirectory(ctx, env, d, t.Input)
+		out, err = scanDirectory(ctx, env, d, t.Input, c)
 	case target.Repo:
-		out, err = scanRepo(ctx, env, d, t)
+		out, err = scanRepo(ctx, env, d, t, c)
 	case target.Images:
 		out, err = scanImages(ctx, env, d, t)
 	case target.Image:
@@ -290,7 +295,7 @@ func parallel(ctx context.Context, n int, fn func(int) error) error {
 
 // scanDirectory scans a directory. The top of a git work tree with nothing to
 // commit, of a known product, is saved as a commit's source inventory.
-func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome, error) {
+func scanDirectory(ctx context.Context, env *Env, d *Data, dir string, c *Comparison) (*Outcome, error) {
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = resolved
 	}
@@ -351,32 +356,15 @@ func scanDirectory(ctx context.Context, env *Env, d *Data, dir string) (*Outcome
 	} else {
 		out.Details = append(out.Details, "not a git repository")
 	}
-	found := discover.Find(dir, t.files)
-	bases := baseImages(found)
-	// Base images download while the source is catalogued.
-	var images []*inventory.Manifest
-	imagesDone := make(chan struct{})
-	go func() {
-		defer close(imagesDone)
-		images = fetchBaseImages(ctx, env, bases, out)
-	}()
+	images := startBaseImages(ctx, env, discover.Find(dir, t.files), out, c)
 	units, manifests, pkgs, err := sourceUnit(ctx, env, d, dir, t, product, commit, out)
-	<-imagesDone
+	bases := images.wait()
 	if err != nil {
 		return nil, err
 	}
-	for _, b := range bases {
-		if b.Manifest == nil {
-			continue
-		}
-		if u, err := unitFromManifest(b.Manifest); err == nil {
-			b.Packages = len(u.Packages)
-		}
-	}
 	out.Roots = []report.Root{{Location: "source", Kind: inventory.KindSource, Read: tildePath(dir), Skipped: shownPaths(dir, t.exclude)}}
-	out.Files = describeFiles(found, pkgs, bases)
-	out.Packages = installedOf("source", inventory.KindSource, pkgs)
-	return out, matchAll(ctx, env, d, units, append(manifests, images...), out)
+	images.describe(pkgs, out)
+	return out, matchAll(ctx, env, d, units, append(manifests, bases...), out)
 }
 
 // sourceUnit takes the source inventory of dir, or finds it already stored, and

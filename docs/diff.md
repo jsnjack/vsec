@@ -75,6 +75,28 @@ Stored results were considered and dropped: a stored list of findings is out
 of date the day after, and comparing two stored lists mixes the data's
 changes into the product's.
 
+## Both sides read the same way
+
+`vsec .` reads the base images that Containerfiles and compose files pull, and
+`vsec REPO@REF` reads lockfiles only. When `diff` compares a repository at a
+ref with a directory, as `--base` does, it reads the repository's base images
+too. Otherwise every vulnerability of a base image would be new in B on a
+branch that changed nothing.
+
+- **They are read, not left out of B**, because a branch that changes a `FROM`
+  line changes what the product ships: the old image's vulnerabilities are
+  fixed and the new one's are new.
+- **Each image reference is resolved once for both sides.** A tag such as
+  `:44` that moves while `diff` runs names the same digest in A and B, so a
+  rebuilt base image is never a difference. The base image is the one the tag
+  names now, not the one it named when A was committed.
+- **A base image the registry refuses** is a warning and missing on both sides
+  that name it. When only one side names it, its vulnerabilities are missing
+  there, so read the warning before the counts.
+- Two repositories (`diff REPO@A REPO@B`) are both read without base images,
+  so a changed `FROM` line does not show there: compare with a directory, or
+  compare the built images.
+
 ## What it prints
 
 ```

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jsnjack/vsec/internal/config"
 	"github.com/jsnjack/vsec/internal/datasync"
+	"github.com/jsnjack/vsec/internal/discover"
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/gitrepo"
 	"github.com/jsnjack/vsec/internal/inventory"
@@ -24,7 +25,14 @@ type fetchedRepo struct {
 	dir    string // the cache clone
 	url    string // what it was fetched from
 	commit string
-	kind   string // gitrepo.RefTag, RefBranch or RefCommit
+	kind   string          // gitrepo.RefTag, RefBranch or RefCommit
+	files  *exportedCommit // the commit's files while a scan needs them, or nil
+}
+
+// exportedCommit is a commit exported into a directory of this scan's own.
+type exportedCommit struct {
+	dir  string
+	tree tree
 }
 
 // what says what was fetched: "tag v1.4.2 at 86001d6".
@@ -173,9 +181,36 @@ func fetchAddress(origin string) string {
 	return config.NormalizeRemote(origin)
 }
 
+// export writes the commit's files with git archive into a directory of this
+// scan's own, which removeExport deletes.
+func (r *fetchedRepo) export(ctx context.Context) (err error) {
+	dir, err := os.MkdirTemp("", "vsec-src-")
+	if err != nil {
+		return fmt.Errorf("create source directory: %w", err)
+	}
+	r.files = &exportedCommit{dir: dir}
+	defer func() {
+		if err != nil {
+			r.removeExport()
+		}
+	}()
+	if err = r.read(func() error { return gitrepo.Archive(ctx, r.dir, r.commit, dir) }); err != nil {
+		return err
+	}
+	r.files.tree, err = exportTree(dir)
+	return err
+}
+
+func (r *fetchedRepo) removeExport() {
+	if err := os.RemoveAll(r.files.dir); err != nil {
+		traceErr("remove source tree", err)
+	}
+	r.files = nil
+}
+
 // inventory returns the source inventory of the fetched commit under the
-// product, taken from git archive into a directory of this scan's own unless
-// the archive holds it already.
+// product, taken from its exported files, exported here when the caller has
+// not, unless the archive holds it already.
 func (r *fetchedRepo) inventory(ctx context.Context, env *Env, d *Data, product config.Product, out *Outcome) (*inventory.Manifest, error) {
 	task := env.Display.Task("source", "Source")
 	m, err := env.Archive.Source(product.Name, r.commit)
@@ -187,27 +222,15 @@ func (r *fetchedRepo) inventory(ctx context.Context, env *Env, d *Data, product 
 		task.Done(archivedText(m)+" · commit "+r.commit[:7], append([]any{"commit", r.commit}, sbomFields(m, report.SBOMArchive)...)...)
 		return m, nil
 	}
-	task.Status("git archive")
-	dir, err := os.MkdirTemp("", "vsec-src-")
-	if err != nil {
-		task.Fail(err, "")
-		return nil, fmt.Errorf("create source directory: %w", err)
-	}
-	defer func() {
-		if err := os.RemoveAll(dir); err != nil {
-			traceErr("remove source tree", err)
+	if r.files == nil {
+		task.Status("git archive")
+		if err := r.export(ctx); err != nil {
+			task.Fail(err, "")
+			return nil, err
 		}
-	}()
-	if err := r.read(func() error { return gitrepo.Archive(ctx, r.dir, r.commit, dir) }); err != nil {
-		task.Fail(err, "")
-		return nil, err
+		defer r.removeExport()
 	}
-	t, err := exportTree(dir)
-	if err != nil {
-		task.Fail(err, "")
-		return nil, err
-	}
-	src, err := takeSource(ctx, env, d, dir, t, product, task)
+	src, err := takeSource(ctx, env, d, r.files.dir, r.files.tree, product, task)
 	if err != nil {
 		task.Fail(err, fixOf(err))
 		return nil, err
@@ -224,8 +247,10 @@ func (r *fetchedRepo) inventory(ctx context.Context, env *Env, d *Data, product 
 
 // scanRepo scans a repository at a ref: the lockfiles, requirements and Go
 // modules of that commit, fetched into vsec's cache. It is saved as the
-// product's commit, not as a release: only --as makes a release.
-func scanRepo(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome, error) {
+// product's commit, not as a release: only --as makes a release. As a side of
+// c compared with a directory, the base images its files pull are read and
+// reported as the directory's are.
+func scanRepo(ctx context.Context, env *Env, d *Data, t target.Target, c *Comparison) (*Outcome, error) {
 	r, err := fetchRepo(ctx, env, t)
 	if err != nil {
 		return nil, err
@@ -235,16 +260,37 @@ func scanRepo(ctx context.Context, env *Env, d *Data, t target.Target) (*Outcome
 		return nil, err
 	}
 	out := &Outcome{Title: product.Name + " " + t.Ref, Unit: "locations", Saved: true, Policy: product.Policy, ListFiles: true}
+	var images *baseReading
+	if c.readsRepoBases() {
+		// Exported also when the source's inventory is in the archive, which
+		// does not hold the Containerfiles.
+		if err := r.export(ctx); err != nil {
+			return nil, err
+		}
+		defer r.removeExport()
+		images = startBaseImages(ctx, env, discover.Find(r.files.dir, r.files.tree.files), out, c)
+	}
 	m, err := r.inventory(ctx, env, d, product, out)
+	manifests := []*inventory.Manifest{m}
+	if images != nil {
+		manifests = append(manifests, images.wait()...)
+	}
 	if err != nil {
 		return nil, err
+	}
+	if images != nil {
+		u, err := unitFromManifest(m)
+		if err != nil {
+			return nil, err
+		}
+		images.describe(u.Packages, out)
 	}
 	if r.kind == gitrepo.RefCommit {
 		out.Details = append(out.Details, "commit "+r.commit[:7])
 	} else {
 		out.Details = append(out.Details, r.kind+" "+t.Ref, "commit "+r.commit[:7])
 	}
-	return out, matchSaved(ctx, env, d, []*inventory.Manifest{m}, out)
+	return out, matchSaved(ctx, env, d, manifests, out)
 }
 
 // scanImages scans every image an image pattern finds, as one report; each is

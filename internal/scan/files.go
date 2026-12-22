@@ -48,11 +48,51 @@ func baseImages(found []discover.File) []*baseImage {
 	return out
 }
 
+// baseReading is the reading of the base images a source tree's files pull,
+// which runs while the source is catalogued.
+type baseReading struct {
+	found     []discover.File
+	bases     []*baseImage
+	manifests []*inventory.Manifest
+	done      chan struct{}
+}
+
+// startBaseImages starts reading the base images the found files pull.
+func startBaseImages(ctx context.Context, env *Env, found []discover.File, out *Outcome, c *Comparison) *baseReading {
+	r := &baseReading{found: found, bases: baseImages(found), done: make(chan struct{})}
+	go func() {
+		defer close(r.done)
+		r.manifests = fetchBaseImages(ctx, env, r.bases, out, c)
+	}()
+	return r
+}
+
+// wait returns the inventories of the images that could be read.
+func (r *baseReading) wait() []*inventory.Manifest {
+	<-r.done
+	return r.manifests
+}
+
+// describe records in out the files the scan found and pkgs, the packages of
+// the source, for the report. The images must have been waited for.
+func (r *baseReading) describe(pkgs []inventory.Package, out *Outcome) {
+	for _, b := range r.bases {
+		if b.Manifest == nil {
+			continue
+		}
+		if u, err := unitFromManifest(b.Manifest); err == nil {
+			b.Packages = len(u.Packages)
+		}
+	}
+	out.Files = describeFiles(r.found, pkgs, r.bases)
+	out.Packages = installedOf("source", inventory.KindSource, pkgs)
+}
+
 // fetchBaseImages reads the base images from their registries in parallel, each
 // with its own display line, and saves their inventories by digest like any
 // registry image. An image that cannot be read is a warning, not a failure: the
 // files that name it may be built with other arguments.
-func fetchBaseImages(ctx context.Context, env *Env, bases []*baseImage, out *Outcome) []*inventory.Manifest {
+func fetchBaseImages(ctx context.Context, env *Env, bases []*baseImage, out *Outcome, c *Comparison) []*inventory.Manifest {
 	if env.Registry == nil {
 		return nil
 	}
@@ -60,7 +100,7 @@ func fetchBaseImages(ctx context.Context, env *Env, bases []*baseImage, out *Out
 		b := bases[i]
 		label := shortRef(b.Ref)
 		task := env.Display.Task("base:"+b.Ref, label)
-		m, stored, err := fetchImage(ctx, env, b.Ref, b.Ref, task)
+		m, stored, err := c.baseImage(ctx, env, b.Ref, task)
 		if err != nil {
 			b.Err = err
 			if localName(b.Ref) && errors.Is(err, registry.ErrNotFound) {

@@ -39,7 +39,8 @@ but read from the clone, which needs no network or login.
 
 Both are matched now against the same, newest vulnerability data, so every
 difference is in what the targets contain, not in what was known when each
-was scanned. Findings are never stored: an SBOM saved by an earlier scan is
+was scanned. A repository compared with a directory is read as the directory
+is, with the base images its Containerfiles pull. Findings are never stored: an SBOM saved by an earlier scan is
 read from the archive, and anything else is read now.
 
 A vulnerability is matched by its id and package, whatever the package's
@@ -124,10 +125,11 @@ func runDiff(ctx context.Context, args []string, base string, o output) error {
 	defer closeData(data)
 	// The sides are scanned one after the other: both name their images
 	// alike, and their lines would mix.
+	sides := scan.NewComparison(targets[0], targets[1])
 	var outs [2]*scan.Outcome
 	for i, t := range targets {
 		announceSide(d, "AB"[i:i+1], t.Input)
-		if outs[i], err = scan.Run(ctx, env, data, t); err != nil {
+		if outs[i], err = sides.Run(ctx, env, data, t); err != nil {
 			return fail(d, "Diff", err)
 		}
 	}
