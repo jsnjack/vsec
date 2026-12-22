@@ -37,6 +37,13 @@ type Source interface {
 	Sync(ctx context.Context, p Progress) (Result, error)
 }
 
+// Optional is a Source that matching can do without. When it fails, Run warns
+// and does not fail.
+type Optional interface {
+	Source
+	Optional()
+}
+
 // FixError carries the command or step that fixes an error.
 type FixError struct {
 	Err error
@@ -67,15 +74,16 @@ func FixOf(err error) string {
 type Summary struct {
 	Snapshot *store.Snapshot
 	Changed  int
-	Failed   int
+	Failed   int // sources that failed, without the optional ones
+	Warned   int // optional sources that failed
 	Sources  int
 	Elapsed  time.Duration
 }
 
 // Run syncs every source in parallel, each on its own display line, and records a
 // snapshot that keeps the previous state of every source that failed. It returns
-// an error when any source failed or the run was cancelled; the snapshot is still
-// written.
+// an error when the run was cancelled or any source failed that is not Optional;
+// the snapshot is still written.
 func Run(ctx context.Context, st *store.Store, sources []Source, disp *display.Display, version string) (Summary, error) {
 	started := time.Now()
 	previous, err := st.LatestSnapshot(ctx)
@@ -84,6 +92,7 @@ func Run(ctx context.Context, st *store.Store, sources []Source, disp *display.D
 	}
 	states := make([]store.SourceState, len(sources))
 	errs := make([]error, len(sources))
+	warned := make([]bool, len(sources))
 	var wg sync.WaitGroup
 	for i, src := range sources {
 		wg.Add(1)
@@ -93,8 +102,13 @@ func Run(ctx context.Context, st *store.Store, sources []Source, disp *display.D
 			checked := time.Now()
 			res, err := src.Sync(ctx, task)
 			if err != nil {
-				errs[i] = fmt.Errorf("%s: %w", src.Label(), err)
-				task.Fail(err, FixOf(err))
+				if _, optional := src.(Optional); optional && ctx.Err() == nil {
+					warned[i] = true
+					task.Warn(err.Error(), FixOf(err))
+				} else {
+					errs[i] = fmt.Errorf("%s: %w", src.Label(), err)
+					task.Fail(err, FixOf(err))
+				}
 				// The last successful check stays, and a source that never had one
 				// stays unchecked, so scans still say it was never updated.
 				var state store.SourceState
@@ -118,6 +132,9 @@ func Run(ctx context.Context, st *store.Store, sources []Source, disp *display.D
 	for i := range states {
 		if errs[i] != nil {
 			sum.Failed++
+		}
+		if warned[i] {
+			sum.Warned++
 		}
 		if states[i].Changed && errs[i] == nil {
 			sum.Changed++

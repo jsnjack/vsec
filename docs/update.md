@@ -113,6 +113,9 @@ update took; without a terminal they are `task=` lines before the scan's, and
   `Retry-After` is honoured. A 429 pauses every request of the Bodhi pool for
   that wait, not only the one that got it. A request that fails after its
   retries fails its source, not the run.
+- A source that fails makes `vsec update` exit with status 1, except the
+  package releases, which matching can do without (`datasync.Optional`): they
+  end with `warning`, and so does the result line, with `warnings=1`.
 - Ctrl-C cancels every source. Pages and entries already written are kept, so
   the next run resumes where this one stopped.
 
@@ -198,7 +201,7 @@ ok task=govulndb entries=4890 changed=true duration=2.1s
 ok task=fedora-trackers open=275 components=201 changed=true duration=4.9s
 ok task=package-releases packages=367 asked=0 no_stable_fix=95 changed=false duration=4.9s
 ok task=fedora-44 updates=58 security=9 cves=21 testing=39 changed=true duration=12s
-result=ok sources=6 changed=4 failed=0 duration=13s snapshot=2026-12-08T12:40:00Z
+result=ok sources=6 changed=4 failed=0 warnings=0 duration=13s snapshot=2026-12-08T12:40:00Z
 ```
 
 The first sync of a Fedora release reads its whole Bodhi history

@@ -29,6 +29,11 @@ func (f fakeSource) Sync(context.Context, Progress) (Result, error) {
 	return f.res, f.err
 }
 
+// optionalSource is a fakeSource that matching can do without.
+type optionalSource struct{ fakeSource }
+
+func (optionalSource) Optional() {}
+
 var (
 	lastRun  = time.Date(2026, 12, 7, 6, 0, 0, 0, time.UTC)
 	lastData = time.Date(2026, 12, 7, 1, 30, 0, 0, time.UTC)
@@ -142,6 +147,38 @@ func TestRunRecordsEachSource(t *testing.T) {
 			}
 			if *got != c.want {
 				t.Errorf("state = %+v, want %+v", *got, c.want)
+			}
+		})
+	}
+}
+
+// A source that matching can do without only warns when it fails, and the
+// snapshot keeps its previous state with the error; any other still fails the
+// run beside it.
+func TestRunOptionalSourceFails(t *testing.T) {
+	outage := errors.New("503 Service Unavailable")
+	for _, c := range []struct {
+		name       string
+		grypeErr   error
+		wantFailed int
+	}{
+		{"alone", nil, 0},
+		{"beside a failed source", errors.New("bad checksum"), 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st := testStore(t)
+			recordPrevious(t, st, store.SourceState{Name: "package-releases", CheckedAt: lastRun, DataTime: lastData, Version: "v1"})
+			sum, err := run(t, context.Background(), st, fakeSource{id: "grype-db", res: Result{Version: "g2"}, err: c.grypeErr},
+				optionalSource{fakeSource{id: "package-releases", err: outage}})
+			if (err != nil) != (c.wantFailed > 0) || errors.Is(err, outage) {
+				t.Errorf("Run error = %v, want only that of the other source: %v", err, c.grypeErr)
+			}
+			if sum.Failed != c.wantFailed || sum.Warned != 1 {
+				t.Errorf("summary = %+v, want %d failed and 1 warned", sum, c.wantFailed)
+			}
+			want := store.SourceState{Name: "package-releases", CheckedAt: lastRun, DataTime: lastData, Version: "v1", Error: outage.Error()}
+			if got := sum.Snapshot.Source("package-releases"); got == nil || *got != want {
+				t.Errorf("state = %+v, want %+v", got, want)
 			}
 		})
 	}

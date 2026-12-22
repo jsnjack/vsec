@@ -130,8 +130,8 @@ release ([docs/scan.md](docs/scan.md#releases)).
 `vsec` without a command is `vsec scan`, with the same targets and flags.
 
 Exit status: 0 on success, also with open findings; 1 on any error, including
-stale data, a data source that failed to update, an image that could not be
-read and an inventory that could not be taken whole, with
+stale data, a failed source (package releases only warn), an unread
+image and an inventory not taken whole, with
 `--fail-on fixable` while anything is fixable, and with `--fail-on new` when
 B added one. Without a terminal or in CI, output is logfmt on stderr, TSV on stdout
 and a Markdown summary in `$WAKE_SUMMARY` ([docs/ci.md](docs/ci.md)).

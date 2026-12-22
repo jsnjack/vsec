@@ -127,7 +127,7 @@ func refreshData(ctx context.Context, env *scan.Env, d *display.Display) error {
 	}
 	task.Status("updating: " + why)
 	sum, err := updateData(ctx, env, d)
-	fields := []any{"reason", why, "sources", sum.Sources, "changed", sum.Changed, "failed", sum.Failed}
+	fields := []any{"reason", why, "sources", sum.Sources, "changed", sum.Changed, "failed", sum.Failed, "warnings", sum.Warned}
 	switch {
 	case ctx.Err() != nil:
 		task.Fail(ctx.Err(), "")

@@ -201,9 +201,11 @@ needs no network.
   out. Go retractions are not read.
 - Private registries are not asked: the packages are those of public
   advisories.
-- When an index does not answer, the source fails and keeps its answers. It
-  never stops a scan, however old it is, because it only chooses which
-  version to name.
+- When an index does not answer, the source keeps its answers and `vsec
+  update` warns, but does not fail: the source only chooses which version to
+  name. For the same reason it never stops a scan, however old it is. After 5
+  packages in a row that an index did not answer, the rest of its packages are
+  not asked in that run.
 
 ## Freshness
 

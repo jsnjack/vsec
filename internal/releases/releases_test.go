@@ -246,3 +246,35 @@ func TestSyncKeepsVersionsOnRefusal(t *testing.T) {
 		})
 	}
 }
+
+// An index that is down is given up after a few packages, so an outage does
+// not hold up vsec update; one that refuses packages is asked about them all.
+func TestSyncGivesUpOnOutage(t *testing.T) {
+	names := make([]string, 200)
+	for i := range names {
+		names[i] = fmt.Sprintf("widget-%d", i)
+	}
+	for _, c := range []struct {
+		name     string
+		status   int
+		min, max int // requests
+	}{
+		{"down", http.StatusServiceUnavailable, outageAfter * attempts, (outageAfter + workers) * attempts},
+		{"refusing", http.StatusForbidden, len(names), len(names)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var asked atomic.Int32
+			s, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				asked.Add(1)
+				w.WriteHeader(c.status)
+			}, names...)
+			_, err := s.Sync(context.Background(), display.New(io.Discard).Task(s.ID(), s.Label()))
+			if err == nil || !strings.Contains(err.Error(), "200 of 200 packages could not be read, first: GET ") {
+				t.Errorf("Sync error = %v, want all packages and the first answer", err)
+			}
+			if n := int(asked.Load()); n < c.min || n > c.max {
+				t.Errorf("%d requests, want %d to %d", n, c.min, c.max)
+			}
+		})
+	}
+}

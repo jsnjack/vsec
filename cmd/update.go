@@ -35,7 +35,7 @@ func updateCommand() *cobra.Command {
 			defer unlock()
 			sum, err := updateData(ctx, env, d)
 			elapsed := display.Duration(sum.Elapsed)
-			fields := []any{"sources", sum.Sources, "changed", sum.Changed, "failed", sum.Failed, "duration", elapsed}
+			fields := []any{"sources", sum.Sources, "changed", sum.Changed, "failed", sum.Failed, "warnings", sum.Warned, "duration", elapsed}
 			switch {
 			case ctx.Err() != nil:
 				finish(d, display.Cancelled, fmt.Sprintf("Update cancelled after %s; run vsec update again to resume", elapsed), append(fields, "error", "cancelled")...)
@@ -48,7 +48,11 @@ func updateCommand() *cobra.Command {
 					append(fields, "snapshot", sum.Snapshot.Time)...)
 				return ErrReported
 			}
-			finish(d, display.OK, fmt.Sprintf("Updated in %s · snapshot %s · %d of %d sources changed", elapsed, snapshotTime(sum.Snapshot), sum.Changed, sum.Sources),
+			mark, text := display.OK, fmt.Sprintf("Updated in %s · snapshot %s · %d of %d sources changed", elapsed, snapshotTime(sum.Snapshot), sum.Changed, sum.Sources)
+			if sum.Warned > 0 {
+				mark, text = display.Warning, text+fmt.Sprintf(" · %d not refreshed", sum.Warned)
+			}
+			finish(d, mark, text,
 				append(fields, "snapshot", sum.Snapshot.Time)...)
 			return nil
 		},

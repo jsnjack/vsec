@@ -30,6 +30,10 @@ import (
 const (
 	workers  = 8
 	attempts = 3
+	// outageAfter is how many packages in a row an index may leave unanswered,
+	// each after its attempts, before the rest are not asked: an index that is
+	// down would otherwise hold up vsec update for minutes.
+	outageAfter = 5
 	// maxBody bounds one answer; npm's for a package with thousands of
 	// canary versions is a few megabytes.
 	maxBody = 64 << 20
@@ -86,6 +90,10 @@ type stored struct {
 	stable  []string
 	checked time.Time
 }
+
+// Optional implements datasync.Optional: the versions only choose which fix to
+// name, and matching keeps the advisory's own without them.
+func (s *Source) Optional() {}
 
 // Sync asks the indexes about the packages that are new, those without a
 // stable fix since waitingAge, and the others since settledAge. Each answer is
@@ -168,25 +176,51 @@ func (s *Source) due(have map[key]stored, k key, pre []string) bool {
 	return s.now().Sub(h.checked) > maxAge
 }
 
-// askAll asks about the packages, several at a time. An index that does not
-// answer fails the source; the other packages are asked all the same.
+// errOutage marks a package that was not asked about, because its index left
+// outageAfter others in a row unanswered.
+var errOutage = errors.New("not asked: the index does not answer")
+
+// unanswered marks an error of an index that cannot be reached or is
+// overloaded, unlike one that refuses a single package.
+type unanswered struct{ error }
+
+func (u unanswered) Unwrap() error { return u.error }
+
+// askAll asks about the packages, several at a time. A package that could not
+// be read fails the source and keeps its stored versions; the others are asked
+// all the same, until their index stops answering.
 func (s *Source) askAll(ctx context.Context, p datasync.Progress, due []key) error {
 	jobs := make(chan key)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var first error
 	failed, done := 0, 0
+	silent := map[string]int{} // ecosystem → packages its index left unanswered in a row
 	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for k := range jobs {
-				stable, err := s.ask(ctx, k)
+				mu.Lock()
+				down := silent[k.ecosystem] >= outageAfter
+				mu.Unlock()
+				var stable []string
+				err := errOutage
+				if !down {
+					stable, err = s.ask(ctx, k)
+				}
+				noAnswer := errors.As(err, new(unanswered))
 				if err == nil {
 					err = s.save(ctx, k, stable)
 				}
 				mu.Lock()
 				done++
+				switch {
+				case noAnswer:
+					silent[k.ecosystem]++
+				case !down:
+					silent[k.ecosystem] = 0
+				}
 				if err != nil {
 					failed++
 					if first == nil {
@@ -321,7 +355,7 @@ func (s *Source) get(ctx context.Context, address, accept string, read func(io.R
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			last = fmt.Errorf("GET %s: %w", address, err)
+			last = unanswered{fmt.Errorf("GET %s: %w", address, err)}
 			continue
 		}
 		again := false
@@ -329,14 +363,14 @@ func (s *Source) get(ctx context.Context, address, accept string, read func(io.R
 		switch {
 		case resp.StatusCode == http.StatusOK:
 			if err = read(io.LimitReader(resp.Body, maxBody)); err != nil {
-				again, err = true, fmt.Errorf("read %s: %w", address, err)
+				again, err = true, unanswered{fmt.Errorf("read %s: %w", address, err)}
 			}
 		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		case resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 			if n, convErr := strconv.Atoi(resp.Header.Get("Retry-After")); convErr == nil && n > 0 {
 				wait = min(time.Duration(n)*time.Second, time.Minute)
 			}
-			again, err = true, fmt.Errorf("GET %s: %s", address, resp.Status)
+			again, err = true, unanswered{fmt.Errorf("GET %s: %s", address, resp.Status)}
 		default:
 			err = fmt.Errorf("GET %s: %s", address, resp.Status)
 		}
