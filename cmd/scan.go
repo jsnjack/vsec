@@ -56,7 +56,8 @@ are printed as TSV on stdout, progress and the result as logfmt on stderr, and
 a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY.
 
 --format json prints the fix plan, for scripts and coding agents:
-  complete      false when a part could not be read; "failures" says which
+  complete      false when a part could not be read; "failures" says which,
+                or "warnings" for a base image
   counts        fixable, changes, no_fix_yet and open vulnerabilities
   fix           the changes, one per line, known exploited and most severe
                 first: package, from, to, step (rebuild, patch, minor, major),
@@ -168,6 +169,7 @@ func runScan(ctx context.Context, inputs []string, o output, as string, ecosyste
 	shown, hidden := report.FilterEcosystems(out.Findings, ecosystems)
 	header.Ecosystems, header.HiddenOpen = ecosystems, hidden
 	header.Failures, header.Warnings, header.DataAsOf = out.Failures, out.Warnings, data.Snapshot.Time
+	header.Incomplete = len(out.UnreadBases) > 0
 	for _, w := range out.Warnings {
 		d.Warn(w, "")
 	}

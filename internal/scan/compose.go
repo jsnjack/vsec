@@ -65,6 +65,7 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 		all.OwnedByRPM += out.OwnedByRPM
 		all.Warnings = append(all.Warnings, out.Warnings...)
 		all.Failures = append(all.Failures, out.Failures...)
+		all.UnreadBases = append(all.UnreadBases, out.UnreadBases...)
 		all.Changes.New += out.Changes.New
 		all.Changes.Gone += out.Changes.Gone
 		all.Changes.Kept += out.Changes.Kept
@@ -86,6 +87,8 @@ func RunAll(ctx context.Context, env *Env, d *Data, targets []target.Target) (*O
 	report.Sort(all.Findings)
 	sort.Strings(all.Warnings)
 	all.Warnings = uniq(all.Warnings)
+	sort.Strings(all.UnreadBases)
+	all.UnreadBases = uniq(all.UnreadBases)
 	all.Hints = uniq(all.Hints)
 	return all, nil
 }

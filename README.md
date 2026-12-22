@@ -123,7 +123,7 @@ on stdout and progress in logfmt on stderr. Each `-o` writes an additional file.
   on `scan` or `report` to send the plan to stdout.
 
 A successful scan exits 0 even with open findings. Errors and incomplete scans
-exit 1. On `scan` and `report`, `--fail-on fixable` also exits 1 if a fix is
+exit 1; a base image that could not be read is only a warning. On `scan` and `report`, `--fail-on fixable` also exits 1 if a fix is
 available. With `--ecosystem rpm,go`, only RPM and Go findings count toward
 that exit status. The scan still collects the full inventory.
 

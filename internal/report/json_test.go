@@ -13,6 +13,18 @@ import (
 // The JSON is the fix plan: one line per change and per package with no fix
 // yet, each vulnerability once wherever and in whatever version it was found,
 // and whether the scan was complete.
+// A base image that could not be read is no failure, but the plan is not
+// complete without it.
+func TestJSONIncomplete(t *testing.T) {
+	var b strings.Builder
+	if err := JSON(&b, Header{Title: "shop", Incomplete: true, Warnings: []string{"base image could not be read"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s := b.String(); !strings.Contains(s, `"complete": false`) || !strings.Contains(s, `"failures": []`) {
+		t.Errorf("JSON = %s, want an incomplete plan without failures", s)
+	}
+}
+
 func TestJSON(t *testing.T) {
 	glob := func(location, id string, aliases ...string) findings.Finding {
 		return findings.Finding{Location: location, Ecosystem: "npm", Package: "glob", Version: "13.0.6", ID: id, Aliases: aliases, Severity: findings.High, Shipped: true,

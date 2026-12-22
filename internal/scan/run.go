@@ -38,6 +38,7 @@ type Outcome struct {
 	OwnedByRPM  int
 	Warnings    []string
 	Failures    []string // parts that could not be read; the command exits 1
+	UnreadBases []string // base images the registry did not give, each also in Warnings: Findings lack theirs
 	Saved       bool
 	Changes     store.Change
 	Inventories int

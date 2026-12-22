@@ -100,8 +100,7 @@ func JSON(w io.Writer, h Header, list []findings.Finding) error {
 	if err := field("target", h.Title); err != nil {
 		return err
 	}
-	// Without a failure the plan covers everything the command named.
-	if err := field("complete", len(h.Failures) == 0); err != nil {
+	if err := field("complete", len(h.Failures) == 0 && !h.Incomplete); err != nil {
 		return err
 	}
 	if !h.DataAsOf.IsZero() {

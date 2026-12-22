@@ -91,7 +91,8 @@ func (r *baseReading) describe(pkgs []inventory.Package, out *Outcome) {
 // fetchBaseImages reads the base images from their registries in parallel, each
 // with its own display line, and saves their inventories by digest like any
 // registry image. An image that cannot be read is a warning, not a failure: the
-// files that name it may be built with other arguments.
+// files that name it may be built with other arguments. It is recorded in
+// out.UnreadBases, so that nothing takes the findings for complete.
 func fetchBaseImages(ctx context.Context, env *Env, bases []*baseImage, out *Outcome, c *Comparison) []*inventory.Manifest {
 	if env.Registry == nil {
 		return nil
@@ -103,7 +104,7 @@ func fetchBaseImages(ctx context.Context, env *Env, bases []*baseImage, out *Out
 		m, stored, err := c.baseImage(ctx, env, b.Ref, task)
 		if err != nil {
 			b.Err = err
-			if localName(b.Ref) && errors.Is(err, registry.ErrNotFound) {
+			if b.builtLocally() {
 				task.Done("not in a registry: built locally?", "ref", b.Ref, "found", false)
 				return nil
 			}
@@ -121,11 +122,20 @@ func fetchBaseImages(ctx context.Context, env *Env, bases []*baseImage, out *Out
 	}
 	var manifests []*inventory.Manifest
 	for _, b := range bases {
-		if b.Manifest != nil {
+		switch {
+		case b.Manifest != nil:
 			manifests = append(manifests, b.Manifest)
+		case b.Err != nil && !b.builtLocally():
+			out.UnreadBases = append(out.UnreadBases, b.Ref)
 		}
 	}
 	return manifests
+}
+
+// builtLocally reports whether the image is probably one that is built from
+// another Containerfile and never pushed, so that nothing is missing without it.
+func (b *baseImage) builtLocally() bool {
+	return localName(b.Ref) && errors.Is(b.Err, registry.ErrNotFound)
 }
 
 // localName reports whether ref names a Docker Hub image without a registry, which
@@ -263,7 +273,7 @@ func describeFiles(found []discover.File, pkgs []inventory.Package, bases []*bas
 		if b.Err != nil {
 			rf.Packages, rf.Warn = -1, true
 			rf.Note = "could not be read: " + b.Err.Error()
-			if localName(b.Ref) && errors.Is(b.Err, registry.ErrNotFound) {
+			if b.builtLocally() {
 				rf.Warn = false
 				rf.Note = "not in a registry, probably built locally · used by " + listPaths("", b.Files)
 			}

@@ -162,6 +162,62 @@ func TestComparisonReadsBaseImagesOnBothSides(t *testing.T) {
 	}
 }
 
+// A base image that cannot be read is recorded on each side that names it, so
+// that vsec diff does not take the comparison for complete.
+func TestComparisonRecordsUnreadBaseImages(t *testing.T) {
+	ctx := context.Background()
+	env, d := scanEnv(t)
+	reg := newTestRegistry(t)
+	reg.pushPython(t, "shop/base:1", "oldlib", "1.0.0")
+	good, missing := reg.host+"/shop/base:1", reg.host+"/shop/base:2"
+	for _, c := range []struct {
+		name, a, b   string // the base image of each side
+		wantA, wantB []string
+	}{
+		{"both read", good, good, nil, nil},
+		{"only B's is unread", good, missing, nil, []string{missing}},
+		{"only A's is unread", missing, good, []string{missing}, nil},
+		{"both are unread", missing, missing, []string{missing}, []string{missing}},
+		{"a local image that is not looked up", good, "app-base", nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			git(t, dir, "init", "-q", "-b", "main")
+			git(t, dir, "remote", "add", "origin", "https://git.example.com/acme/shop.git")
+			writeFile(t, filepath.Join(dir, "requirements.txt"), "applib==1.0.0\n")
+			writeFile(t, filepath.Join(dir, "Containerfile"), "FROM "+c.a+"\n")
+			git(t, dir, "add", ".")
+			git(t, dir, "commit", "-q", "-m", "first")
+			writeFile(t, filepath.Join(dir, "Containerfile"), "FROM "+c.b+"\n")
+			a, err := MergeBase(ctx, dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := target.Target{Kind: target.Directory, Input: dir}
+			sides := NewComparison(a, b)
+			outA, err := sides.Run(ctx, env, d, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outB, err := sides.Run(ctx, env, d, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(outA.UnreadBases, c.wantA) || !slices.Equal(outB.UnreadBases, c.wantB) {
+				t.Errorf("unread base images: A %q, B %q; want %q and %q", outA.UnreadBases, outB.UnreadBases, c.wantA, c.wantB)
+			}
+			// A scan of several targets keeps what one of them misses.
+			all, err := RunAll(ctx, env, d, []target.Target{b, b})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(all.UnreadBases, c.wantB) {
+				t.Errorf("unread base images of two targets: %q, want %q", all.UnreadBases, c.wantB)
+			}
+		})
+	}
+}
+
 // A repository's base images are read only as a side beside a directory: a
 // scan of REPO@REF alone, and the comparison of two, leave them out.
 func TestComparisonRepoBases(t *testing.T) {

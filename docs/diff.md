@@ -57,6 +57,17 @@ on what the branch added and passes on what it only kept: the vulnerabilities
 it shares with main are main's to fix. Without a terminal the result line
 says `result=failed` with `error="--fail-on new: B adds 2 vulnerabilities"`.
 
+It also fails when a base image of either side could not be read, with
+`error="--fail-on new: could not read 1 base image: registry.example.com/shop/base:2"`.
+The comparison then misses that image's vulnerabilities: with only the new
+image of a changed `FROM` line unread, those of the old one count as fixed and
+nothing as new. This holds also when both sides name the same unread image. A
+base image that is built locally and never pushed is no such case when its
+name has no registry and no tag, because vsec does not look it up
+([scan.md](scan.md)). With a tag it is looked up on Docker Hub, which answers
+401 both for a private image and for one it does not have, so it counts as
+unread.
+
 ## Both sides on the same data
 
 Findings are never stored. A scan keeps each target's SBOM when the target
@@ -92,7 +103,8 @@ branch that changed nothing.
   names now, not the one it named when A was committed.
 - **A base image the registry refuses** is a warning and missing on both sides
   that name it. When only one side names it, its vulnerabilities are missing
-  there, so read the warning before the counts.
+  there, so read the warning before the counts. `--fail-on new` fails in both
+  cases ([Failing a check](#failing-a-check)).
 - Two repositories (`diff REPO@A REPO@B`) are both read without base images,
   so a changed `FROM` line does not show there: compare with a directory, or
   compare the built images.

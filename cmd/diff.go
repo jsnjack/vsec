@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,7 +57,9 @@ stdout. -o FILE also writes the comparison to FILE, whatever stdout gets:
 FILE.html as the page, FILE.tsv as TSV.
 
 The exit status is 0 also when B added vulnerabilities; --fail-on new makes
-it 1 then, as a check on a pull request needs.`,
+it 1 then, as a check on a pull request needs, and also when a base image of
+either side could not be read, because the comparison then misses its
+vulnerabilities.`,
 		Example: `  vsec diff --base main                              # this branch against where it left main
   vsec diff --base origin/main --fail-on new         # in CI: fail when the branch adds one
   vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
@@ -82,7 +85,7 @@ it 1 then, as a check on a pull request needs.`,
 	}
 	addOutputFlags(cmd, &flags)
 	cmd.Flags().StringVar(&base, "base", "", "Compare B with the commit where its branch left `REF`, a branch, tag or commit of B's clone, as a pull request does")
-	cmd.Flags().StringVar(&flags.failOn, "fail-on", "", "Exit with status 1 when B adds a vulnerability: `new`, the only value")
+	cmd.Flags().StringVar(&flags.failOn, "fail-on", "", "Exit with status 1 when B adds a vulnerability or a base image could not be read: `new`, the only value")
 	return cmd
 }
 
@@ -158,7 +161,8 @@ func announceSide(d *display.Display, side, input string) {
 // files of --output, and appends the CI summary. names name the sides in the
 // page's file name. It returns ErrReported when a side could not be read
 // completely, a file could not be written, or --fail-on new is set and B
-// added a vulnerability.
+// added a vulnerability or a base image of either side is unread, which hides
+// what B added.
 func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targets [2]target.Target, names [2]string, snapshot time.Time, o output) error {
 	var failures []string
 	for i, out := range outs {
@@ -189,11 +193,21 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 	}
 	interactive := display.Interactive(stdout)
 	saved := saveFiles(d, o.files, !interactive, write)
+	unread := unreadBases(outs)
 	gate := ""
-	if _, added, _ := diff.Count(); o.failOnNew && added > 0 {
-		gate = "--fail-on new: B adds " + display.Plural(added, "vulnerabilities")
+	if o.failOnNew {
+		var why []string
+		if _, added, _ := diff.Count(); added > 0 {
+			why = append(why, "B adds "+display.Plural(added, "vulnerabilities"))
+		}
+		if len(unread) > 0 {
+			why = append(why, unreadText(unread))
+		}
+		if len(why) > 0 {
+			gate = "--fail-on new: " + strings.Join(why, "; ")
+		}
 	}
-	perr := printDiffMain(d, diff, names, snapshot, o.format, failures, !allSaved(saved), gate, write)
+	perr := printDiffMain(d, diff, names, snapshot, o.format, failures, unread, !allSaved(saved), gate, write)
 	// The summary is written also when the page or a file could not be,
 	// so the job's summary says what was compared.
 	if err := report.AppendDiffSummary(diff); err != nil {
@@ -213,9 +227,22 @@ func printDiff(d *display.Display, diff report.Diff, outs [2]*scan.Outcome, targ
 	return nil
 }
 
+// unreadBases names the base images that could not be read on either side,
+// each once.
+func unreadBases(outs [2]*scan.Outcome) []string {
+	refs := slices.Concat(outs[0].UnreadBases, outs[1].UnreadBases)
+	slices.Sort(refs)
+	return slices.Compact(refs)
+}
+
+// unreadText says that the base images refs are missing from a comparison.
+func unreadText(refs []string) string {
+	return "could not read " + display.Plural(len(refs), "base images") + ": " + strings.Join(refs, ", ")
+}
+
 // printDiffMain prints a comparison to stdout in the format of --format, as
 // printDiff describes.
-func printDiffMain(d *display.Display, diff report.Diff, names [2]string, snapshot time.Time, format string, failures []string, unsaved bool, gate string, write func(string, io.Writer) error) error {
+func printDiffMain(d *display.Display, diff report.Diff, names [2]string, snapshot time.Time, format string, failures, unread []string, unsaved bool, gate string, write func(string, io.Writer) error) error {
 	fixed, added, open := diff.Count()
 	mark, text := display.OK, report.DiffText(diff)
 	switch {
@@ -223,6 +250,8 @@ func printDiffMain(d *display.Display, diff report.Diff, names [2]string, snapsh
 		mark, text = display.Failed, text+" · some parts could not be read"
 	case gate != "":
 		mark, text = display.Failed, text+" · "+gate
+	case len(unread) > 0:
+		mark, text = display.Warning, text+" · "+unreadText(unread)
 	case added > 0:
 		mark = display.Warning
 	}
@@ -249,6 +278,8 @@ func printDiffMain(d *display.Display, diff report.Diff, names [2]string, snapsh
 		}
 		if gate != "" {
 			writeStderr(display.Failed, gate)
+		} else if len(unread) > 0 {
+			writeStderr(display.Warning, unreadText(unread))
 		}
 		return nil
 	}
@@ -256,7 +287,7 @@ func printDiffMain(d *display.Display, diff report.Diff, names [2]string, snapsh
 		mark, text = display.Failed, text+" · "+unsavedText
 	}
 	fields := []any{"a", diff.A.Title, "b", diff.B.Title, "fixed", fixed, "new", added, "still_open", open,
-		"snapshot", snapshot, "failures", len(failures)}
+		"snapshot", snapshot, "unread_bases", len(unread), "failures", len(failures)}
 	if gate != "" {
 		fields = append(fields, "error", gate)
 	}

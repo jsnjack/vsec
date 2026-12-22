@@ -46,7 +46,10 @@ type Header struct {
 	// matched against is from: the JSON fix plan says whether it is complete.
 	Failures []string
 	Warnings []string
-	DataAsOf time.Time
+	// Incomplete is set when a part was not read that is only a warning, such
+	// as a base image.
+	Incomplete bool
+	DataAsOf   time.Time
 }
 
 // FilterEcosystems keeps the findings in ecosystems and counts the open

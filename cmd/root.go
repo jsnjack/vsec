@@ -82,8 +82,9 @@ For coding agents and scripts:
   The result is also the last line on stderr, with fixable= and open=:
   result=warning means something is fixable, result=ok that nothing is, though
   vulnerabilities with no fix yet can be open. Exit status: 0 done, also with
-  open vulnerabilities; 1 an error, an incomplete scan ("complete": false) or
-  --fail-on.
+  open vulnerabilities; 1 an error, a part that could not be read ("failures")
+  or --fail-on. An unread base image is only a warning, but the plan then says
+  "complete": false.
 
   Vulnerability data older than 4 hours is updated first, which takes about a
   minute, and the first update on a machine about 10. vsec never asks a

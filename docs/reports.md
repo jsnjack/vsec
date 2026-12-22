@@ -196,7 +196,8 @@ agent can read; its JSON was 17 KB.
 ```
 
 - `complete` is false when a part of the target could not be read; `failures`
-  says which, and the exit status is 1.
+  says which, and the exit status is 1. A base image that could not be read
+  makes it false too, but `warnings` names it and the exit status stays 0.
 - `data_as_of` is when the vulnerability data is from; for `report`, when the
   release was last matched.
 - `counts` count as every output does, one package version and one

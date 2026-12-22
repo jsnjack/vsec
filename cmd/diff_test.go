@@ -69,38 +69,46 @@ func TestPrintDiff(t *testing.T) {
 
 // --fail-on new fails a comparison, and vsec exits 1, when B added a
 // vulnerability, after the rows are printed, so a pull request's check says
-// which; one that only fixed or kept vulnerabilities passes. The CI summary
+// which; one that only fixed or kept vulnerabilities passes. It fails too when
+// a base image of either side is unread, which hides what B added. The CI summary
 // is appended either way.
 func TestPrintDiffFailOnNew(t *testing.T) {
+	const base = "registry.example.com/shop/base:2"
 	curl := findings.Finding{Location: "web", Ecosystem: "rpm", Package: "curl", Version: "8.18.0-6.fc44", ID: "CVE-2026-11352", Severity: findings.High, Shipped: true}
 	for _, c := range []struct {
 		name       string
 		a, b       []findings.Finding
+		unread     [2][]string // base images each side could not read
+		pass       bool        // without --fail-on new
 		wantResult string
-		wantErr    error
+		wantGate   string // the result line's error; "" when the command passes
 	}{
-		{"B added one", nil, []findings.Finding{curl}, `result=failed `, ErrReported},
-		{"B fixed one", []findings.Finding{curl}, nil, "result=ok ", nil},
-		{"both have it", []findings.Finding{curl}, []findings.Finding{curl}, "result=ok ", nil},
+		{"B added one", nil, []findings.Finding{curl}, [2][]string{}, false, "result=failed ", "--fail-on new: B adds 1 vulnerability"},
+		{"B fixed one", []findings.Finding{curl}, nil, [2][]string{}, false, "result=ok ", ""},
+		{"both have it", []findings.Finding{curl}, []findings.Finding{curl}, [2][]string{}, false, "result=ok ", ""},
+		{"B's base image is unread", []findings.Finding{curl}, nil, [2][]string{nil, {base}}, false, "result=failed ", "--fail-on new: could not read 1 base image: " + base},
+		{"A's base image is unread", []findings.Finding{curl}, []findings.Finding{curl}, [2][]string{{base}, nil}, false, "result=failed ", "--fail-on new: could not read 1 base image: " + base},
+		{"B added one and both miss a base image", nil, []findings.Finding{curl}, [2][]string{{base}, {base}}, false, "result=failed ", "--fail-on new: B adds 1 vulnerability; could not read 1 base image: " + base},
+		{"an unread base image without the flag", []findings.Finding{curl}, nil, [2][]string{nil, {base}}, true, "result=warning ", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			summary := t.TempDir() + "/summary.md"
 			t.Setenv("WAKE_SUMMARY", summary)
 			t.Setenv("GITHUB_STEP_SUMMARY", "")
 			out := useStdout(t)
-			outs := [2]*scan.Outcome{{Title: "a", Findings: c.a}, {Title: "b", Findings: c.b}}
+			outs := [2]*scan.Outcome{{Title: "a", Findings: c.a, UnreadBases: c.unread[0]}, {Title: "b", Findings: c.b, UnreadBases: c.unread[1]}}
 			targets := [2]target.Target{{Kind: target.Repo, Input: "github.com/acme/shop@0123456789012345678901234567890123456789"}, {Kind: target.Directory, Input: "/src/shop"}}
 			diff := report.Diff{A: report.Header{Title: targets[0].Input}, B: report.Header{Title: "~/shop"}}
 			diff.Changes = report.Compare(c.a, c.b, nil, nil)
 			var errOut bytes.Buffer
-			err := printDiff(display.New(&errOut), diff, outs, targets, [2]string{"main", "shop"}, time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), output{failOnNew: true})
-			if !errors.Is(err, c.wantErr) {
-				t.Errorf("printDiff = %v, want %v", err, c.wantErr)
+			err := printDiff(display.New(&errOut), diff, outs, targets, [2]string{"main", "shop"}, time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), output{failOnNew: !c.pass})
+			if failed := errors.Is(err, ErrReported); failed != (c.wantGate != "") || err != nil && !failed {
+				t.Errorf("printDiff = %v, want the gate %q", err, c.wantGate)
 			}
 			lines := strings.Split(strings.TrimSuffix(errOut.String(), "\n"), "\n")
 			last := lines[len(lines)-1]
-			if !strings.HasPrefix(last, c.wantResult) || strings.Contains(last, `error="--fail-on new: B adds 1 vulnerability"`) != (c.wantErr != nil) {
-				t.Errorf("result line %q, want %q with the gate only when it fails", last, c.wantResult)
+			if !strings.HasPrefix(last, c.wantResult) || strings.Contains(last, "error=") != (c.wantGate != "") || !strings.Contains(last, c.wantGate) {
+				t.Errorf("result line %q, want %q with the error %q", last, c.wantResult, c.wantGate)
 			}
 			if got := out(); !strings.Contains(got, "CVE-2026-11352") {
 				t.Errorf("stdout %q, want the rows", got)
