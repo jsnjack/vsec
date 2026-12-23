@@ -42,7 +42,7 @@ func TestSourceTexts(t *testing.T) {
 				return err
 			}
 			if d.IsDir() {
-				if n := d.Name(); n == "testdata" || n == "messages" || n == "enginetest" {
+				if n := d.Name(); n == "testdata" || n == "messages" || n == "enginetest" || n == "govulntest" {
 					return filepath.SkipDir
 				}
 				return nil

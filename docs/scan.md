@@ -128,9 +128,13 @@ socket or Docker API access is needed. Local images are never saved.
     reported, not guessed.
 - Repositories nested in the directory are skipped: git worktrees such as
   `.claude/worktrees/x`, clones, and checked-out submodules. They hold other
-  branches or other projects, git lists none of their files (so none of their
-  ignored `node_modules` either), and `git archive` leaves submodules out of a
-  scan of `REPO@REF`, so a directory scan of a commit saves the same inventory.
+  branches or other projects, and git lists none of their files (so none of
+  their ignored `node_modules` either). A scan of `REPO@REF` leaves the
+  packages in submodules out too, so a directory scan of a commit saves the
+  same inventory. The go command does read a checked-out submodule that a Go
+  module needs ([Submodules](#submodules)). A clone with a submodule at another
+  commit than recorded, or with changes in one, is not clean and is not saved,
+  also when `.gitmodules` tells `git status` to ignore it.
 - When the target directory is itself ignored by git, such as `bin/` or
   `.venv/`, it is walked in full: pointing at it means it should be scanned.
 - Outside git, vsec skips `.git`, `node_modules`, `.venv`, `venv`,
@@ -184,7 +188,8 @@ vsec https://github.com/acme/shop@v1.4.2  # HTTPS, for a public repository
    `export-subst`, which a `.gitattributes` may set for release tarballs, so
    the export holds every file as committed, as a clean clone does. The source
    inventory is saved as the product's commit, so a later scan of the same
-   commit reads nothing.
+   commit reads nothing. `git archive` leaves submodules out; vsec adds those a
+   Go module needs ([Submodules](#submodules)).
 
 The scan is saved as the commit, not as a release: only `--as` makes a
 release. A branch is saved as the commit it pointed to when it was scanned,
@@ -199,6 +204,55 @@ parallel and a fetch waits only for those reads, never for a whole scan.
 scan that fetches a repository, and so are the per-product mirrors of earlier
 versions (`~/.cache/vsec/git/<product>.git`). Their lock files stay, because
 another process may be waiting for one.
+
+### Submodules
+
+A Go module does not load without the submodules it is built from, so the
+export of a commit, also as side A of `vsec diff --base`, holds them at the
+commits it records. Only the go command reads their files. The packages a
+submodule lists for itself, in a `requirements.txt` for example, stay out of
+the inventory, as in a directory scan: a submodule is another project, with
+releases of its own.
+
+**Which ones.** A repository can have many large submodules, so vsec fetches
+only those a Go module reads:
+
+- the directory a `replace` line of its `go.mod` points to, or a directory
+  above it. A replacement no build reads is left out: one of a module that
+  `go.mod` does not require (Go 1.17 and later list every module a build
+  needs), and any beside a `vendor/modules.txt`;
+- its `vendor` directory, when that is a submodule;
+- a package of the module itself that its code, tests aside, imports from a
+  submodule without a `go.mod`, such as generated code;
+- what such a submodule needs from submodules of its own.
+
+`go.work` does not count, because Syft and govulncheck check each module
+without it. vsec does not see other needs, such as the C headers cgo includes.
+A module that lacks them does not load, so the scan fails and names the
+submodules left out.
+
+**From where.** The address is the one `.gitmodules` gives at that commit. A
+relative one (`../lib.git`) starts from the repository's own address, for
+`--base` from the clone's `origin`. The submodule is fetched into the cache
+clone of its own repository, with the same locks and the same 14 days as any
+other. For `--base`, vsec first fetches from the submodule the clone has
+checked out, which needs no login, and never changes it.
+
+**What is refused.** Whoever wrote the commit wrote `.gitmodules`, so vsec
+accepts only `https`, `http`, `ssh` and `git` URLs and SSH addresses
+(`git@host:path`). It refuses local paths, `file://`, remote helpers such as
+`ext::`, which run commands, and characters a shell reads specially, and
+drops a login in the address. git is held to the same transports
+(`GIT_ALLOW_PROTOCOL`), also after a redirect or an `insteadOf`. Files are
+extracted so that none is written outside the export, also through a symlink.
+
+**A submodule that is needed and cannot be fetched fails the scan**, and
+nothing is saved:
+
+```
+  ✗ Source               go.mod needs the git submodule third_party/lib, which vsec cannot fetch: https://git.example.com/acme/lib.git has no commit 1111111111111111111111111111111111111111   0.4s
+      Fix: push the commit to the submodule's repository
+```
 
 ## Image patterns
 

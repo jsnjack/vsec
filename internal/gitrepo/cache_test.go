@@ -38,7 +38,7 @@ func TestFetchRef(t *testing.T) {
 	if data, ok, err := Show(ctx, clone, commit, "requirements.txt"); err != nil || !ok || string(data) != "requests==2.19.0\n" {
 		t.Fatalf("Show in the clone = %q, %v, %v", data, ok, err)
 	}
-	if err := Archive(ctx, clone, commit, t.TempDir()); err != nil {
+	if err := Archive(ctx, clone, commit, t.TempDir(), "."); err != nil {
 		t.Fatalf("Archive from the shallow clone: %v", err)
 	}
 	if commit, kind, err = FetchRef(ctx, clone, url, "main"); err != nil || commit != second || kind != RefBranch {
@@ -102,7 +102,7 @@ func TestArchiveKeepsExportAttributes(t *testing.T) {
 				t.Fatal(err)
 			}
 			dst := t.TempDir()
-			if err := Archive(ctx, clone, commit, dst); err != nil {
+			if err := Archive(ctx, clone, commit, dst, "."); err != nil {
 				t.Fatal(err)
 			}
 			for name, want := range map[string]string{"requirements.txt": "requests==2.19.0\n", "version.txt": "$Format:%H$\n"} {

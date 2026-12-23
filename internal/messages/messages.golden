@@ -357,7 +357,6 @@ the RPM %s installs this package, so vsec uses Fedora's data for that RPM: Fedor
 the RPM %s installs this package, so vsec reports the vulnerabilities of that RPM instead
 
 --- internal/gitrepo/cache.go
-%s has no commit %s
 %s is no tag or branch of %s; %w
 %s has no tag or branch %s
 a repository address cannot start with -
@@ -377,7 +376,14 @@ HEAD and %s have no common commit
 a commit fetched from the remote needs its full 40-character hash
 couldn't find remote ref
 not our ref
-archive entry %q leaves the target directory
+close export directory
+
+--- internal/gitrepo/submodule.go
+.gitmodules gives no address for it
+not an https or ssh address
+%q in .gitmodules stands for %q, which is %w
+%q in .gitmodules is %w
+%q in .gitmodules leaves the host of %s, so it is %w
 
 --- internal/govuln/govulncheck.go
 extract has more than a header and a body
@@ -842,6 +848,7 @@ run it in a clone of the repository, or name A: vsec diff REPO@REF B
 --base %s: the clone at %s has no origin remote to name the repository by
 name A: vsec diff REPO@… …
 remove source tree
+if the Go module needs a file of a git submodule vsec left out (…), scan a clone that has it checked out
 SBOM taken now and saved · …
 image %s (%s) went missing from the registry during the scan
 
@@ -883,6 +890,14 @@ inventory %s is not in the archive
 --- internal/scan/source.go
 govulncheck cannot check %s (%s): no go command
 install Go and put the go command on PATH
+
+--- internal/scan/submodule.go
+give the submodule an https or ssh address in .gitmodules, and scan the commit with that change
+fetching submodule … from …
+check that git can read it: git ls-remote …
+push the commit to the submodule's repository
+fetch the commit into the clone's submodule: git -C … fetch origin …
+fetch submodule from the checkout
 
 --- internal/scan/unranged.go
 NVD does not list the affected versions of … yet.

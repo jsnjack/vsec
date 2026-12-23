@@ -133,7 +133,7 @@ func TestRepository(t *testing.T) {
 	}
 
 	dst := t.TempDir()
-	if err := Archive(ctx, dir, commit, dst); err != nil {
+	if err := Archive(ctx, dir, commit, dst, "."); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dst, "sub", "package-lock.json"))

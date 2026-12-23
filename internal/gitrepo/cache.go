@@ -36,8 +36,13 @@ const (
 func CloneDir(cacheDir, key string) string {
 	parts := strings.Split(key, "/")
 	for i, p := range parts {
-		if p == "" || p == "." || p == ".." {
+		switch {
+		case p == "" || p == "." || p == "..":
 			parts[i] = "_"
+		case i < len(parts)-1 && (strings.HasSuffix(p, ".git") || strings.HasSuffix(p, ".git.lock")):
+			// host/shop.git/x would be inside the clone of host/shop, and
+			// host/shop.git.lock/x would take the place of its lock file.
+			parts[i] = p + "_"
 		}
 	}
 	return filepath.Join(cacheDir, "git", filepath.Join(parts...)+".git")
@@ -49,6 +54,11 @@ func CloneDir(cacheDir, key string) string {
 // neither moves; a branch is fetched on every call. Only the commit is
 // fetched, without history, and git never asks for a password.
 func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, err error) {
+	return fetchRef(ctx, dir, url, ref)
+}
+
+// fetchRef is FetchRef with more environment variables for git fetch.
+func fetchRef(ctx context.Context, dir, url, ref string, env ...string) (commit, kind string, err error) {
 	if strings.HasPrefix(url, "-") {
 		return "", "", fmt.Errorf("%s: %w", url, ErrOptionAddress)
 	}
@@ -75,9 +85,9 @@ func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, e
 		if c, _ := revParse(ctx, dir, ref+"^{commit}"); c != "" {
 			return c, RefCommit, nil
 		}
-		if err := fetch(ctx, dir, url, ref+":refs/vsec/commits/"+ref); err != nil {
+		if err := fetch(ctx, dir, url, ref+":refs/vsec/commits/"+ref, env...); err != nil {
 			if missingRef(err) {
-				return "", "", fmt.Errorf("%s has no commit %s", url, ref)
+				return "", "", fmt.Errorf("%s has %w %s", url, ErrNoCommit, ref)
 			}
 			return "", "", err
 		}
@@ -87,7 +97,7 @@ func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, e
 	if c, _ := revParse(ctx, dir, "refs/tags/"+ref+"^{commit}"); c != "" {
 		return c, RefTag, nil
 	}
-	err = fetch(ctx, dir, url, "+refs/tags/"+ref+":refs/tags/"+ref)
+	err = fetch(ctx, dir, url, "+refs/tags/"+ref+":refs/tags/"+ref, env...)
 	if err == nil {
 		c, err := revParse(ctx, dir, "refs/tags/"+ref+"^{commit}")
 		return c, RefTag, err
@@ -96,7 +106,7 @@ func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, e
 		return "", "", err
 	}
 	branch := "refs/vsec/branches/" + ref
-	if err := fetch(ctx, dir, url, "+refs/heads/"+ref+":"+branch); err != nil {
+	if err := fetch(ctx, dir, url, "+refs/heads/"+ref+":"+branch, env...); err != nil {
 		if !missingRef(err) {
 			return "", "", err
 		}
@@ -108,6 +118,9 @@ func FetchRef(ctx context.Context, dir, url, ref string) (commit, kind string, e
 	c, err := revParse(ctx, dir, branch+"^{commit}")
 	return c, RefBranch, err
 }
+
+// ErrNoCommit marks a commit the remote does not have.
+var ErrNoCommit = errors.New("no commit")
 
 // Errors of the targets FetchRef refuses before git runs.
 var (

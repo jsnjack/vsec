@@ -12,10 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/mod/module"
-	modzip "golang.org/x/mod/zip"
-
 	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/govuln/govulntest"
 	"github.com/jsnjack/vsec/internal/inventory"
 )
 
@@ -152,54 +150,14 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// isolateGo points the go command at proxy (a GOPROXY value) and at an empty
-// module cache, and keeps it on the local toolchain, so tests need no network.
-func isolateGo(t *testing.T, proxy string) {
-	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("the go command is not installed")
-	}
-	t.Setenv("GOPROXY", proxy)
-	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOMODCACHE", t.TempDir())
-	t.Setenv("GOFLAGS", "-modcacherw") // lets t.TempDir remove the cache
-	t.Setenv("GOTOOLCHAIN", "local")
-	t.Setenv("GOWORK", "")
-}
-
-// libProxy writes example.com/lib v1.0.0 and v1.1.0 to a directory laid out as
-// a module proxy and returns its GOPROXY value. GO-2099-0004 in testdata/db
-// affects lib.Hello before v1.1.0.
-func libProxy(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	at := filepath.Join(dir, "example.com", "lib", "@v")
-	mod := "module example.com/lib\n\ngo 1.21\n"
-	versions := []string{"v1.0.0", "v1.1.0"}
-	for _, v := range versions {
-		src := t.TempDir()
-		writeFiles(t, src, map[string]string{"go.mod": mod, "lib.go": "package lib\n\nfunc Hello() {}\n"})
-		var zipped bytes.Buffer
-		if err := modzip.CreateFromDir(&zipped, module.Version{Path: "example.com/lib", Version: v}, src); err != nil {
-			t.Fatal(err)
-		}
-		writeFiles(t, at, map[string]string{
-			v + ".info": `{"Version":"` + v + `","Time":"2099-01-01T00:00:00Z"}`,
-			v + ".mod":  mod,
-			v + ".zip":  zipped.String(),
-		})
-	}
-	writeFiles(t, at, map[string]string{"list": strings.Join(versions, "\n") + "\n"})
-	return "file://" + filepath.ToSlash(dir)
-}
-
 // TestSourceIgnoresWorkspace checks a module that a go.work joins with another
 // as its own go.mod states. app requires example.com/lib v1.0.0, which has
 // GO-2099-0004, and other requires v1.1.0. Inside the workspace Go builds app
 // with v1.1.0, so govulncheck reported nothing for the v1.0.0 the inventory
 // lists, and the advisory stayed open with no reachability.
 func TestSourceIgnoresWorkspace(t *testing.T) {
-	isolateGo(t, libProxy(t))
+	proxy, _ := govulntest.LibProxy(t)
+	govulntest.IsolateGo(t, proxy)
 	root := t.TempDir()
 	main := "package main\n\nimport \"example.com/lib\"\n\nfunc main() { lib.Hello() }\n"
 	writeFiles(t, root, map[string]string{
@@ -237,7 +195,7 @@ func TestSourceIgnoresWorkspace(t *testing.T) {
 // one importing a module of the workspace its go.mod does not require, fails
 // with the go.work named.
 func TestSourceNeedsWorkspace(t *testing.T) {
-	isolateGo(t, "off")
+	govulntest.IsolateGo(t, "off")
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
 		"go.work":          "go 1.21\n\nuse (\n\t./app\n\t./shared\n)\n",

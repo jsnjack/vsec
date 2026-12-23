@@ -112,9 +112,10 @@ func IsIgnored(ctx context.Context, path string) (bool, error) {
 }
 
 // Changes counts what `git status` shows: modified, staged and untracked files
-// that are not ignored.
+// that are not ignored, and submodules at another commit than recorded or with
+// changes of their own, also those whose ignore setting hides them.
 func Changes(ctx context.Context, top string) (int, error) {
-	out, err := run(ctx, top, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	out, err := run(ctx, top, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
 		return 0, err
 	}
@@ -257,11 +258,11 @@ func looksLikeCommit(name string) bool {
 var ErrShortCommit = errors.New("a commit fetched from the remote needs its full 40-character hash")
 
 // fetch fetches one refspec without history and never prompts for a password,
-// so a scan in CI fails instead of waiting.
-func fetch(ctx context.Context, dir, url, refspec string) error {
+// so a scan in CI fails instead of waiting. env adds environment variables.
+func fetch(ctx context.Context, dir, url, refspec string, env ...string) error {
 	args := []string{"-C", dir, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-write-fetch-head", "--", url, refspec}
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -299,8 +300,25 @@ func Origin(ctx context.Context, top string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// Archive writes the files of a commit into dst, which must exist.
-func Archive(ctx context.Context, top, commit, dst string) error {
+// Archive writes the files of a commit into the directory sub of dst, "." for
+// dst itself, which must exist. Nothing is written outside dst: a crafted
+// commit can hold a symlink and a directory of the same name, so that the
+// directory's files would go where the link points.
+func Archive(ctx context.Context, top, commit, dst, sub string) error {
+	root, err := os.OpenRoot(dst)
+	if err != nil {
+		return fmt.Errorf("open export directory: %w", err)
+	}
+	defer closeRoot(root)
+	if sub = filepath.FromSlash(sub); sub != "." {
+		if err := root.MkdirAll(sub, 0o755); err != nil {
+			return fmt.Errorf("create %s: %w", sub, err)
+		}
+		if root, err = root.OpenRoot(sub); err != nil {
+			return fmt.Errorf("open %s: %w", sub, err)
+		}
+		defer closeRoot(root)
+	}
 	cmd := exec.CommandContext(ctx, "git", "-C", top, "archive", "--format=tar", commit)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -311,7 +329,7 @@ func Archive(ctx context.Context, top, commit, dst string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start git archive: %w", err)
 	}
-	extractErr := extract(stdout, dst)
+	extractErr := extract(stdout, root)
 	if extractErr != nil {
 		if _, err := io.Copy(io.Discard, stdout); err != nil {
 			extractErr = errors.Join(extractErr, err)
@@ -323,13 +341,16 @@ func Archive(ctx context.Context, top, commit, dst string) error {
 	return extractErr
 }
 
-// extract unpacks a tar stream into dst, refusing entries that leave dst.
-func extract(r io.Reader, dst string) error {
-	tr := tar.NewReader(r)
-	root, err := filepath.Abs(dst)
-	if err != nil {
-		return fmt.Errorf("resolve %s: %w", dst, err)
+func closeRoot(root *os.Root) {
+	if err := root.Close(); err != nil {
+		traceErr("close export directory", err)
 	}
+}
+
+// extract unpacks a tar stream into root, which refuses entries that leave it,
+// also through a symlink.
+func extract(r io.Reader, root *os.Root) error {
+	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -338,43 +359,42 @@ func extract(r io.Reader, dst string) error {
 		if err != nil {
 			return fmt.Errorf("read archive: %w", err)
 		}
-		target := filepath.Join(root, filepath.FromSlash(h.Name))
-		if target != root && !strings.HasPrefix(target, root+string(filepath.Separator)) {
-			return fmt.Errorf("archive entry %q leaves the target directory", h.Name)
+		name := filepath.Clean(filepath.FromSlash(h.Name))
+		switch h.Typeflag {
+		case tar.TypeDir, tar.TypeReg, tar.TypeSymlink:
+		default:
+			continue
+		}
+		dir := filepath.Dir(name)
+		if h.Typeflag == tar.TypeDir {
+			dir = name
+		}
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("create %s: %w", dir, err)
 		}
 		switch h.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return fmt.Errorf("create %s: %w", target, err)
-			}
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return fmt.Errorf("create %s: %w", filepath.Dir(target), err)
-			}
-			if err := writeEntry(target, tr, h.FileInfo().Mode().Perm()); err != nil {
+			if err := writeEntry(root, name, tr, h.FileInfo().Mode().Perm()); err != nil {
 				return err
 			}
 		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return fmt.Errorf("create %s: %w", filepath.Dir(target), err)
-			}
-			if err := os.Symlink(h.Linkname, target); err != nil {
-				return fmt.Errorf("create link %s: %w", target, err)
+			if err := root.Symlink(h.Linkname, name); err != nil {
+				return fmt.Errorf("create link %s: %w", name, err)
 			}
 		}
 	}
 }
 
-func writeEntry(target string, r io.Reader, perm os.FileMode) error {
-	f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm|0o600)
+func writeEntry(root *os.Root, name string, r io.Reader, perm os.FileMode) error {
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm|0o600)
 	if err != nil {
-		return fmt.Errorf("create %s: %w", target, err)
+		return fmt.Errorf("create %s: %w", name, err)
 	}
 	if _, err := io.Copy(f, r); err != nil {
-		return errors.Join(fmt.Errorf("write %s: %w", target, err), f.Close())
+		return errors.Join(fmt.Errorf("write %s: %w", name, err), f.Close())
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("write %s: %w", target, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil
 }

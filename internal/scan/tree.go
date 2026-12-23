@@ -95,7 +95,7 @@ func listTree(ctx context.Context, dir string) (tree, error) {
 }
 
 // exportTree lists a commit exported with git archive: every file, since all of
-// them are committed.
+// them are committed. addSubmodules adds submodules later, and excludes them.
 func exportTree(dir string) (tree, error) {
 	files, err := discover.Walk(dir, []string{".git"})
 	return tree{files: files, exclude: []string{"./.git"}}, err
@@ -127,7 +127,10 @@ func (t *tree) addRepository(ctx context.Context, repo, prefix string) error {
 		ignored = append(ignored, ".git")
 	}
 	for _, p := range append(ignored, nested...) {
-		t.exclude = append(t.exclude, "./"+globMeta.ReplaceAllString(prefix+strings.TrimSuffix(p, "/"), `\$0`))
+		t.exclude = append(t.exclude, excludePath(prefix+strings.TrimSuffix(p, "/")))
 	}
 	return nil
 }
+
+// excludePath is the Syft exclusion of one path of the scanned directory.
+func excludePath(p string) string { return "./" + globMeta.ReplaceAllString(p, `\$0`) }

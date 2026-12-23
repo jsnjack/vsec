@@ -196,13 +196,17 @@ vsec reads the logins `podman login` and `docker login` already saved.
   scanning files and scanning shipped images confused every new user.
 - `REPO@REF` is fetched into vsec's own bare, shallow clone
   (`~/.cache/vsec/git/<host>/<path>.git`), never from or into a user's clone
-  but for the merge base of `diff --base`.
+  but for the merge base of `diff --base` and its submodules.
   One clone per repository is shared by processes, as in gdiff: a fetch takes
   an exclusive `flock`, the `.vsec.toml` read and the export take it shared
   for those reads only, never for a whole scan, and each scan exports the
   commit with `git archive` into its own temporary directory. Tags and commits
   are fetched once (they do not move), branches every time; a branch is saved
   as the commit it pointed to. Clones unused for 14 days are deleted.
+- An export holds only the submodules a Go module reads (`scan.addSubmodules`),
+  not their packages: a directory scan leaves those out too, and both save
+  under one key. `.gitmodules` is untrusted: remote transports only
+  ([scan.md](docs/scan.md#submodules)).
 - `github.com/org/repo` is fetched over SSH, because private repositories
   refuse HTTPS without a login and git must never prompt.
 - `rescan` is its own command, so `update` only changes data. The daily job
@@ -326,10 +330,6 @@ vsec reads the logins `podman login` and `docker login` already saved.
   too (`gitrepo.Nested`), or Syft walks their `node_modules`.
 - Grype's default for an image reference tries local daemons before the
   registry; vsec must not.
-- Grype's Fedora data is captured around 00:20 UTC, and Fedora pushes stable
-  updates around 01:00–01:30 UTC, so Grype sees them a day later.
-- Fedora's `updateinfo.xml` drops superseded updates; it cannot provide
-  history.
 - Fedora patches CVEs and keeps the version, so a language package an RPM
   installs (Fedora's own Python packages, the npm `nodejs22-npm` bundles)
   matched by version alone gives false positives. But Fedora's updates do not
@@ -411,8 +411,6 @@ vsec reads the logins `podman login` and `docker login` already saved.
   reads the scan root's `package.json` for every yarn.lock, so a yarn.lock below
   the root gets no development labels.
 - Test requirements files often repeat every runtime pin; deduplicate.
-- Findings from NVD data (`nvd:language:*`) are less precise than advisory
-  data; label them.
 - Syft's `ExcludeBinaryPackagesWithFileOwnershipOverlap` re-hashes every file
   relationship for each package it drops: 40% of an 8-minute host scan.
   `engine.CatalogHost` turns it off, and the kernel module cataloguer too

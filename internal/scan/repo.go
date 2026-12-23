@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strings"
 	"sync"
 
 	"github.com/jsnjack/vsec/internal/config"
@@ -26,6 +27,7 @@ type fetchedRepo struct {
 	url    string // what it was fetched from
 	commit string
 	kind   string          // gitrepo.RefTag, RefBranch or RefCommit
+	base   string          // the address its relative submodule addresses start from
 	files  *exportedCommit // the commit's files while a scan needs them, or nil
 }
 
@@ -33,6 +35,7 @@ type fetchedRepo struct {
 type exportedCommit struct {
 	dir  string
 	tree tree
+	left []string // its submodules that addSubmodules left out
 }
 
 // what says what was fetched: "tag v1.4.2 at 86001d6".
@@ -62,8 +65,10 @@ func fetchRepo(ctx context.Context, env *Env, t target.Target) (*fetchedRepo, er
 		dir:    gitrepo.CloneDir(env.CacheDir, config.NormalizeRemote(t.Repo)),
 		url:    config.FetchURL(t.Repo),
 	}
+	r.base = r.url
 	if t.From != "" {
-		r.url = t.From
+		// As the clone has it: r.url is SSH, and in lower case.
+		r.url, r.base = t.From, withoutLogin(gitrepo.Origin(ctx, t.From))
 	}
 	task := env.Display.Task("repo:"+t.Input, "Repository")
 	task.Status("fetching " + t.Ref + " from " + r.url)
@@ -90,8 +95,10 @@ func fetchRepo(ctx context.Context, env *Env, t target.Target) (*fetchedRepo, er
 // read runs fn with the clone's lock taken shared, so that no fetch changes
 // the clone while fn reads it. Only the reads hold the lock: a fetch of the
 // same repository by another process waits for them, not for the whole scan.
-func (r *fetchedRepo) read(fn func() error) error {
-	release, err := gitrepo.ReadLock(r.dir)
+func (r *fetchedRepo) read(fn func() error) error { return readClone(r.dir, fn) }
+
+func readClone(dir string, fn func() error) error {
+	release, err := gitrepo.ReadLock(dir)
 	if err != nil {
 		return err
 	}
@@ -164,25 +171,33 @@ func MergeBase(ctx context.Context, dir, ref string) (target.Target, error) {
 
 // fetchAddress is how a REPO@REF target names the clone's origin: host/path,
 // or the origin as written when it names a port, which host/path would drop
-// so that the fetch went to the default port. It drops credentials, which
-// would be printed and saved with the address: an HTTPS login goes through
-// git's credential helper, and SSH keeps only its user.
+// so that the fetch went to the default port. It has no login.
 func fetchAddress(origin string) string {
 	if u, err := url.Parse(origin); err == nil && u.Port() != "" {
-		switch {
-		case u.User == nil:
-		case u.Scheme == "http" || u.Scheme == "https":
-			u.User = nil
-		default:
-			u.User = url.User(u.User.Username())
-		}
-		return u.String()
+		return withoutLogin(origin)
 	}
 	return config.NormalizeRemote(origin)
 }
 
+// withoutLogin drops the credentials of an address, which would be printed and
+// saved with it: an HTTPS login goes through git's credential helper, and SSH
+// keeps only its user.
+func withoutLogin(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.User == nil {
+		return address
+	}
+	if u.Scheme == "http" || u.Scheme == "https" {
+		u.User = nil
+	} else {
+		u.User = url.User(u.User.Username())
+	}
+	return u.String()
+}
+
 // export writes the commit's files with git archive into a directory of this
-// scan's own, which removeExport deletes.
+// scan's own, which removeExport deletes. Its submodules are empty directories
+// until addSubmodules fills those a Go module needs.
 func (r *fetchedRepo) export(ctx context.Context) (err error) {
 	dir, err := os.MkdirTemp("", "vsec-src-")
 	if err != nil {
@@ -194,7 +209,7 @@ func (r *fetchedRepo) export(ctx context.Context) (err error) {
 			r.removeExport()
 		}
 	}()
-	if err = r.read(func() error { return gitrepo.Archive(ctx, r.dir, r.commit, dir) }); err != nil {
+	if err = r.read(func() error { return gitrepo.Archive(ctx, r.dir, r.commit, dir, ".") }); err != nil {
 		return err
 	}
 	r.files.tree, err = exportTree(dir)
@@ -230,8 +245,16 @@ func (r *fetchedRepo) inventory(ctx context.Context, env *Env, d *Data, product 
 		}
 		defer r.removeExport()
 	}
+	if err := r.addSubmodules(ctx, env, task); err != nil {
+		task.Fail(err, fixOf(err))
+		return nil, err
+	}
 	src, err := takeSource(ctx, env, d, r.files.dir, r.files.tree, product, task)
 	if err != nil {
+		if len(r.files.left) > 0 && fixOf(err) == "" && ctx.Err() == nil {
+			err = datasync.WithFix(err, "if the Go module needs a file of a git submodule vsec left out ("+strings.Join(r.files.left, ", ")+
+				"), scan a clone that has it checked out")
+		}
 		task.Fail(err, fixOf(err))
 		return nil, err
 	}

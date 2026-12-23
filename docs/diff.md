@@ -43,8 +43,10 @@ vsec diff --base HEAD                         # what the uncommitted changes do
   It is fetched into vsec's cache clone from B's clone, which holds it,
   never from the remote: a commit is the same wherever it is read, and a CI
   checkout keeps its login in its own config, where vsec's clone cannot use
-  it. A clone without an `origin` is refused with the `REPO@COMMIT` to name
-  instead.
+  it. The git submodules its Go modules need come from the clone's own
+  checkouts of them, or else from their addresses in `.gitmodules`
+  ([scan.md](scan.md#submodules)). A clone without an `origin` is refused
+  with the `REPO@COMMIT` to name instead.
 - **B is the working copy**, uncommitted changes included, as `vsec .` scans
   it, and saved only when the clone is clean.
 - The header names A with `merge base of B and main`.
