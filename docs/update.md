@@ -89,6 +89,13 @@ waits for it, showing "waiting for another vsec to finish updating it", and
 then uses its data. `vsec update` waits for the same lock, `update.lock`
 beside the store.
 
+Any number of scans can run at once, also while one of them updates. A scan
+keeps the Grype and Go databases it opened, even when an update replaces them,
+and one that starts while a database is replaced waits for that moment. A
+scan that ends after another one recorded newer data for the same image or
+commit reports its own findings and leaves the history as it is. Give a CI job
+time for the first update, which the others wait for too.
+
 When a source fails to update, the scan still runs if that source is a Fedora
 release, which only its images warn about, the package releases, or was updated within `max_age`;
 otherwise it is refused with the source named. On a terminal the sources show

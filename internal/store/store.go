@@ -18,7 +18,7 @@ import (
 
 	// The pure-Go SQLite driver that Grype links. modernc.org/sqlite registers the
 	// same driver name, so importing it too panics at start.
-	_ "github.com/glebarez/go-sqlite"
+	"github.com/glebarez/go-sqlite"
 )
 
 // Store is the open database.
@@ -165,13 +165,46 @@ func CacheDir() (string, error) {
 	return filepath.Join(dir, "vsec"), nil
 }
 
+// How long Open and every statement wait for another vsec that holds the
+// database, and how often Open tries again.
+const (
+	busyTimeout = 30 * time.Second
+	busyPoll    = 50 * time.Millisecond
+)
+
 // Open opens or creates the database at path and brings its schema up to date.
+// When several vsecs create it at once, SQLite answers some of them "database
+// is locked" at once, whatever busy_timeout says, because switching a new
+// database to WAL does not wait for the others. Open tries again then.
 func Open(ctx context.Context, path string) (*Store, error) {
+	deadline := time.Now().Add(busyTimeout)
+	for {
+		st, err := open(ctx, path)
+		if !isBusy(err) || time.Now().After(deadline) {
+			return st, err
+		}
+		slog.Log(ctx, diagnostics.TraceLevel, "store is busy; opening it again", "path", path, "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(busyPoll):
+		}
+	}
+}
+
+// isBusy reports whether err is SQLite's SQLITE_BUSY, extended codes included.
+func isBusy(err error) bool {
+	const sqliteBusy = 5
+	var e *sqlite.Error
+	return errors.As(err, &e) && e.Code()&0xff == sqliteBusy
+}
+
+func open(ctx context.Context, path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create store directory: %w", err)
 	}
 	q := url.Values{}
-	q.Add("_pragma", "busy_timeout(30000)")
+	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeout.Milliseconds()))
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "synchronous(NORMAL)")

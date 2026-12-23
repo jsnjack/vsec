@@ -274,7 +274,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
   `curator.Update` deletes the installed one first), checks its
   providers and a few probe lookups, then moves the installed one to
   `grype/previous/6` and the new one into place; a failed check keeps the
-  installed one and fails `update`. `grype/update.lock` allows one at a time.
+  installed one and fails `update`. `grype/update.lock` allows one at a time;
+  scans wait on `grype/open.lock`.
 - The `--trace` log is `~/.cache/vsec/vsec.log`, not the standards'
   `/tmp/vsec.log`: a fixed name in the shared /tmp let one user's log refuse
   every other user's `--trace`.

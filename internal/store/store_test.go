@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -460,5 +461,27 @@ func TestRecordFindingsRefusesOlderData(t *testing.T) {
 				t.Errorf("matched with %q, want the newer data's key %q", got, DataKey(newer))
 			}
 		})
+	}
+}
+
+// Several vsecs may start at once where no store exists yet, as the first
+// checks on a new CI server do.
+func TestOpenCreatesOnce(t *testing.T) {
+	for range 20 {
+		path := filepath.Join(t.TempDir(), "vsec", "vsec.db")
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				st, err := Open(context.Background(), path)
+				if err != nil {
+					t.Errorf("open: %v", err)
+					return
+				}
+				if err := st.Close(); err != nil {
+					t.Errorf("close: %v", err)
+				}
+			})
+		}
+		wg.Wait()
 	}
 }

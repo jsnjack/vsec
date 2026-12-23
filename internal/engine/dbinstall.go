@@ -25,10 +25,13 @@ import (
 //	previous/6/   the database it replaced, kept until the next update installs one
 //	staging/      a new database while it is downloaded and checked
 //	update.lock   held by the update that installs a database
+//	open.lock     held shared while a scan opens the database, and exclusively
+//	              while an update puts another one in its place
 const (
 	stagingDir  = "staging"
 	previousDir = "previous"
 	updateLock  = "update.lock"
+	openLock    = "open.lock"
 )
 
 // modelDir is where a Grype database of vsec's schema lives under root.
@@ -101,6 +104,23 @@ func lockUpdate(dir string) (func(), error) {
 		return nil, fmt.Errorf("lock Grype database directory: %w", err)
 	}
 	// Closing the file releases the lock.
+	return func() { closeLogged(f) }, nil
+}
+
+// lockOpen takes dir's open.lock: shared to open the database, exclusively to
+// put another one in its place. Between the two renames of activate no database
+// is installed, and a scan starting then would fail. Both hold it for
+// milliseconds, so it waits. An open database needs no lock: its files stay
+// readable after they are moved or deleted.
+func lockOpen(dir string, how int) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(dir, openLock), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open Grype database lock: %w", err)
+	}
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
+		closeLogged(f)
+		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
+	}
 	return func() { closeLogged(f) }, nil
 }
 
@@ -183,6 +203,11 @@ func activate(dir string) error {
 	if err := os.MkdirAll(prevRoot, 0o700); err != nil {
 		return fmt.Errorf("create directory for the previous Grype database: %w", err)
 	}
+	unlock, err := lockOpen(dir, syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	kept := true
 	if err := os.Rename(live, prev); errors.Is(err, fs.ErrNotExist) {
 		kept = false

@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/anchore/clio"
@@ -56,6 +58,13 @@ func dbFile(dir string) string { return filepath.Join(modelDir(dir), v6.Vulnerab
 // before installing it.
 func OpenDB(dir string) (*DB, error) {
 	path := dbFile(dir)
+	unlock, err := lockOpen(dir, syscall.LOCK_SH)
+	switch {
+	case err == nil:
+		defer unlock()
+	case !errors.Is(err, fs.ErrNotExist): // without the directory there is no database, which Stat reports
+		return nil, err
+	}
 	if _, err := os.Stat(path); err != nil {
 		return nil, datasync.WithFix(fmt.Errorf("no Grype database at %s: %w", path, err), "run vsec update")
 	}
