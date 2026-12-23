@@ -2,7 +2,7 @@ BINARY := vsec
 export PATH := $(PATH):$(shell go env GOPATH)/bin
 .NOTPARALLEL:
 
-.PHONY: build check agents-size fmt vet test integration lint standards release
+.PHONY: build check agents-size fmt vet test messages integration lint standards release
 build:
 	@command -v monova >/dev/null || { echo 'Install monova: grm install jsnjack/monova'; exit 1; }
 	@mkdir -p bin
@@ -15,6 +15,14 @@ vet:
 	go vet ./...
 test:
 	go test -race ./...
+# Writes every text vsec shows to internal/messages/messages.golden: read its
+# diff before committing a change of wording. One package at a time, as they
+# share the file.
+messages:
+	@tests=$$(grep -rl --include=*_test.go 'Golden(t, ' internal | sort); \
+	names=$$(awk '/^func Test/ {sub(/\(.*/, "", $$2); name = $$2} /Golden\(t, / {print name}' $$tests | sort -u | paste -sd'|'); \
+	VSEC_UPDATE_MESSAGES=1 go test -count=1 -p 1 -run "^($$names)$$" $$(dirname $$tests | sort -u | sed 's|^|./|')
+	git --no-pager diff --stat -- internal/messages/messages.golden
 # Needs the network and an installed Grype database: VSEC_GRYPE_DB names its
 # directory, such as ~/.cache/vsec/grype after vsec update.
 integration:

@@ -1,0 +1,912 @@
+Every text vsec shows, written by make messages. Read a change of this file as a
+reader of vsec's output would. … stands for a value, %s and the like too.
+
+=== Fedora vulnerabilities with a fix in testing
+
+No Fedora 44 update fixes it yet. NVD lists versions < 3.5.10 as affected. Fedora 46 fixed it in openssl-4.0.4-1.fc46.
+The fix is not in Fedora 44 stable yet.
+The installed build has the fix, from an update that is still in testing (FEDORA-44-had).
+NVD lists only versions < 3.5.5 as affected, so the installed 3.5.9 is not. FEDORA-44-many, in testing, fixes it in openssl-3.5.9-3.fc44.
+The installed build has the fix, from an update that is still in testing (FEDORA-44-hadmany).
+
+=== Fedora vulnerabilities with no fix yet
+
+NVD lists versions < 3.6.0 as affected. No Fedora 44 update fixes it yet. Red Hat 10 fixed it in 1:3.0.7-1.el10. NVD published it on 2023-05-01, but vsec has Fedora updates only from 2026-03-01, so an earlier fix would be missed.
+No Fedora 44 update fixes it yet. NVD lists versions >= 3.5.0, < 3.5.10 as affected. Fedora 46 fixed it in openssl-4.0.4-1.fc46.
+No Fedora 44 update fixes it yet. NVD lists versions >= 3.0.0, < 3.0.20 || >= 3.5.0, < 3.5.12 as affected. Fedora bug 100 is open.
+NVD lists only versions < 3.5.5 as affected, so the installed 3.5.9 is not. Red Hat 10 fixed it in 1:3.5.5-1.el10.
+NVD does not list the affected versions yet. No Fedora 44 update fixes it yet. Red Hat 10 has not fixed it.
+NVD does not list the affected versions yet. No Fedora 44 update fixes it yet. Fedora bug 103 is open.
+
+=== Fedora: when the fix comes
+
+Fix in testing: sudo-1.9-2.fc44 since 2026-12-15 (FEDORA-2026-1, 1 of 3 votes). Expected in stable about 2026-12-19, and by 2026-12-23 at the latest, unless testers vote against it. Updates of sudo usually spend 4 days in testing (median of the last 10).
+Fix in testing: sudo-1.9-2.fc44 since 2026-12-15 (FEDORA-2026-1, 1 of 3 votes). Expected in stable by 2026-12-23, unless testers vote against it.
+Fix in testing: sudo-1.9-2.fc44 since 2026-12-11 (FEDORA-2026-1, 1 of 3 votes). Expected in stable by 2026-12-19, unless testers vote against it.
+Fix in testing: sudo-1.9-2.fc44 since 2026-12-15 (FEDORA-2026-1, 1 of 3 votes). Expected in stable by 2026-12-23, unless testers vote against it.
+Fix in testing: sudo-1.9-2.fc44 since 2026-12-15 (FEDORA-2026-1). It is queued for stable: expected 2026-12-17, with Fedora's next daily push.
+Fix in testing: sudo-1.9-2.fc44, submitted and entering testing with Fedora's next daily push (FEDORA-2026-1, 1 of 3 votes). Expected in stable by 2026-12-25, unless testers vote against it.
+Fix in testing: sudo-1.9-2.fc44 since 2026-12-15 (FEDORA-2026-1). Its maintainer decides when it moves to stable.
+Possible fix in testing, in an update of several packages: sudo-1.9-2.fc44 since 2026-12-15 (FEDORA-2026-1, 1 of 3 votes). Expected in stable by 2026-12-23, unless testers vote against it.
+No fix is in testing yet. Fedora 44 usually fixes curl CVEs 46 days after NVD publishes them (median of the last 10 updates).
+
+=== Software NVD gives no versions for
+
+NVD does not list the affected versions of nginx yet. This copy is inside the RPM nginx-custom. The newest version with a distribution's fix is 1.30.9: Alpine 3, Fedora 46, Fedora 44 (in testing).
+NVD does not list the affected versions of nginx yet.
+
+=== The HTML page's answers
+
+--- search for CVE-2026-1
+CVE-2026-1 may affect 1 image, but there is not enough data to confirm it
+High rated by NVD · CVSS 7.5 · denial of service · remote, unauthenticated
+A flaw. Read more at NVD
+Possibly affected · 1 image
+curl 8.18.0-17.fc44
+NVD does not list the affected versions yet. No Fedora 44 update fixes it yet. Fedora bug 2598151 is open.
+No fix is in testing yet.
+in web
+Affected package not present · 1 image
+in api
+Vulnerability data from 2026-12-14 11:19 UTC. For other distributions and NVD's version ranges, run:
+  $ vsec explain CVE-2026-1 'registry.example.com/shop/*:v1.4.2'
+
+--- search for CVE-2026-2
+CVE-2026-2 is listed for a version in 1 image, but vsec excluded it
+High rated by NVD · CVSS 7.5 · denial of service · remote, unauthenticated
+A flaw. Read more at NVD
+Listed as affected, but excluded · 1 image
+curl 8.18.0-17.fc44
+only Grype's copy of Fedora's data lists it as affected; for Fedora RPMs vsec uses its own Fedora data
+Fedora 44: affected < 8.18.0-16.fc44
+in web
+Affected package not present · 1 image
+in api
+Vulnerability data from 2026-12-14 11:19 UTC. For other distributions and NVD's version ranges, run:
+  $ vsec explain CVE-2026-2 'registry.example.com/shop/*:v1.4.2'
+
+--- search for CVE-2026-3
+CVE-2026-3 affects none of 2 images
+High rated by NVD · CVSS 7.5 · denial of service · remote, unauthenticated
+Read more at NVD
+Outside the affected range · 1 image
+curl 8.18.0-17.fc44
+Fedora 44 updates: affected < 8.18.0-16.fc44 · fixed in 8.18.0-16.fc44 · FEDORA-2026-a1
+in api
+Affected package not present · 1 image
+in web
+Vulnerability data from 2026-12-14 11:19 UTC. For other distributions and NVD's version ranges, run:
+  $ vsec explain CVE-2026-3 'registry.example.com/shop/*:v1.4.2'
+
+--- search for CVE-2026-4
+No package here is known to be affected by CVE-2026-4
+The vulnerability data from 2026-12-14 11:19 UTC does not list CVE-2026-4 for any package in these images. It may affect only other packages, or be too new for the data. To find out, run:
+  $ vsec explain CVE-2026-4 'registry.example.com/shop/*:v1.4.2'
+
+--- how to fix: no Fedora fix yet
+No Fedora update for this release fixes it yet. NVD lists the installed version as affected. Fedora 46 fixed it in curl-8.20.2-1.fc46. Fedora bug 2598151 is open.
+No fix is in testing yet.
+Until a Fedora update ships the fix: mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), or accept the risk with a reason; the next scan after the update shows the fixed build.
+
+--- how to fix: no Fedora fix yet
+Fix in testing: curl-8.18.0-18.fc44 since 2026-12-16 (FEDORA-2026-1). Its maintainer decides when it moves to stable.
+Fedora bug 2598151 is open.
+Watch for the Fedora update; the next scan after it shows the fixed build.
+
+--- how to fix: won't fix
+The vendor will not fix it. Mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), replace unzip, or accept the risk with a reason.
+
+--- how to fix: no fix yet
+No fixed version exists yet. Watch for a fix, or accept the risk with a reason.
+
+--- how to fix: fix not released yet
+Fixed upstream in a commit that no release contains yet. Pin that commit, or wait for the release.
+
+--- how to fix: not-shipped
+Nothing to do: the package is used only for tests, development or the build, and is not shipped.
+
+=== vsec explain: the result line
+
+! CVE-2026-9 is open in 1 image of 3
+! CVE-2026-9 is listed for a version in 1 image, but vsec excluded it; see why above
+! CVE-2026-9 may affect 1 image of 2, but there is not enough data to confirm it; see why above
+! CVE-2026-9 is not in the vulnerability data of 2026-12-14 11:19 UTC. It may be newer than the data, or mistyped.
+! CVE-2026-9 is known, but the data does not list the affected packages yet (NVD is still analysing it)
+✓ CVE-2026-9 affects none of 3 images: 1 ships a version outside the affected range, 1 contains it only as not affected, not shipped or not used, 1 does not contain an affected package
+✓ CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; only the software vsec found inside the third-party RPM nginx-custom in 1 image is checked
+! CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; but the third-party RPMs nginx-custom, tool in 2 images may hold software vsec did not find or read
+! CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; but the third-party RPMs a, b, c, d and 2 others in 1 image may hold software vsec did not find or read
+
+=== Source
+
+--- cmd/data.go
+waiting for another vsec to finish updating it
+updated by another vsec
+run vsec update
+update failed for %d of %d sources after %s
+updated in %s · %d of %d sources changed
+
+--- cmd/diff.go
+diff A B | --base REF [B]
+Compare the vulnerabilities of two targets
+Scan two targets and print the vulnerabilities B fixed, those it added and those still open. A and B are any targets vsec scan takes, such as two tags of an image pattern, two repository tags, or a directory and an image. --base REF compares a branch with the commit where it left REF, as a pull request does: B is a directory of a clone, the current one when left out, and A is the merge base of its HEAD and REF, found in that clone as it is (git fetch first). Changes REF gained since are not B's, so they are not counted. A is scanned as REPO@COMMIT of the clone's origin and saved as that commit, but read from the clone, which needs no network or login. Both are matched now against the same, newest vulnerability data, so every difference is in what the targets contain, not in what was known when each was scanned. A repository compared with a directory is read as the directory is, with the base images its Containerfiles pull. Findings are never stored: an SBOM saved by an earlier scan is read from the archive, and anything else is read now. A vulnerability is matched by its id and package, whatever the package's version: an upgrade that still has it leaves it open, with both versions. On a terminal the comparison is printed as a table. Otherwise, as in CI, it is printed as TSV on stdout, one row per vulnerability, with the result as logfmt on stderr, and a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY. --format tsv prints TSV on a terminal too. --html (or --format html) writes the HTML report of the comparison: on a terminal it is saved in the cache directory and opened in the browser, otherwise written to stdout. -o FILE also writes the comparison to FILE, whatever stdout gets: FILE.html as the page, FILE.tsv as TSV. The exit status is 0 also when B added vulnerabilities; --fail-on new makes it 1 then, as a check on a pull request needs, and also when a base image of either side could not be read, or B newly takes one from a variable without a default, because the comparison then misses its vulnerabilities.
+vsec diff --base main # this branch against where it left main vsec diff --base origin/main --fail-on new # in CI: fail when the branch adds one vsec diff 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2' vsec diff github.com/acme/shop@v1.4.1 github.com/acme/shop@v1.4.2 vsec diff github.com/acme/shop@main . # the working copy against main as it is now vsec diff --html 'registry.example.com/shop/*:v1.4.1' 'registry.example.com/shop/*:v1.4.2'
+--base takes one target, B, or none for the current directory: A is where B's branch left %s
+diff takes two targets, A and B, or --base REF to compare this branch with where it left REF, such as vsec diff --base main
+Compare B with the commit where its branch left `REF`, a branch, tag or commit of B's clone, as a pull request does
+Exit with status 1 when B adds a vulnerability or a base image could not be read: `new`, the only value
+--base %s finds A in B's clone, and %s is a %s, not a directory
+run it in a clone of the branch, or name both sides: vsec diff A B
+merge base of B and …
+… (a variable without a default)
+… · some parts could not be read
+; see the failed lines above
+some parts could not be read; see the failed lines above
+
+--- cmd/ecosystem.go
+Show only findings in these ecosystems, such as rpm,go (go includes go-stdlib); the scan still reads and saves everything
+unknown --ecosystem %q: use %s, or another Syft package type such as terraform
+
+--- cmd/explain.go
+explain ID [TARGET...]
+Say whether a vulnerability affects targets, and why
+Say whether one vulnerability affects each place the targets hold, and why, from the same matching as vsec scan. ID is a CVE, GitHub advisory (GHSA), Go (GO) or other id; its aliases count too. TARGET is any target vsec scan takes, read as vsec scan reads it: an SBOM saved by an earlier scan comes from the archive. Without a target, every saved inventory is matched, from the archive alone, and the findings history is not changed. Each installed version of a package that the vulnerability data lists gets a verdict and the reasons for it: open reported by vsec scan set aside listed as affected, but excluded by vsec, with the reason cannot tell possibly affected: there is not enough data to confirm it not affected, not shipped, reported by vsec scan, but not as open not used outside the affected range the installed version already has the fix, or the vulnerability never affected it Places without such a package are listed separately. So are the packages of other distributions and the version ranges from NVD, which some scanners compare with. On a terminal the answer is printed as text. Otherwise, as in CI, it is printed as TSV on stdout, one row per package version and place, with the result as logfmt on stderr. The exit status is 0 also when the vulnerability is open.
+vsec explain CVE-2026-12345 'registry.example.com/shop/*:v1.4.2' vsec explain GHSA-xxxx-xxxx-xxxx . # the working copy vsec explain CVE-2026-12345 # every saved inventory
+… · some parts could not be read
+some parts could not be read; see the failed lines above
+
+--- cmd/html.go
+Output format: html (a page to open in a browser) or tsv; default: a table on a terminal, TSV otherwise
+The same as --format html
+Also write the findings to `FILE`: FILE.html as the HTML page, FILE.tsv as TSV; repeatable
+Output format: json (the fix plan, for scripts and agents), html (a page to open in a browser) or tsv (every finding); default: a table on a terminal, TSV otherwise
+Also write the findings to `FILE`: FILE.html as the HTML page, FILE.json as the fix plan, FILE.tsv as TSV; repeatable
+Exit with status 1 while a vulnerability is `fixable`, the only value, or a base image could not be read
+unknown --format %q: use json, html or tsv
+unknown --format %q: use html or tsv
+--html and --format %s name different formats: use one of them
+unknown --fail-on %q: use fixable
+unknown --fail-on %q: use new
+a comparison has no fix plan, so no JSON: use --format tsv, or vsec scan B --format json for what B can fix
+--output %q: --output takes a file name, such as report.html; --html or --format chooses the format of stdout
+--output %q: name the file .html for the HTML page, .json for the fix plan or .tsv for TSV
+--output %q is a directory: name a file in it, such as %s
+--output %q: directory %s does not exist
+a file of --output could not be written
+… · some parts could not be read; see the failed lines above
+no free temporary name in %s
+open it in a browser
+opened in the browser
+no browser opener on %s
+no desktop session
+
+--- cmd/report.go
+Print the open findings of a saved release
+Print the open findings of a saved release from the findings history, as of the last scan or rescan. Run vsec rescan first for the newest data. The release is named as in vsec scan, product@release; "report product release" works too. On a terminal the findings are printed as a table; otherwise as TSV on stdout, with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY. --html (or --format html) writes a page to read in a browser: on a terminal it is saved under ~/.cache/vsec/reports and opened, otherwise it is written to stdout. -o FILE also writes the findings to FILE, whatever stdout gets: FILE.html as the page, FILE.json as the fix plan, FILE.tsv as TSV. --format json prints the fix plan and --fail-on fixable exits with status 1 while anything is fixable, as in vsec scan --help. --ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and counts the open findings it left out. The HTML page keeps every row, filtered.
+vsec report shop@v1.4.2 vsec report shop@v1.4.2 --html vsec report shop@v1.4.2 -o shop-v1.4.2.html -o shop-v1.4.2.tsv vsec report shop@v1.4.2 --ecosystem go,python
+release %s %s is not saved
+save it with --as: vsec scan REPO@… 'REGISTRY/PATH/*:…' --as …@…
+stored findings, last matched …
+%q is not a release: name it as product@release, such as shop@v1.4.2
+
+--- cmd/rescan.go
+Match every saved inventory against the newest data
+Match every saved inventory against the newest vulnerability data and update the findings history. It reads only the archive and the local data: no registry, no git, no network. Inventories already matched with the same data and vsec version are skipped. The findings that are new since the last match are printed: as a table on a terminal, otherwise as TSV on stdout with a Markdown summary appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY. The daily job runs vsec update && vsec rescan.
+Nothing to rescan: %s already matched with this data · snapshot %s
+Rescanned %s of %s in %s · +%s · %d gone · snapshot %s
+Rescan failed for … · …
+
+--- cmd/root.go
+Find known vulnerabilities in what a product ships, and keep them for every release
+Find known vulnerabilities in what a product ships, and keep them for every release. Without a command, vsec is vsec scan: it scans its targets with the same flags, and the current directory when there are none. See vsec scan --help for what a TARGET can be. A target named like a command, such as a directory called update, needs a path prefix: vsec ./update. For coding agents and scripts: vsec TARGET --format json the fix plan, one change per line: what to upgrade, to which version, where it is and what that fixes, the worst first vsec TARGET --fail-on fixable exit status 1 while anything is fixable vsec diff --base main what this branch fixed and added, against the commit where it left main vsec explain ID TARGET whether one vulnerability affects it, and why Without a terminal the default is TSV with every finding in every image, about 1 MB for two dozen images; the JSON has each vulnerability once. To bring the fixable ones to 0: run vsec . --format json in the repository, make the first change in "fix", run the project's tests, and scan again, until "fix" is empty. "to" is the lowest version that fixes everything listed: a newer one is fine, such as one another change requires. "needed_by" lists the packages that need it: one with "allows_fix": false has to be upgraded with it. Entries in "no_fix_yet" wait for a release that does not exist yet: leave them. A scan of an image reads what was built, so it shows a fix only after the image is built again. The result is also the last line on stderr, with fixable= and open=: result=warning means something is fixable, result=ok that nothing is, though vulnerabilities with no fix yet can be open. Exit status: 0 done, also with open vulnerabilities; 1 an error, a part that could not be read ("failures") or --fail-on. An unread base image is only a warning, but the plan then says "complete": false. Vulnerability data older than 4 hours is updated first, which takes about a minute, and the first update on a machine about 10. vsec never asks a question and never changes what it scans.
+vsec # the current directory vsec github.com/acme/shop@v1.4.2 # the repository at a tag vsec ghcr.io/acme/shop:1.4.2 --html # one image, as an HTML page vsec . --format json # what to fix here, for an agent or a script vsec explain CVE-2026-12345 ghcr.io/acme/shop:1.4.2 # whether it affects the image, and why vsec update && vsec rescan # the daily job
+Print the version and exit
+User config file (default: XDG vsec/config.toml)
+Verbose diagnostics on stderr
+Detailed diagnostics in ~/.cache/vsec/vsec.log, emptied at start
+unknown command %q for %q The nearest command: %s
+
+--- cmd/scan.go
+Scan directories (default .), repositories at a ref, images or files
+Scan targets and print their findings. vsec decides what a TARGET is by these rules, in order, without config and without asking git or a registry: 1. nothing the current directory 2. podman:NAME, docker:NAME, a local image oci-dir:PATH 3. a path that exists a directory, or a file read by its content: SBOM, binary, lockfile or image archive; / is the running system 4. REPO@REF a git repository at a tag, branch or full commit, fetched into vsec's own cache 5. REGISTRY/PATH*:TAG every image whose repository matches and that has the tag 6. REGISTRY/PATH:TAG one image, from its registry 7. anything else an error REPO is github.com/org/repo (fetched over SSH), git@host:org/repo.git, or an https:// or ssh:// URL; only a URL names a port. vsec never reads or changes other clones of it. Saved: a clean clone and REPO@REF as the repository's commit, images by digest. A directory with changes, local images, files and the host (/) are printed only. --as product@version saves all targets of the command as one release, which vsec report shows: a clean clone or REPO@REF as its source, images, files. On a terminal the findings are printed as a table. Otherwise, as in CI, they are printed as TSV on stdout, progress and the result as logfmt on stderr, and a Markdown summary is appended to $WAKE_SUMMARY and $GITHUB_STEP_SUMMARY. --format json prints the fix plan, for scripts and coding agents: complete false when a part could not be read; "failures" says which, or "warnings" for a base image counts fixable, changes, no_fix_yet and open vulnerabilities fix the changes, one per line, known exploited and most severe first: package, from, to, step (rebuild, patch, minor, major), found_in (the places and the files there), needed_by (the packages that need it, and whether they allow the version) and fixes (the vulnerabilities) no_fix_yet the packages no change can fix yet, and what each waits_for See vsec --help for how to work through it. --html (or --format html) writes a page to read in a browser: on a terminal it is saved under ~/.cache/vsec/reports and opened, otherwise it is written to stdout. -o FILE also writes the findings to FILE, whatever stdout gets: FILE.html as the page, FILE.json as the fix plan, FILE.tsv as TSV. --fail-on fixable exits with status 1 while anything is fixable, or when a base image could not be read, after printing everything: a gate for CI. --ecosystem rpm,go shows only those ecosystems (go includes go-stdlib) and counts the open findings it left out; --fail-on counts only those too. It changes the output only: the scan reads and saves everything. The HTML page keeps every row, filtered.
+vsec scan # the current directory vsec scan github.com/acme/shop@v1.4.2 # the repository at a tag vsec scan registry.example.com/shop/web:v1.4.2 # one image vsec scan 'registry.example.com/shop/*:v1.4.2' # every image with the tag vsec scan github.com/acme/shop@v1.4.2 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2 vsec scan . 'registry.example.com/shop/*:v1.4.2' --as shop@v1.4.2 # in CI, in the checkout vsec scan registry.example.com/shop/web:v1.4.2 --ecosystem rpm # OS packages only vsec scan registry.example.com/shop/web:v1.4.2 -o web.html # the table, and the page in web.html vsec scan . --format json # what to fix here, for an agent or a script vsec scan / # the running system
+Save the targets as one release, product@version
+--as %q: name the release as product@version, such as shop@1.4.2
+--as cannot save the host (%s): it changes with every upgrade; scan it without --as
+some parts could not be read; see the failed lines above
+… · some parts could not be read
+could not read …: …
+
+--- cmd/update.go
+Refresh all vulnerability data, in parallel
+Waiting for another vsec to finish updating the data
+Update cancelled after %s; run vsec update again to resume
+Update failed for %d of %d sources after %s · previous data kept
+Updated in %s · snapshot %s · %d of %d sources changed
+run vsec update again
+Bodhi's release list failed; syncing the releases synced before: …
+
+--- internal/config/config.go
+machine settings and remote belong in the user config, ~/.config/vsec/config.toml
+vsec no longer reads a release's images from settings; name them in the command: vsec . 'registry.example.com/project/*:v1.4.2' --as product@v1.4.2
+%s: vendored entry %d needs name, ecosystem and version
+%s: vendored %s: url_pattern must contain {version}
+%s: priority.epss %v must be between 0 and 1, such as 0.1 for 10%%
+%s: priority.deadlines.%s: use critical, high, medium, low, negligible or unknown
+%s: priority.deadlines.%s must be a number of days above 0
+%s: priority.exposure.%s = %q: use %q or %q
+
+--- internal/diagnostics/log.go
+trace log %s is not a private regular file
+
+--- internal/engine/db.go
+run vsec update
+database has no description
+the Grype database lists no providers
+checking Anchore's listing
+run vsec update again; the installed database is kept
+report this; vsec needs every provider it lists
+newest Grype database was built %s ago
+check https://grype.anchore.io/databases; Anchore has not published a build
+stopping once the download ends
+unsubscribe from Grype events
+
+--- internal/engine/dbinstall.go
+the Grype database lacks providers %s
+the Grype database has no %s
+another vsec update is installing the Grype database
+wait for it to finish
+the installed database is kept; run vsec update after Anchore's next build, and report this if it repeats
+
+--- internal/engine/lookup.go
+the Grype database gives no access to its aliases
+
+--- internal/engine/match.go
+the rule for …
+a Grype ignore rule excluded it
+Grype excluded it: …
+the Go vulnerability database
+vendored %s: ecosystem %q is not supported; use npm, python or go
+
+--- internal/engine/records.go
+the %s matcher panicked: %v
+… lists this version as not affected
+
+--- internal/engine/rpmchangelog.go
+remove RPM database copy
+RPM header too short
+RPM header of %d entries and %d bytes does not fit in %d bytes
+RPM header without a name
+
+--- internal/engine/sbom.go
+remove image temporary files
+copying Go binaries
+no such file
+decode SBOM: unknown format
+
+--- internal/engine/thirdparty.go
+reading third-party RPMs
+reading RPM changelogs
+
+--- internal/engine/upstream.go
+the Grype database gives no access to its tables
+
+--- internal/fedora/bodhi.go
+Bodhi workers %d/%d · %d requests · %d %s
+no update alias in link %q
+
+--- internal/fedora/rpmver.go
+parse NVR %q: no release
+parse NVR %q: no version
+parse NVR %q: empty version or release
+parse source RPM %q: not a .src.rpm file name
+
+--- internal/fedora/source.go
+run vsec update again; the pages already fetched are kept
+reading the updates in testing
++%s updates · %s security · %s CVEs
+no new updates
+· … with CVE fixes in testing
+updates of Fedora %d kept moving between Bodhi's pages during %d readings; read fewer than Bodhi lists: %s
+
+--- internal/fedora/testing.go
+under a day
+Fix in testing:
+Possible fix in testing, in an update of several packages:
+, submitted and entering testing with Fedora's next daily push
+…It is queued for stable: expected …, with Fedora's next daily push.
+Updates of %s usually spend %s in testing (median of the last %d).
+…Expected in stable by …, unless testers vote against it.
+…Its maintainer decides when it moves to stable.
+, and by … at the latest, unless testers vote against it
+…Expected in stable about …….…
+No fix is in testing yet.
+Fedora %d usually fixes %s CVEs %s after NVD publishes them (median of the last %d updates).
+
+--- internal/fedora/trackers.go
+Fedora tracker bugs
+run vsec update again
+
+--- internal/fedora/unfixed.go
+No Fedora %d update fixes it yet
+The installed build has the fix, from an update that is still in testing (…).
+…, in testing, fixes it in …
+The fix is not in Fedora %d stable yet
+NVD lists only versions … as affected, so the installed … is not
+NVD published it on …, but vsec has Fedora updates only from …, so an earlier fix would be missed
+Fedora %d fixed it in %s
+Fedora bug … is open
+Fedora bugs … are open
+… fixed it in …
+… has not fixed it
+… will not fix it
+NVD has no product that matches this package, so the installed version cannot be checked
+NVD does not list the affected versions yet
+NVD lists versions … as affected
+
+--- internal/findings/priority.go
+remote, needs login
+remote, needs user action
+needs user action
+hard to exploit
+reaches beyond the vulnerable component
+
+--- internal/findings/record.go
+only Grype's copy of Fedora's data lists it as affected; for Fedora RPMs vsec uses its own Fedora data
+the RPM %s installs this package, so vsec uses Fedora's data for that RPM: Fedora patches it without changing the version
+the RPM %s installs this package, so vsec reports the vulnerabilities of that RPM instead
+
+--- internal/gitrepo/cache.go
+%s has no commit %s
+%s is no tag or branch of %s; %w
+%s has no tag or branch %s
+a repository address cannot start with -
+no valid tag, branch or commit name
+mark cache clone used
+unlock cache clone
+close cache lock
+prune cache clone
+walk cache clones
+
+--- internal/gitrepo/gitrepo.go
+not in a git repository
+not a git repository
+the clone at %s has no branch, tag or commit %s
+HEAD and %s have no common commit in the shallow clone at %s: fetch their history first, such as git fetch --unshallow
+HEAD and %s have no common commit
+a commit fetched from the remote needs its full 40-character hash
+couldn't find remote ref
+not our ref
+archive entry %q leaves the target directory
+
+--- internal/govuln/govulncheck.go
+extract has more than a header and a body
+
+--- internal/govuln/lookup.go
+the Go vulnerability database
+
+--- internal/govuln/mirror.go
+Go vulnerability db
+no Go vulnerability database in %s
+run vsec update
+vulndb.zip is from …, older than the installed database
+vulnerability database index/db.json has no modified time
+vulnerability database is empty: %d modules, %d entries
+vulndb.zip: unsafe path %q
+vulndb.zip unpacks to more than %d MB
+
+--- internal/govuln/parse.go
+govulncheck finding for %s has no trace
+
+--- internal/inventory/archive.go
+bad inventory id %q
+%s of %s changed: sha256 %s, manifest says %s
+%s is not listed in the manifest of %s
+remove unfinished inventory
+add %s to %s: the inventory is not in the archive
+release %s %s was saved at commit %s, the tag now points to %s
+
+--- internal/registry/cache.go
+layer %s arrived with digest sha256:%s
+cached layer %s has digest sha256:%s
+
+--- internal/registry/registry.go
+run podman login …
+image not found
+
+--- internal/releases/source.go
+reading the advisories
+%s · %s asked · %s without a stable fix
+run vsec update again; the answers already read are kept
+not asked: the index does not answer
+no package index for %s
+
+--- internal/report/diff.go
+no such package in …
+… fixed · … new · … still open
+Fixed in B
+New in B
+**New in B: %s** · fixed in B: %s · still open: %s
+| Severity | Package | A → B | Vulnerability | Found in | |---|---|---|---|---|
+%d more in the full output.
+
+--- internal/report/explain.go
+listed as affected, but the scan did not report it
+not shipped: only tests or development use the package
+not affected: the CVE was rejected
+not affected: govulncheck found the vulnerable code not used
+… is open in … of …
+… is listed for a version in …, but vsec excluded it; see why above
+… may affect … of …, but there is not enough data to confirm it; see why above
+… is not in the vulnerability data of …. It may be newer than the data, or mistyped.
+… is known, but the data does not list the affected packages yet…
+ships a version outside the affected range
+ship a version outside the affected range
+contains it only as not affected, not shipped or not used
+contain it only as not affected, not shipped or not used
+does not contain an affected package
+do not contain an affected package
+… affects none of …: …
+the third-party RPM …
+the third-party RPMs …
+…… may hold software vsec did not find or read
+only the software vsec found inside …… is checked
+(NVD is still analysing it)
+(its CVE was rejected)
+(its CVE is disputed)
+Grype's copy of …'s data says this version is affected (…); vsec's own Fedora data decides
+Grype's copy of …'s data agrees
+lists it, without versions
+Listed as affected, but excluded
+Outside the affected range
+Affected package not present
+· … · not covered by any distribution's data
+Packages listed in the data
+advisories of distributions and image vendors
+
+--- internal/report/page.html
+Filter by words in a package, vulnerability or location, or look up a CVE; click a package to see only it ( / )
+Probability of exploitation
+Only vulnerabilities in CISA's Known Exploited Vulnerabilities catalog
+Only open findings past their deadline
+Severity and CVSS base score
+What an attack could do and who can attack, from the CVSS vector. It describes the vulnerability wherever it occurs, not this product
+The chance of exploitation in the next 30 days (EPSS), or exploited when CISA lists it as known exploited
+How strongly the product is affected. Confirmed: its Go code calls the vulnerable function. Likely: a Go binary contains it. Unknown: nothing checked the code, only the version matches (every package but Go)
+What fixes it: the fixed version and how to get it
+Where it was found: repo for the repository's lockfiles and go.mod files, image for a container image, file for one file or SBOM
+Filter by words in a package, version, RPM or file
+Only package versions with open vulnerabilities
+Open vulnerabilities of this version: rows of the table above
+No fix yet
+With open vulnerabilities
+How to read this page
+
+--- internal/report/page.js
+Fixed in B
+New in B
+Open in A, not open in B: B upgraded, dropped or stopped shipping the package
+Open in B, not open in A
+Open in both, whatever the package's version
+No fix yet
+Rebuild with updates
+A distribution package: rebuilding the image with today's updates fixes it
+A patch release of the same minor version fixes it
+A newer minor version fixes it
+Only a newer major version fixes it; callers may need changes
+A newer version fixes it
+vulnerable code called
+vulnerable code linked
+vulnerable code not used
+code in the binary
+code not checked
+code not used
+tests or development
+on disk, nothing uses it
+Code not used
+govulncheck traced a call from the product's Go code to the vulnerable function: the product uses it.
+The Go binary contains the vulnerable function. The Go linker leaves out code that nothing can reach, so it is probably used, but govulncheck cannot tell from a binary whether it is called. A scan of the source can confirm it.
+Nothing checked whether the product uses the vulnerable code; only the installed version is in the advisory's vulnerable range. vsec checks code only for Go, with govulncheck, and only for advisories in the Go vulnerability database: Python and npm advisories do not name the vulnerable function. Treat it as affected until someone checks.
+govulncheck found that the product does not use the vulnerable code: the binary does not contain the function, or the source never calls it.
+Used only for tests, development or the build: a development dependency, a Go module only tests use, or a file listed in not_shipped in .vsec.toml. The product does not contain it.
+On this host but not used: a kernel that is installed but does not run, or a directory nothing loads, such as one an RPM upgrade moved aside or the packages of a Python version the host no longer has.
+Whoever assigned the CVE withdrew it, for example as a duplicate or as no vulnerability.
+Found in the repository's lockfiles and go.mod files: what the code requires at the scanned commit. A package only here may never reach an image.
+Found in a container image, including the distribution's packages, which no lockfile lists.
+Found in a single file or SBOM given to the scan.
+Found on the running system: its RPMs, and the binaries and packages installed outside them.
+Anyone who can send data to the vulnerable code over a network can attack: no account or login, and nobody else has to do anything (CVSS attack vector network, no privileges, no user interaction).
+remote, needs login
+The attacker comes over the network but needs an account first (CVSS privileges required).
+remote, needs user action
+The attacker comes over the network, but a user must do something first, such as open a file or a link (CVSS user interaction required).
+The attacker must be on the same local network, such as the same Wi-Fi, VLAN or Bluetooth range (CVSS attack vector adjacent).
+The attacker must already run code or have a shell on the machine, or get a user there to open a file (CVSS attack vector local).
+The attacker must touch the device (CVSS attack vector physical).
+The attacker needs an account (CVSS privileges required).
+needs user action
+A user must do something, such as open a file or a link (CVSS user interaction required).
+hard to exploit
+The attack depends on conditions the attacker does not control, such as winning a race or knowing a secret (CVSS attack complexity high, or attack requirements present).
+reaches beyond the vulnerable component
+A successful attack affects other components too, such as a browser that runs injected script, or an escape from a sandbox (CVSS scope changed).
+This describes the vulnerability wherever it occurs, not this product: the Affected column says whether the product uses the vulnerable code.
+NVD (less precise)
+Known exploited: in CISA's KEV catalog
+Known exploited (CISA KEV), or EPSS at least …: likely to be exploited in the next 30 days
+EPSS at least …
+EPSS between … and …
+No EPSS score: the vulnerability has no CVE id, or FIRST has not scored it yet
+the Go vulnerability database
+denial of service
+no direct impact
+Full compromise: an attacker can read and change everything the vulnerable component handles, and stop it. Often this means running their own code.
+Disclosure: an attacker can read all data the component handles, such as files, memory or secrets.
+Partial disclosure: an attacker can read some data, but cannot choose all of it.
+Tampering: an attacker can change any data the component handles.
+Partial tampering: an attacker can change some data, but cannot control all of it.
+Denial of service: an attacker can stop the component, for example crash it or exhaust its memory.
+Degraded service: an attacker can slow the component down or disrupt it in part.
+No direct impact on the vulnerable component's own data or service.
+confidentiality …, integrity …, availability …
+Nothing to fix now. Goal: 0
+in …, waiting for a fix
+every open vulnerability has a fix
+Open past the deadline for their severity
+open past the deadline for their severity
+· most severe first: …
+Show the findings in …
+from the archive…
+taken and saved
+taken, not saved
+read from the file
+grid compact roots
+List the packages read from it
+no file recorded
+installed by the RPM …
+for tests, development or the build only: not shipped
+Show its open vulnerabilities in the table above
+, the first … shown
+Show the packages of every file
+vulnerable code not used, or CVE rejected
+· … more not shipped
+· … more not used
+…: severity × probability of exploitation
+low or other
+…; a scan moves them to Fixable once their fix ships
+In CISA's Known Exploited Vulnerabilities catalog
+likely only when known exploited
+likely from EPSS …
+… with an exposure…
+exposure not set
+A and B were both matched now against the same vulnerability data, so every change comes from what they contain. A vulnerability is matched by its package and any of its ids, whatever the version: an upgrade that still has it leaves it open, and the Package column shows the versions in A → B. Fixed in B: open in A and not in B, counted by A's package versions. New in B and Still open: B's open vulnerabilities, counted by B's package versions, so together they are what a scan of B reports as open.
+The rating of the record that matched: the distribution's own for its packages, GitHub's for a GHSA, NVD's otherwise. Hover it to see who rated it. The CVSS base score sits beside it; a score in another band names its source, such as NVD 6.5.
+From the CVSS vector, so it describes the vulnerability wherever it occurs, not this product. What an attack could do: full compromise, disclosure, tampering, denial of service, or partial forms of them. Who can attack: remote, unauthenticated (anyone who can send it data over a network, without a login or anyone's help); remote, needs login; remote, needs user action; adjacent network; local; physical. Hover the words for more.
+How strongly the product is affected. Confirmed: govulncheck traced a call from its Go code to the vulnerable function. Likely: a Go binary contains the vulnerable function. Unknown: nothing checked the code, and only the installed version is in the vulnerable range; for packages other than Go this is all vsec knows. Not affected: govulncheck found the vulnerable code unused, or the CVE was rejected. Not shipped: only tests, development or the build use the package.
+Where the scan found it, by kind. repo: the repository's lockfiles and go.mod files at the scanned commit, which is what the code requires, including packages that never reach an image. image: a container image from the registry, including the distribution's packages. file: a single file or SBOM. A release scan reads the repository and every image of the release; the Repo and Images chips show one side.
+EPSS: the chance that the vulnerability is exploited anywhere in the next 30 days, with its percentile among all scored CVEs. A listing in CISA's Known Exploited Vulnerabilities catalog shows as exploited. The table sorts by it: known exploited first, then by EPSS, then by severity. EPSS scores only CVE ids; the rest show as not scored.
+Open vulnerabilities with a released fix the product can take: an upgrade of a package it pins, a newer Go, a rebuild of an RPM it builds itself, or a rebuild with the distribution's updates. This is the number to keep at 0. A click on a row shows how to fix it.
+The other open vulnerabilities: the distribution has not shipped a fix, an RPM bundles the package and waits for its update, or nobody has released one. They count as open, and a scan moves them to Fixable once their fix ships.
+known exploited counts as likely, EPSS of at least … as possible
+known exploited or EPSS of at least … counts as likely, … to … as possible
+The rows of the chosen status by severity and probability: …, less as unlikely. A click on a cell shows its rows. Set the EPSS that counts as likely with [priority] epss in .vsec.toml.
+…every other image: …
+Not set. Set [priority.exposure] in .vsec.toml to show which images the internet can reach.
+…, counted from when a saved release first had the finding
+None. Set [priority.deadlines] to see what is overdue.
+Click: hide these.
+Click: show these too.
+Click: show only these.
+fixed by the upgrade
+fix in testing
+No fixed version: mitigate the exposure, replace the package, or accept the risk with a reason
+no fix yet
+mitigate or replace
+; used in ransomware campaigns
+In CISA's Known Exploited Vulnerabilities catalog…
+no CVE id
+; higher than …% of scored CVEs
+Chance of exploitation in the next 30 days…
+No CVSS vector in the data: what an attack could do is unknown
+CVSS base score……
+cargo update -p … --precise …
+dnf upgrade -y --advisory=…
+dnf upgrade -y …
+apt-get update && apt-get install -y --only-upgrade …
+apk upgrade --no-cache …
+Copy the command
+Listed as affected, but excluded
+Outside the affected range
+Severity unknown: no source of the data rates it yet
+Read more at …
+No package here is known to be affected by …
+The vulnerability data from … does not list … for any package in these …. It may affect only other packages, or be too new for the data. To find out, run:
+… is listed for a version in …, but vsec excluded it
+… may affect …, but there is not enough data to confirm it
+… affects none of …
+Affected package not present · …
+Vulnerability data from …. For other distributions and NVD's version ranges, run:
+…. The Scanned section lists what vsec found inside.
+No findings match these filters
+… has … that the other filters hide. Clear the filters to see them.
+… is not in the table
+A or B
+The table lists only findings. To check whether … affects …, run:
+Nothing to do: B no longer has it (……).
+Nothing to do: the package is used only for tests, development or the build, and is not shipped.
+Nothing to do: ….
+Install the distribution's update:
+Upgrade to the patch release:
+Upgrade to the newer minor version:
+Upgrade to the next major version; callers may need changes:
+Build the binaries with Go
+…. Upgrade them together.
+Run it in the Containerfile, or rebuild on the current base image, which usually has the update. An image someone else builds, such as an upstream release tag, never changes: move to a newer tag.
+fix not released yet
+Fixed upstream in a commit that no release contains yet. Pin that commit, or wait for the release.
+No Fedora update for this release fixes it yet.
+NVD lists the installed version as affected.
+Until a Fedora update ships the fix: mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), or accept the risk with a reason; the next scan after the update shows the fixed build.
+Watch for the Fedora update; the next scan after it shows the fixed build.
+The vendor will not fix it.
+No fixed version exists yet.
+Until one does: mitigate it
+… (keep untrusted input away from the vulnerable code, or turn the feature off), replace …, or accept the risk with a reason.
+Watch for a fix, or accept the risk with a reason.
+A patched fork can replace the module in go.mod:
+go mod edit -replace=…=<fork>@<version>
+Exposure not set: set [priority.exposure] in .vsec.toml to show whether the internet can reach the image.
+· used in ransomware
+EPSS … chance in the next 30 days…
+No known exploitation; no EPSS score
+: the vendor or others dispute that this is a vulnerability
+The vendor or others dispute that this is a vulnerability
+Matched by NVD data, which is less precise than advisories
+The package's versions in A → B
+Built from the same source package, and fixed by the same update
+No open findings
+Nothing to fix now
+Neither A nor B has an open vulnerability.
+Nothing shipped has a known vulnerability.
+The open vulnerabilities have no fix yet: choose No fix yet to see them.
+Clear the filters to see every finding.
+What B did to it: fixed, new, or still open
+
+--- internal/report/plan.go
+held back by … …, which needs …
+Rebuild with the distribution's updates: …
+Build with Go …
+in the RPM …
+nothing: the vendor will not fix them
+, … of … in testing
+, fixed upstream in …
+an RPM update of …
+a Fedora update
+a release with the fix
+a fix: none released yet
+a fix: unknown whether there is one
+· nothing the product can fix now
+No fix yet
+· not shipped, not used or not affected
+
+--- internal/report/report.go
+… in other ecosystems not shown
+SBOM from the archive, saved …
+SBOM from the archive
+SBOM taken now and saved
+SBOM taken now, not saved
+SBOM read from the file, not saved
+from the archive
+taken now and saved
+taken now, not saved
+read from files, not saved
+fixed upstream in …
+in third-party RPM …, …
+fix not released yet
+no Fedora fix yet, … is in testing
+no Fedora fix yet, fixed upstream in …
+no Fedora fix yet
+no fix yet
+… not affected (vulnerable code not used)
+· … with no fix yet
+· no fix yet: %s · open: %s
+| Severity | Fixable | No fix yet | |---|---:|---:|
+Not counted: %s not shipped, %s not affected (vulnerable code not used)
+, %s not used on this host
+| Kind | Read | Skipped | |---|---|---|
+| Ecosystem | File | Packages | Note | |---|---|---:|---|
+| Ecosystem | Files | Packages | |---|---:|---:|
+| Change | Step | Fixes | Worst | Found in | |---|---|---:|---|---|
+%d more in the full output.
+| Package | Waits for | Vulnerabilities | Worst | Found in | |---|---|---:|---|---|
+
+--- internal/report/thirdparty.go
+what is inside was not read: …
+found, but not covered by any data: …
+… in its files, checked like any other
+no software identified inside, so none of its files is checked
+…; its other files are not checked
+third-party RPM (…): no distribution's data covers it; …
+
+--- internal/scan/compose.go
+--as takes one source, a clean clone or a repository at a ref; %d were given
+release %s %s is saved already, at commit %s, not %s
+give --as another version
+release %s %s is saved already, with other parts
+comparing with the saved release
+%s %s; --as saves a release's source only at a commit
+is not in a git repository
+scan it without --as
+is a subdirectory
+give the top of the repository, …
+commit them, or scan without --as
+has … (assume-unchanged, skip-worktree or outside a sparse checkout)
+list them with git ls-files -v | grep -v ^H, or scan without --as
+has no commits
+%s names product %s in %s, not %s
+SBOM taken now and saved · …
+remove Go binaries
+SBOM taken now and saved · … · …
+%s image inspect %s: no image id
+%s cannot be saved with --as
+save the image to an archive (oci-archive:) or push it and give its registry reference
+
+--- internal/scan/data.go
+no vulnerability data yet
+run vsec update
+last updated … ago
+grype-db (built %s ago)
+vulnerability data is older than %s: %s
+%s: %s with no Fedora %d fix yet are not checked against the RPMs' changelogs, which may list a fix, because %s
+Fedora fixed it in the same build for another release.
+the RPM's changelog
+The changelog of the installed RPM lists it as fixed.
+Fedora %d data is %s: the last vsec update could not sync it, so the newest fixes may be missing
+%s: the third-party RPM %s %s is not checked, as %s
+Fedora %q is not a release number; Fedora %d assumed from the release tags of %d RPMs
+Fedora %q is not a release number and its RPMs are not Fedora builds; Grype's data used for them
+the image says Fedora %d, but %s (.fcN), as in ELN; Grype's Fedora %d data used for them, which may not fit
+no /etc/os-release; Fedora %d assumed from the release tags of %d of %d RPMs
+none of its %d RPMs is a Fedora build
+only 1 of its %d RPMs is a Fedora build
+only %d of its %d RPMs are Fedora builds
+Fedora %d: no data yet, Grype's Fedora data used instead; the next vsec update syncs it, and vsec rescan then matches saved inventories again
+the image was saved before vsec read third-party RPMs; a scan of the image by its reference reads them once
+it was saved before vsec read third-party RPMs
+the image was saved before vsec read every RPM's changelog; a scan of the image by its reference reads them once
+it was saved before vsec read every RPM's changelog
+
+--- internal/scan/explain.go
+%q is not a vulnerability id; give one such as CVE-2026-12345, GHSA-xxxx-xxxx-xxxx or GO-2026-1234
+%s is a Fedora update that fixes %s: %s
+explain one of them, such as vsec explain …
+every saved inventory
+inventory %s is in the index but not in the archive %s
+
+--- internal/scan/files.go
+not in a registry: built locally?
+base image %s could not be read: %v
+read base images: …
+base image … has no default: not checked
+%d more for %s only, not shipped
+%d not pinned, versions chosen at install time: %s
+no lockfile: versions chosen at install time, not checked
+Go workspace; its modules are read
+base image of …
+could not be read: …
+not in a registry, probably built locally · used by …
+
+--- internal/scan/host.go
+, %s not from an RPM
+vsec runs in a container, such as a toolbox: / is the container's file system, and the host's is at /run/host
+…: a kernel image no RPM owns; vsec does not match kernel images
+kernel %s is installed, but %s runs: reboot to use it
+not checked: %s, which vsec does not read
+not checked: %s is on $PATH and holds %s; scan it with vsec %s
+installed, not running: kernel … runs
+%s labelled not used: %s
+….rpmmoved was left behind by an RPM upgrade
+the host has no python… to load …
+sudo dnf upgrade --refresh fixes %s in %s
+, then reboot into the new kernel
+
+--- internal/scan/image.go
+remove Go binaries
+no registry access
+%s now names %s, not the saved %s
+extracting Go binaries
+SBOM taken now and saved · %s · %s · %s
+check the image name and tag
+
+--- internal/scan/imagenames.go
+no registry client to find images
+listing the repositories of …
+%w; %s may not list its repositories, as Docker Hub and GHCR do not
+name each image in full instead of using *
+checking %s for tag %s
+no repository %s in %s has the tag %s (%d match the name)
+check the tag the images were pushed with
+
+--- internal/scan/release.go
+not in the registry · …
+
+--- internal/scan/repo.go
+no cache directory for repositories
+pruned unused cache clone
+give the full 40-character commit
+give one tag, branch or full commit
+give the repository as host/path, an SSH address or a URL
+check that git can read it: git ls-remote …
+%s at %s names product %s, not %s
+run it in a clone of the repository, or name A: vsec diff REPO@REF B
+--base %s: the clone at %s has no origin remote to name the repository by
+name A: vsec diff REPO@… …
+remove source tree
+SBOM taken now and saved · …
+image %s (%s) went missing from the registry during the scan
+
+--- internal/scan/rescan.go
+the manifest names inventory %q, which belongs elsewhere in the archive
+%d of %d inventories failed: %s
+inventory %s is in the index but not in the archive %s
+
+--- internal/scan/run.go
+matched … against the data of …
+SBOM from the archive
+SBOM from the archive, saved …
+cannot scan a %s
+prune layer cache: …
+… against the data of …: …
+· Fedora cross-check: %d agree, %d only Grype, %d only Fedora
+This scanned the files of the working copy. A release with its images: vsec %s@%s 'REGISTRY/PATH/*:%s' --as %s@%s
+not a git repository
+SBOM taken now, not saved · …
+SBOM taken now and saved · …
+… hidden from git status
+remove Go binaries
+SBOM taken now, not saved · … · …
+an SBOM lists an RPM's files, not what is inside them
+an SBOM holds no RPM changelogs
+SBOM read from the file, not saved · …
+
+--- internal/scan/scanned.go
+%s files of the RPM %s: only the RPM is checked
+%s files of the third-party RPM %s: checked like any other, because no distribution's data covers it
+no file recorded
+only the RPM is checked
+only govulncheck checks it
+checked like any other, because no distribution's data covers it
+%d for development or tests only, not shipped
+vsec did not read it
+inventory %s is not in the archive
+
+--- internal/scan/source.go
+govulncheck cannot check %s (%s): no go command
+install Go and put the go command on PATH
+
+--- internal/scan/unranged.go
+NVD does not list the affected versions of … yet.
+This copy is inside the RPM ….
+%s The newest version with a distribution's fix is %s: %s.
+
+--- internal/target/target.go
+a path (., ~/Downloads/sbom.json), a repository at a tag, branch or commit (github.com/org/repo@v1.4.2), an image (registry.example.com/project/app:v1.4.2), every image with a tag ('registry.example.com/project/*:v1.4.2') or a local image (podman:NAME, docker:NAME)
+%s: the prefix %s is no longer needed; give the path, repository or image as it is
+%s: not a regular file or directory; save it to a file and scan that
+%s: vsec reads repositories from their remote, never from a clone; give its address, such as github.com/org/repo@%s
+%s: git reads %s as part of the path, not as a port; give the port in a URL: ssh://%s@%s:%s/%s@%s
+%s: name the repository with its host, such as github.com/<org>/%s@%s
+%s: no such file or directory
+%s: a repository is scanned at a tag, branch or commit; add @REF, such as %s@v1.4.2
+%s: no such file or directory; for an image of that name, give its registry, such as docker.io/%s
+%s: name the registry before the *, such as registry.example.com/project/*:v1.4.2
+%s: a digest names one image; give the tag, as in project/*:v1.4.2
+%s: give the tag, as in %s:v1.4.2
+%s: * stands for repository names only; give the tag in full
+%s: write one * in the repository, as in project/*:v1.4.2
+
+--- internal/vendored/vendored.go
+vendored %s: patch %s not found
+%s downloads %s from %s, whose version %s has no value vsec can read; set it with an ARG default or an ENV, or write the version in the URL
+%s downloads %s %s (%s), but the vendored entry says %s; update the entry
+Containerfiles download from hosts no vendored entry covers: …

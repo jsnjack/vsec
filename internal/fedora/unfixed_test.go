@@ -10,6 +10,7 @@ import (
 
 	"github.com/jsnjack/vsec/internal/findings"
 	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/messages"
 )
 
 // fakeUpstream answers Unfixed's questions from maps, as engine.DB does
@@ -189,10 +190,22 @@ func TestUnfixed(t *testing.T) {
 		}
 	}
 	for _, r := range got.Records {
-		if r.ID == "CVE-2023-10008" && !strings.Contains(r.Note, "NVD published it on 2023-05-01, before the Fedora updates vsec reads begin (2026-03-01)") {
+		if r.ID == "CVE-2023-10008" && !strings.Contains(r.Note, "NVD published it on 2023-05-01, but vsec has Fedora updates only from 2026-03-01") {
 			t.Errorf("CVE-2023-10008 note %q", r.Note)
 		}
 	}
+	messages.Golden(t, "Fedora vulnerabilities with no fix yet", notesOf(got.Records))
+}
+
+// notesOf returns the notes of records, once each.
+func notesOf(records []findings.Record) []string {
+	var out []string
+	for _, r := range records {
+		if !slices.Contains(out, r.Note) {
+			out = append(out, r.Note)
+		}
+	}
+	return out
 }
 
 func TestInConstraint(t *testing.T) {

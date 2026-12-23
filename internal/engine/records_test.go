@@ -44,9 +44,9 @@ func TestIgnoreReason(t *testing.T) {
 		rules []match.IgnoreRule
 		want  string
 	}{
-		{[]match.IgnoreRule{{Reason: "kernel headers"}, {Reason: "kernel headers"}}, "Grype set it aside: kernel headers"},
-		{[]match.IgnoreRule{{Package: match.IgnoreRulePackage{Name: "kernel-headers"}}}, "Grype set it aside: the rule for kernel-headers"},
-		{[]match.IgnoreRule{{}}, "an ignore rule of Grype's set it aside"},
+		{[]match.IgnoreRule{{Reason: "kernel headers"}, {Reason: "kernel headers"}}, "Grype excluded it: kernel headers"},
+		{[]match.IgnoreRule{{Package: match.IgnoreRulePackage{Name: "kernel-headers"}}}, "Grype excluded it: the rule for kernel-headers"},
+		{[]match.IgnoreRule{{}}, "a Grype ignore rule excluded it"},
 	}
 	for _, c := range cases {
 		if got := ignoreReason(c.rules); got != c.want {

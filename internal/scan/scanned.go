@@ -93,7 +93,7 @@ func packageFiles(location, kind string, pkgs []inventory.Package, thirdParty []
 		f.Path, f.Dir = strings.TrimSuffix(dir, "/")+"/", path.Dir(dir)
 		f.Note = fmt.Sprintf("%s files of the RPM %s: only the RPM is checked", display.Count(len(keys)), g.rpm)
 		if third[g.rpm] {
-			f.Note = fmt.Sprintf("%s files of the third-party RPM %s: checked like any other, as no distribution's data names it", display.Count(len(keys)), g.rpm)
+			f.Note = fmt.Sprintf("%s files of the third-party RPM %s: checked like any other, because no distribution's data covers it", display.Count(len(keys)), g.rpm)
 		}
 		out = append(out, f)
 	}
@@ -109,7 +109,7 @@ func packageFiles(location, kind string, pkgs []inventory.Package, thirdParty []
 			checked = "only govulncheck checks it"
 		}
 		if len(t.rpms) > 0 && !slices.ContainsFunc(slices.Collect(maps.Keys(t.rpms)), func(r string) bool { return !third[r] }) {
-			checked = "checked like any other, as no distribution's data names it"
+			checked = "checked like any other, because no distribution's data covers it"
 		}
 		var notes []string
 		switch {

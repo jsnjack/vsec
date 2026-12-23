@@ -25,21 +25,22 @@ takes, read as vsec scan reads it: an SBOM saved by an earlier scan comes from
 the archive. Without a target, every saved inventory is matched, from the
 archive alone, and the findings history is not changed.
 
-For each package version that the vulnerability's records name, it gives a
-verdict and the evidence behind it:
+Each installed version of a package that the vulnerability data lists gets a
+verdict and the reasons for it:
 
-  open                        reported, as vsec scan reports it
-  set aside                   in a record's range, but a rule kept it out of
-                              the findings, with the rule
-  not affected, not shipped,  reported, but it does not count, as in vsec scan
+  open                        reported by vsec scan
+  set aside                   listed as affected, but excluded by vsec, with
+                              the reason
+  cannot tell                 possibly affected: there is not enough data to
+                              confirm it
+  not affected, not shipped,  reported by vsec scan, but not as open
   not used
-  outside the affected range  the record names the package, but the version
-                              is not in its range: the fix, or a
-                              distribution's backport, is in it
+  outside the affected range  the installed version already has the fix, or
+                              the vulnerability never affected it
 
-A place whose packages no record names is listed apart, and so is what the
-data names elsewhere: the packages of other distributions and NVD's CPE
-ranges, which scanners that compare upstream versions use.
+Places without such a package are listed separately. So are the packages of
+other distributions and the version ranges from NVD, which some scanners
+compare with.
 
 On a terminal the answer is printed as text. Otherwise, as in CI, it is
 printed as TSV on stdout, one row per package version and place, with the

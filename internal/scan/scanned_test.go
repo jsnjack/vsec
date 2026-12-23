@@ -182,7 +182,7 @@ func TestPackageFilesThirdParty(t *testing.T) {
 	for _, f := range got {
 		notes[f.Path] = f.Note
 	}
-	if n := notes["/usr/bin/app"]; n != "belongs to the RPM app: checked like any other, as no distribution's data names it" {
+	if n := notes["/usr/bin/app"]; n != "belongs to the RPM app: checked like any other, because no distribution's data covers it" {
 		t.Errorf("third-party RPM's file: %q", n)
 	}
 	if n := notes["/usr/lib/python3.14/site-packages/requests-2.32.0.dist-info"]; n != "belongs to the RPM python3-requests: only the RPM is checked" {

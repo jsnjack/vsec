@@ -40,15 +40,15 @@ type SetAside struct {
 // AsideGrypeFedora is why Merge sets aside Grype's matches of the RPMs of an
 // image whose Fedora release vsec has data for: vsec's own Fedora data
 // decides them, and Grype's copy of Fedora's data is a cross-check.
-const AsideGrypeFedora = "only Grype's copy of Fedora's data matches it, a cross-check; vsec's own Fedora data decides the RPMs of Fedora images"
+const AsideGrypeFedora = "only Grype's copy of Fedora's data lists it as affected; for Fedora RPMs vsec uses its own Fedora data"
 
 // asideOwnedByRPM says why Merge sets aside a match of a language package
 // that an RPM installs.
 func asideOwnedByRPM(rpm string, fedoraData bool) string {
 	if fedoraData {
-		return fmt.Sprintf("the RPM %s installs this package, and Fedora's data for that RPM decides: Fedora fixes with patches and keeps the version", rpm)
+		return fmt.Sprintf("the RPM %s installs this package, so vsec uses Fedora's data for that RPM: Fedora patches it without changing the version", rpm)
 	}
-	return fmt.Sprintf("the RPM %s installs this package; without Fedora data for the image's release, the RPM's own findings stand for it", rpm)
+	return fmt.Sprintf("the RPM %s installs this package, so vsec reports the vulnerabilities of that RPM instead", rpm)
 }
 
 // CVECount counts the CVE ids among ids. A record whose ids hold more than

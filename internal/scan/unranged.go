@@ -77,11 +77,10 @@ func (d *Data) unranged(ctx context.Context, u unit) ([]findings.Record, error) 
 // in, with who did: a hint, as a distribution also fixes older versions with
 // patches.
 func unrangedNote(p inventory.Package, rs []findings.Record) string {
-	note := "gives no versions of " + p.Name
+	note := "NVD does not list the affected versions of " + p.Name + " yet."
 	if p.RPM != "" {
-		note += ", here inside the RPM " + p.RPM + ","
+		note += " This copy is inside the RPM " + p.RPM + "."
 	}
-	note += " for it yet, so vsec cannot tell whether this version is affected"
 	newest := ""
 	var stable, testing []string
 	for _, r := range rs {
@@ -113,7 +112,7 @@ func unrangedNote(p inventory.Package, rs []findings.Record) string {
 	for i := range testing {
 		testing[i] += " (in testing)"
 	}
-	return fmt.Sprintf("%s; the newest version a distribution fixed it in is %s: %s", note, newest, strings.Join(append(stable, testing...), ", "))
+	return fmt.Sprintf("%s The newest version with a distribution's fix is %s: %s.", note, newest, strings.Join(append(stable, testing...), ", "))
 }
 
 // upstreamPart returns the upstream version of a distribution's package

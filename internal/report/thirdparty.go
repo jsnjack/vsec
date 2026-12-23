@@ -46,7 +46,7 @@ func (t ThirdPartyRPM) Inside() string {
 		parts = append(parts, "checked: "+strings.Join(t.Checked, ", "))
 	}
 	if len(t.NoData) > 0 {
-		parts = append(parts, "found, but no data names: "+strings.Join(t.NoData, ", "))
+		parts = append(parts, "found, but not covered by any data: "+strings.Join(t.NoData, ", "))
 	}
 	if t.Owned > 0 {
 		parts = append(parts, display.Plural(t.Owned, strings.Join(t.OwnedIn, " and ")+" packages")+" in its files, checked like any other")

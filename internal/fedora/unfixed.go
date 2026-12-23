@@ -171,6 +171,7 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 		products := d.productsOf(g.name)
 		version := upstreamVersion(g.installed)
 		first := slices.MinFunc(g.pkgs, func(a, b inventory.Package) int { return strings.Compare(a.Name, b.Name) })
+		noUpdate := fmt.Sprintf("No Fedora %d update fixes it yet", release)
 		wait := ""
 		if d.testingRead[release] {
 			wait = waitOutlook(g.name, release, d.lagOf(g.name, release))
@@ -186,7 +187,7 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 			if testing && CompareEVR(g.installed, tested.EVR) >= 0 {
 				if tested.Tied || !d.namedElsewhere(g.name, id, release) {
 					res.Records = append(res.Records, findings.Record{Finding: unfixedFinding(first, g.name, location, id, ""), Source: source, Range: "< " + tested.EVR.String(),
-						Note: "the installed build has the fix, from an update that is still in testing (" + tested.Alias + ")"})
+						Note: "The installed build has the fix, from an update that is still in testing (" + tested.Alias + ")."})
 					continue
 				}
 				testing = false // the update names it for another of its packages
@@ -221,9 +222,9 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 				// range decides only a CVE that an update of several packages
 				// names for none of them.
 				fixed, rng := "", "< "+tested.EVR.String()
-				note := "none in stable fixes it yet"
+				listed := ""
 				if hit != nil {
-					note += "; NVD: affected " + hit.Range
+					listed = nvdLists(hit.Range)
 					if hit.FixState == findings.FixAvailable {
 						fixed = hit.FixedIn
 					}
@@ -235,27 +236,27 @@ func (m *Matcher) Unfixed(ctx context.Context, release int, pkgs []inventory.Pac
 						f.Severity, f.SeverityFrom = s, "Fedora" // as Match rates a stable update's
 					}
 					res.Findings = append(res.Findings, f)
-					res.Records = append(res.Records, findings.Record{Finding: f, Source: source, Range: rng, Affected: true, Note: joinNotes(note, others)})
+					res.Records = append(res.Records, findings.Record{Finding: f, Source: source, Range: rng, Affected: true, Note: sentences(fmt.Sprintf("The fix is not in Fedora %d stable yet", release), listed, others)})
 				}
 			case decided && hit != nil && before != "":
 				r := findings.Record{Finding: unfixed(first, ""), Source: source, Range: hit.Range, Undecided: true,
-					Note: joinNotes("none fixes it; NVD: affected "+hit.Range, evidence, before)}
+					Note: sentences(nvdLists(hit.Range), noUpdate, evidence, before)}
 				res.Records = append(res.Records, r)
 			case !decided:
 				r := findings.Record{Finding: unfixed(first, ""), Source: source, Undecided: true,
-					Note: joinNotes("none fixes it", evidence, noRange(products))}
+					Note: sentences(noRange(products), noUpdate, evidence)}
 				res.Records = append(res.Records, r)
 			case hit == nil:
 				ranges := joinRanges(ranges)
 				r := findings.Record{Finding: unfixedFinding(first, g.name, location, id, ""), Source: source, Range: ranges,
-					Note: joinNotes("none fixes it, but NVD's range "+ranges+" leaves out upstream version "+version, evidence)}
+					Note: sentences("NVD lists only versions "+ranges+" as affected, so the installed "+version+" is not", evidence)}
 				res.Records = append(res.Records, r)
 			default:
 				fixed := ""
 				if hit.FixState == findings.FixAvailable {
 					fixed = hit.FixedIn
 				}
-				note := joinNotes("none fixes it yet; NVD: affected "+hit.Range, evidence)
+				note := sentences(noUpdate, nvdLists(hit.Range), evidence)
 				for _, p := range g.pkgs {
 					f := unfixed(p, evidence)
 					f.FixedUpstream = fixed
@@ -509,8 +510,8 @@ func (d *unfixedData) beforeHistory(name, id string, release int) string {
 	if !ok || d.history.IsZero() || !p.Before(d.history) || !d.redHatOnly(name, id, release) {
 		return ""
 	}
-	return "NVD published it on " + p.UTC().Format(time.DateOnly) + ", before the Fedora updates vsec reads begin (" +
-		d.history.UTC().Format(time.DateOnly) + "), so an older Fedora release may have fixed it"
+	return "NVD published it on " + p.UTC().Format(time.DateOnly) + ", but vsec has Fedora updates only from " +
+		d.history.UTC().Format(time.DateOnly) + ", so an earlier fix would be missed"
 }
 
 // readPublished reads when NVD published the ids not read yet.
@@ -713,7 +714,7 @@ func (d *unfixedData) evidence(name, id string, release int) string {
 		case findings.FixWontFix:
 			parts = append(parts, r.Source+" will not fix it")
 		default:
-			parts = append(parts, r.Source+" names it")
+			parts = append(parts, r.Source+" lists it")
 		}
 	}
 	return strings.Join(parts, "; ")
@@ -738,18 +739,23 @@ func newestRedHat(rs []findings.Record, id string) (findings.Record, bool) {
 // noRange says why vsec cannot tell whether a version is affected.
 func noRange(products map[string]bool) string {
 	if len(products) == 0 {
-		return "NVD's data names no product of the package, so vsec cannot tell whether this version is affected"
+		return "NVD has no product that matches this package, so the installed version cannot be checked"
 	}
-	return "NVD gives no versions of " + strings.Join(slices.Sorted(func(yield func(string) bool) {
-		for p := range products {
-			if !yield(p) {
-				return
-			}
-		}
-	}), ", ") + " for it yet, so vsec cannot tell whether this version is affected"
+	return "NVD does not list the affected versions yet"
 }
 
-// joinNotes joins the parts of a record's note that are not empty.
+// nvdLists says which versions NVD gives as affected.
+func nvdLists(rng string) string {
+	return "NVD lists versions " + rng + " as affected"
+}
+
+// sentences joins the parts of a record's note that are not empty, each a
+// sentence without its period. Evidence holds several, separated by "; ".
+func sentences(parts ...string) string {
+	return strings.ReplaceAll(joinNotes(parts...), "; ", ". ") + "."
+}
+
+// joinNotes joins the parts of the evidence that are not empty.
 func joinNotes(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "; ")
 }

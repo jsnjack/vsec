@@ -1211,7 +1211,7 @@
     return unpacked;
   }
 
-  const LOOKUP_VERDICTS = [["set aside", "In the affected range, but set aside"], ["cannot tell", "Cannot tell"], ["fixed", "Outside the affected range"]];
+  const LOOKUP_VERDICTS = [["set aside", "Listed as affected, but excluded"], ["cannot tell", "Possibly affected"], ["fixed", "Outside the affected range"]];
   const MAX_PLACES = 8;
 
   // placeList lists places as vsec explain does: all of them where the
@@ -1250,9 +1250,9 @@
     const unit = D.unit || "places", one = unit.replace(/s$/, "");
     const v = l.vulns.find((x) => x.ids.some((i) => i.toUpperCase() === id.toUpperCase()));
     if (!v) {
-      return [el("b", { text: "No package found here is named by " + id }),
-        el("p", { text: "No record of the vulnerability data of " + l.data + " names " + id + " for a package these " + unit + " ship, at any version. " +
-          "The data may name it for other packages only, or not know it yet. vsec explain tells which, and lists what the data names:" }),
+      return [el("b", { text: "No package here is known to be affected by " + id }),
+        el("p", { text: "The vulnerability data from " + l.data + " does not list " + id + " for any package in these " + unit + ". " +
+          "It may affect only other packages, or be too new for the data. To find out, run:" }),
         ...explainCommands(id), ...thirdPartyNote(l)];
     }
     const out = [];
@@ -1261,8 +1261,8 @@
     const named = new Set(v.entries.flatMap((e) => e.places));
     const others = v.ids.filter((i) => i.toUpperCase() !== id.toUpperCase());
     out.push(el("b", { class: undecided.size && !aside.size ? "warn" : null,
-      text: aside.size ? id + " is in the affected range in " + plural(aside.size, one, unit) + ", but a rule kept it out of the findings"
-        : undecided.size ? "vsec cannot tell whether " + id + " affects " + plural(undecided.size, one, unit) + ": someone names it for a package they ship, but no data gives versions to compare"
+      text: aside.size ? id + " is listed for a version in " + plural(aside.size, one, unit) + ", but vsec excluded it"
+        : undecided.size ? id + " may affect " + plural(undecided.size, one, unit) + ", but there is not enough data to confirm it"
           : id + " affects none of " + plural(l.places.length, one, unit) }));
     if (others.length) out.push(el("p", { class: "muted", text: "also " + others.join(", ") }));
     out.push(...aboutVuln(v));
@@ -1280,11 +1280,11 @@
     }
     const clear = l.places.filter((_, i) => !named.has(i));
     if (clear.length) {
-      out.push(el("h3", { text: "No package its records name · " + plural(clear.length, one, unit) }),
+      out.push(el("h3", { text: "Affected package not present · " + plural(clear.length, one, unit) }),
         el("div", { class: "entry" }, el("p", { class: "muted", text: placeList(clear, false) })));
     }
     if (!aside.size && !undecided.size) out.push(...thirdPartyNote(l));
-    out.push(el("p", { class: "muted", text: "From the vulnerability data of " + l.data + ". vsec explain gives the same answer, with what the data names for other distributions and NVD's ranges:" }),
+    out.push(el("p", { class: "muted", text: "Vulnerability data from " + l.data + ". For other distributions and NVD's version ranges, run:" }),
       ...explainCommands(id));
     return out;
   }
@@ -1318,8 +1318,8 @@
       box.replaceChildren(...kids);
       box.hidden = false;
     };
-    const explainOnly = () => [el("b", { text: "No row names " + id }),
-      el("p", { text: "The page lists findings only. vsec explain says whether " + id + " affects " + (DIFF ? "A or B" : "these " + (D.unit || "places")) + ", and why:" }),
+    const explainOnly = () => [el("b", { text: id + " is not in the table" }),
+      el("p", { text: "The table lists only findings. To check whether " + id + " affects " + (DIFF ? "A or B" : "these " + (D.unit || "places")) + ", run:" }),
       ...explainCommands(id)];
     if (!D.lookup) return show(explainOnly());
     unpackLookup().then((l) => show(lookupAnswer(id, l)), () => show(explainOnly()));
@@ -1357,10 +1357,10 @@
         const [head, ...rest] = r.fix_outlook.split(": ");
         const others = r.no_distro_fix.split("; ").filter((part) => !part.includes(", in testing, "));
         out.push(el("p", null, el("b", { text: head + ": " }), ...linked(rest.join(": "))));
-        if (others.length) out.push(el("p", null, ...linked(others.join("; ") + ".")));
+        if (others.length) out.push(el("p", null, ...linked(others.join(". ") + ".")));
       } else {
         out.push(el("p", null, el("b", { text: "No Fedora update for this release fixes it yet. " }),
-          "Fedora's data names fixes only, so vsec concluded this: ", ...linked(r.no_distro_fix), ", and the installed upstream version is in NVD's affected range."));
+          "NVD lists the installed version as affected. ", ...linked(r.no_distro_fix.replaceAll("; ", ". ") + ".")));
         if (r.fix_outlook) out.push(el("p", null, ...linked(r.fix_outlook)));
       }
       out.push(el("p", { text: urgent(r) ? "Until a Fedora update ships the fix: mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), or accept the risk with a reason; the next scan after the update shows the fixed build."
@@ -1368,7 +1368,7 @@
     } else {
       const wont = r.status.startsWith("won't");
       out.push(el("p", null, el("b", { text: wont ? "The vendor will not fix it. " : "No fixed version exists yet. " }),
-        urgent(r) ? "Until one does: mitigate it (keep untrusted input away from the vulnerable code, or turn the feature off), replace " + r.package + ", or accept the risk with a reason."
+        urgent(r) ? (wont ? "Mitigate it" : "Until one does: mitigate it") + " (keep untrusted input away from the vulnerable code, or turn the feature off), replace " + r.package + ", or accept the risk with a reason."
           : "Watch for a fix, or accept the risk with a reason."));
       if (r.ecosystem === "go" && urgent(r) && SHELL_WORD.test(r.package)) out.push(el("p", { class: "muted", text: "A patched fork can replace the module in go.mod:" }), command("go mod edit -replace=" + r.package + "=<fork>@<version>"));
     }

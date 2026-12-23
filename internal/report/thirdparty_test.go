@@ -16,7 +16,7 @@ func TestThirdPartyFile(t *testing.T) {
 		warn bool
 	}{
 		{"read", ThirdPartyRPM{Name: "nginx-custom", Version: "1.31.9-1.fc44", Distro: "Fedora Project", Checked: []string{"nginx 1.31.9", "njs 1.0.2"}, NoData: []string{"tool 2"}},
-			"third-party RPM (no vendor, not Fedora Project): no distribution's data covers it; checked: nginx 1.31.9, njs 1.0.2; found, but no data names: tool 2; its other files are not checked", false},
+			"third-party RPM (no vendor, not Fedora Project): no distribution's data covers it; checked: nginx 1.31.9, njs 1.0.2; found, but not covered by any data: tool 2; its other files are not checked", false},
 		{"nothing found", ThirdPartyRPM{Name: "app", Version: "3-1", Vendor: "Example Inc.", Distro: "Fedora Project"},
 			"third-party RPM (vendor Example Inc., not Fedora Project): no distribution's data covers it; no software identified inside, so none of its files is checked", true},
 		{"only the SBOM's packages", ThirdPartyRPM{Name: "app", Version: "3-1", Vendor: "Example Inc.", Owned: 14, OwnedIn: []string{"go", "npm"}},

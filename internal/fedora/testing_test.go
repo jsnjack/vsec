@@ -11,6 +11,7 @@ import (
 
 	"github.com/jsnjack/vsec/internal/findings"
 	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/messages"
 )
 
 func at(s string) time.Time {
@@ -124,7 +125,7 @@ func TestTestingOutlook(t *testing.T) {
 		text     string
 	}{
 		{"usual pace", f, pace{10, 4 * day}, "2026-12-19",
-			head + "Expected in stable about 2026-12-19, as the last 10 updates of sudo spent a median of 4 days in testing; by 2026-12-23 at the latest, unless testers vote against it."},
+			head + "Expected in stable about 2026-12-19, and by 2026-12-23 at the latest, unless testers vote against it. Updates of sudo usually spend 4 days in testing (median of the last 10)."},
 		{"usual pace slower than Bodhi's days", f, pace{10, 12 * day}, "2026-12-23", head + "Expected in stable by 2026-12-23, unless testers vote against it."},
 		{"usual pace already passed", with(func(f *testingFix) { f.Entered = at("2026-12-11 01:30:00") }), pace{10, day}, "2026-12-19",
 			"Fix in testing: sudo-1.9-2.fc44 since 2026-12-11 (FEDORA-2026-1, 1 of 3 votes). Expected in stable by 2026-12-19, unless testers vote against it."},
@@ -138,8 +139,10 @@ func TestTestingOutlook(t *testing.T) {
 		{"named for the whole update", with(func(f *testingFix) { f.Tied = false }), pace{}, "2026-12-23",
 			"Possible fix in testing, in an update of several packages: sudo-1.9-2.fc44 since 2026-12-15 (FEDORA-2026-1, 1 of 3 votes). Expected in stable by 2026-12-23, unless testers vote against it."},
 	}
+	var texts []string
 	for _, c := range cases {
 		text, expected := testingOutlook("sudo", c.fix, c.pace, now)
+		texts = append(texts, text)
 		got := ""
 		if !expected.IsZero() {
 			got = expected.Format(time.DateOnly)
@@ -148,14 +151,16 @@ func TestTestingOutlook(t *testing.T) {
 			t.Errorf("%s: %q on %q\nwant %q on %q", c.name, text, got, c.text, c.expected)
 		}
 	}
+	texts = append(texts, waitOutlook("curl", 44, pace{10, 46 * day}))
+	messages.Golden(t, "Fedora: when the fix comes", texts)
 }
 
 func TestWaitOutlook(t *testing.T) {
-	const none = "No Fedora 44 update in testing names it either, so there is no date."
+	const none = "No fix is in testing yet."
 	if got := waitOutlook("curl", 44, pace{minUpdates - 1, time.Hour}); got != none {
 		t.Errorf("too few updates: %q", got)
 	}
-	want := none + " As a guide, Fedora 44's last 10 curl updates with CVE fixes came a median of 46 days after NVD published the CVEs."
+	want := none + " Fedora 44 usually fixes curl CVEs 46 days after NVD publishes them (median of the last 10 updates)."
 	if got := waitOutlook("curl", 44, pace{10, 46*24*time.Hour + 5*time.Hour}); got != want {
 		t.Errorf("%q\nwant %q", got, want)
 	}
@@ -253,7 +258,7 @@ func TestUnfixedInTesting(t *testing.T) {
 		}
 		switch f.ID {
 		case "CVE-2026-10001":
-			if !f.FixExpected.IsZero() || !strings.HasSuffix(f.FixOutlook, "Fedora 44's last 4 openssl updates with CVE fixes came a median of 20 days after NVD published the CVEs.") {
+			if !f.FixExpected.IsZero() || !strings.HasSuffix(f.FixOutlook, "Fedora 44 usually fixes openssl CVEs 20 days after NVD publishes them (median of the last 4 updates).") {
 				t.Errorf("%s: expected %v, %q", f.ID, f.FixExpected, f.FixOutlook)
 			}
 		case "CVE-2026-10005":
@@ -268,6 +273,8 @@ func TestUnfixedInTesting(t *testing.T) {
 			}
 		}
 	}
+
+	messages.Golden(t, "Fedora vulnerabilities with a fix in testing", notesOf(got.Records))
 
 	// explain finds the update by its CVEs and lists it as no fix yet.
 	rs, err := m.Fixes(ctx, []string{"CVE-2026-10002"})

@@ -419,11 +419,11 @@ func testingOutlook(name string, f testingFix, p pace, now time.Time) (text stri
 	if f.StableDays > 0 {
 		limit = nextPush(entered.AddDate(0, 0, f.StableDays))
 	}
-	why := ""
+	usual := ""
 	if p.updates >= minUpdates {
 		if e := entered.Add(p.median); day(e) >= day(now) && (limit.IsZero() || e.Before(limit)) {
 			expected = e
-			why = fmt.Sprintf(", as the last %d updates of %s spent a median of %s in testing", p.updates, name, daysText(p.median))
+			usual = fmt.Sprintf(" Updates of %s usually spend %s in testing (median of the last %d).", name, daysText(p.median), p.updates)
 		}
 	}
 	switch {
@@ -431,18 +431,20 @@ func testingOutlook(name string, f testingFix, p pace, now time.Time) (text stri
 		return text + "Expected in stable by " + day(limit) + ", unless testers vote against it.", limit
 	case expected.IsZero():
 		return text + "Its maintainer decides when it moves to stable.", time.Time{}
-	case !limit.IsZero() && day(limit) != day(expected):
-		why += "; by " + day(limit) + " at the latest, unless testers vote against it"
 	}
-	return text + "Expected in stable about " + day(expected) + why + ".", expected
+	latest := ""
+	if !limit.IsZero() && day(limit) != day(expected) {
+		latest = ", and by " + day(limit) + " at the latest, unless testers vote against it"
+	}
+	return text + "Expected in stable about " + day(expected) + latest + "." + usual, expected
 }
 
 // waitOutlook says that no update in testing names a vulnerability of the
 // source package name, and how long the release usually takes to fix one.
 func waitOutlook(name string, release int, lag pace) string {
-	text := fmt.Sprintf("No Fedora %d update in testing names it either, so there is no date.", release)
+	text := "No fix is in testing yet."
 	if lag.updates >= minUpdates {
-		text += fmt.Sprintf(" As a guide, Fedora %d's last %d %s updates with CVE fixes came a median of %s after NVD published the CVEs.", release, lag.updates, name, daysText(lag.median))
+		text += fmt.Sprintf(" Fedora %d usually fixes %s CVEs %s after NVD publishes them (median of the last %d updates).", release, name, daysText(lag.median), lag.updates)
 	}
 	return text
 }

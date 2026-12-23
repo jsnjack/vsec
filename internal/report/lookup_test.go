@@ -127,7 +127,7 @@ func TestLookupDescribes(t *testing.T) {
 // and no other number.
 func TestPageLinked(t *testing.T) {
 	lines := []string{
-		"Fedora 44 updates: none fixes it; Fedora bug 2598151 is open; Red Hat 10 has not fixed it",
+		"NVD does not list the affected versions yet. No Fedora 44 update fixes it yet. Fedora bug 2598151 is open. Red Hat 10 has not fixed it.",
 		"Fedora bugs 2598151, 2598152 are open",
 		"Fix in testing: curl-8.18.0-18.fc44 since 2026-12-16 (FEDORA-2026-88969246c3, 2 of 3 votes)",
 		"headers-more 20261023",
@@ -141,7 +141,7 @@ func TestPageLinked(t *testing.T) {
 		"console.log(JSON.stringify("+string(in)+".map((l) => linked(l).join(''))));", &got)
 	bug := func(n string) string { return "<https://bugzilla.redhat.com/show_bug.cgi?id=" + n + "|" + n + ">" }
 	want := []string{
-		"Fedora 44 updates: none fixes it; Fedora bug " + bug("2598151") + " is open; Red Hat 10 has not fixed it",
+		"NVD does not list the affected versions yet. No Fedora 44 update fixes it yet. Fedora bug " + bug("2598151") + " is open. Red Hat 10 has not fixed it.",
 		"Fedora bugs " + bug("2598151") + ", " + bug("2598152") + " are open",
 		"Fix in testing: curl-8.18.0-18.fc44 since 2026-12-16 (<https://bodhi.fedoraproject.org/updates/FEDORA-2026-88969246c3|FEDORA-2026-88969246c3>, 2 of 3 votes)",
 		"headers-more 20261023",

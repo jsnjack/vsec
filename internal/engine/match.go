@@ -137,10 +137,10 @@ func ignoreReason(rules []match.IgnoreRule) string {
 		}
 	}
 	if len(reasons) == 0 {
-		return "an ignore rule of Grype's set it aside"
+		return "a Grype ignore rule excluded it"
 	}
 	slices.Sort(reasons)
-	return "Grype set it aside: " + strings.Join(slices.Compact(reasons), ", ")
+	return "Grype excluded it: " + strings.Join(slices.Compact(reasons), ", ")
 }
 
 // matchable leaves out the kernel images and modules Syft found as files.

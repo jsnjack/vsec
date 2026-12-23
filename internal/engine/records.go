@@ -122,7 +122,7 @@ func (d *DB) records(p pkg.Package, location string, seen []vulnerability.Vulner
 		r := findings.Record{Finding: d.finding(match.Match{Vulnerability: v, Package: p}, location), Source: sourceOf(v.Namespace), Range: rangeOf(v)}
 		switch {
 		case v.Unaffected:
-			r.Note = "the data says this version is not affected"
+			r.Note = r.Source + " lists this version as not affected"
 		default:
 			r.Affected = affected[k]
 		}

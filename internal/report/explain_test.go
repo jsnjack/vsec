@@ -10,6 +10,7 @@ import (
 
 	"github.com/jsnjack/vsec/internal/display"
 	"github.com/jsnjack/vsec/internal/findings"
+	"github.com/jsnjack/vsec/internal/messages"
 )
 
 // keepIDs keeps what names any of ids, as scan.Known.Keep does.
@@ -65,11 +66,11 @@ func TestExplainVerdicts(t *testing.T) {
 		{"Fedora data decides over Grype's copy", nil, []findings.Record{grypeFedoraRecord("web", true), fedoraRecord("web", false)}, nil, VerdictFixed, nil, 1},
 		{"in range, set aside by a rule", nil, []findings.Record{grypeFedoraRecord("web", true)}, []findings.SetAside{{Finding: curl("web"), Reason: findings.AsideGrypeFedora}},
 			VerdictSetAside, []string{findings.AsideGrypeFedora}, 1},
-		{"in range, reported by no matcher", nil, []findings.Record{grypeFedoraRecord("web", true)}, nil, VerdictSetAside, []string{"in the record's range, but no matcher reported it"}, 1},
-		{"set aside without a record", nil, nil, []findings.SetAside{{Finding: vendored, Reason: "Grype set it aside: a rule"}}, VerdictSetAside, []string{"Grype set it aside: a rule"}, 0},
+		{"in range, reported by no matcher", nil, []findings.Record{grypeFedoraRecord("web", true)}, nil, VerdictSetAside, []string{"listed as affected, but the scan did not report it"}, 1},
+		{"set aside without a record", nil, nil, []findings.SetAside{{Finding: vendored, Reason: "Grype excluded it: a rule"}}, VerdictSetAside, []string{"Grype excluded it: a rule"}, 0},
 		// Fedora's data names fixes only; when no data gives versions, vsec
 		// cannot tell, and says so rather than outside the range.
-		{"no Fedora fix and no versions", nil, []findings.Record{{Finding: curl("web"), Source: "Fedora 44 updates", Undecided: true, Note: "none fixes it; Red Hat 10 names it"}}, nil, VerdictUndecided, nil, 1},
+		{"no Fedora fix and no versions", nil, []findings.Record{{Finding: curl("web"), Source: "Fedora 44 updates", Undecided: true, Note: "NVD does not list the affected versions yet. No Fedora 44 update fixes it yet. Red Hat 10 lists it."}}, nil, VerdictUndecided, nil, 1},
 		{"no Fedora fix, in NVD's range", []findings.Finding{noFedoraFix}, []findings.Record{{Finding: noFedoraFix, Source: "Fedora 44 updates", Range: "< 8.19.0", Affected: true}}, nil, VerdictOpen, []string{"no Fedora fix yet, fixed upstream in 8.19.0"}, 1},
 	}
 	for _, c := range cases {
@@ -107,15 +108,15 @@ func TestExplainResult(t *testing.T) {
 		{"open somewhere", Explanation{Found: true, Answers: []Answer{fixed, {Location: "web", Package: "libcurl", Verdict: VerdictOpen}, {Location: "api", Verdict: VerdictFixed}}, Clear: []string{"db"}},
 			display.Warning, "CVE-2026-9 is open in 1 image of 3"},
 		{"set aside", Explanation{Found: true, Answers: []Answer{{Location: "web", Verdict: VerdictSetAside}}},
-			display.Warning, "CVE-2026-9 is in the affected range in 1 image, but a rule kept it out of the findings; see why above"},
+			display.Warning, "CVE-2026-9 is listed for a version in 1 image, but vsec excluded it; see why above"},
 		{"cannot tell", Explanation{Found: true, Answers: []Answer{fixed, {Location: "web", Package: "gzip", Verdict: VerdictUndecided}, {Location: "api", Verdict: VerdictFixed}}},
-			display.Warning, "vsec cannot tell whether CVE-2026-9 affects 1 image of 2: someone names it for a package they ship, but no data gives versions to compare; see why above"},
+			display.Warning, "CVE-2026-9 may affect 1 image of 2, but there is not enough data to confirm it; see why above"},
 		{"unknown id", Explanation{Clear: []string{"web"}},
-			display.Warning, "CVE-2026-9 is in none of vsec's data of 2026-12-14 11:19 UTC: it may be newer than the data, or mistyped; vsec cannot tell"},
+			display.Warning, "CVE-2026-9 is not in the vulnerability data of 2026-12-14 11:19 UTC. It may be newer than the data, or mistyped."},
 		{"known without packages", Explanation{Found: true, Status: findings.StatusAnalyzing, Clear: []string{"web"}},
-			display.Warning, "CVE-2026-9 is known, but no record names a package or versions yet (NVD is still analysing it); vsec cannot tell"},
+			display.Warning, "CVE-2026-9 is known, but the data does not list the affected packages yet (NVD is still analysing it)"},
 		{"affects none", Explanation{Found: true, Answers: []Answer{fixed, {Location: "api", Verdict: VerdictNotShipped}}, Clear: []string{"db"}, Named: []findings.Record{{}}},
-			display.OK, "CVE-2026-9 affects none of 3 images: 1 ships a version outside the affected range, 1 has it only where it does not count: not affected, not shipped or not used, 1 ships no package its records name"},
+			display.OK, "CVE-2026-9 affects none of 3 images: 1 ships a version outside the affected range, 1 contains it only as not affected, not shipped or not used, 1 does not contain an affected package"},
 		{"affects none, with a third-party RPM read inside", Explanation{Found: true, Answers: []Answer{fixed}, Named: []findings.Record{{}},
 			ThirdParty: []ThirdPartyRPM{{Location: "web", Name: "nginx-custom", Checked: []string{"nginx 1.31.9"}}}},
 			display.OK, "CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; only the software vsec found inside the third-party RPM nginx-custom in 1 image is checked"},
@@ -126,15 +127,18 @@ func TestExplainResult(t *testing.T) {
 			ThirdParty: []ThirdPartyRPM{{Location: "web", Name: "a"}, {Location: "web", Name: "b"}, {Location: "web", Name: "c"}, {Location: "web", Name: "d"}, {Location: "web", Name: "e"}, {Location: "web", Name: "f"}}},
 			display.Warning, "CVE-2026-9 affects none of 1 image: 1 ships a version outside the affected range; but the third-party RPMs a, b, c, d and 2 others in 1 image may hold software vsec did not find or read"},
 	}
+	var texts []string
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			c.e.ID, c.e.Data, c.e.Header.Unit = "CVE-2026-9", data, "images"
 			mark, text := ExplainResult(c.e)
+			texts = append(texts, string(mark)+" "+text)
 			if mark != c.mark || text != c.want {
 				t.Errorf("result %v %q\nwant %v %q", mark, text, c.mark, c.want)
 			}
 		})
 	}
+	messages.Golden(t, "vsec explain: the result line", texts)
 }
 
 // The TSV has one row per package version and place, and one per place no
@@ -182,7 +186,7 @@ func TestExplainTerminal(t *testing.T) {
 		"Fedora 44 updates: affected < 8.18.0-16.fc44 · fixed in 8.18.0-16.fc44 · FEDORA-2026-a1",
 		"Grype's copy of Fedora 44's data agrees",
 		"in api, web",
-		"No package its records name · 1 image",
+		"Affected package not present · 1 image",
 		"✓ CVE-2026-9 affects none of 3 images",
 	} {
 		if !strings.Contains(b.String(), want) {

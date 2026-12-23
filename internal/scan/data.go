@@ -259,13 +259,13 @@ func (d *Data) match(ctx context.Context, u unit) (matched, error) {
 			}
 			in.FedoraUnfixed = unfixed.Findings
 			if n := len(unfixed.Findings); n > 0 && u.ChangelogsUnread != "" {
-				out.Warnings = append(out.Warnings, fmt.Sprintf("%s: %s with no Fedora %d fix yet are not checked against the RPMs' changelogs, which may name a fix, as %s",
+				out.Warnings = append(out.Warnings, fmt.Sprintf("%s: %s with no Fedora %d fix yet are not checked against the RPMs' changelogs, which may list a fix, because %s",
 					u.Location, display.Plural(countIDs(unfixed.Findings), "vulnerabilities"), release, u.ChangelogsUnread))
 			}
 			if d.Evidence != nil {
 				out.Records = append(out.Records, keepRecords(res.Records(release), d.Evidence)...)
-				out.Records = append(out.Records, keepRecords(notedRecords(elsewhere, u.Packages, fedora.UpdatesSource(release), "Fedora's update of the same build for another release names it as fixed"), d.Evidence)...)
-				out.Records = append(out.Records, keepRecords(notedRecords(changelog, u.Packages, "the RPM's changelog", "the installed RPM's changelog names it as fixed"), d.Evidence)...)
+				out.Records = append(out.Records, keepRecords(notedRecords(elsewhere, u.Packages, fedora.UpdatesSource(release), "Fedora fixed it in the same build for another release."), d.Evidence)...)
+				out.Records = append(out.Records, keepRecords(notedRecords(changelog, u.Packages, "the RPM's changelog", "The changelog of the installed RPM lists it as fixed."), d.Evidence)...)
 				out.Records = append(out.Records, keepRecords(unfixed.Records, d.Evidence)...)
 			}
 			if age := d.stale[release]; age != "" {

@@ -39,8 +39,8 @@ names, it gives one verdict:
 | Verdict | Meaning |
 |---|---|
 | open | reported and open, as `vsec scan` reports it |
-| set aside | the version is in a record's range, but a rule kept it out of the findings; the rule is named |
-| cannot tell | someone names the vulnerability for the package, but no data gives versions to compare, or a Fedora release vsec does not read may have fixed it ([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)) |
+| set aside, shown as "Listed as affected, but excluded" | the version is in a record's range, but vsec excluded it; the reason is given |
+| cannot tell, shown as "Possibly affected" | a source lists the package as affected, but NVD does not list the affected versions, or a Fedora release vsec does not read may have fixed it ([matching.md](matching.md#fedora-vulnerabilities-with-no-fix-yet)) |
 | not affected, not shipped, not used | reported, but it does not count, as in the report's tabs ([matching.md](matching.md#labels)) |
 | outside the affected range | a record names the package, but the installed version is outside its range: the fix, or a distribution's backport, is in it |
 
@@ -70,15 +70,15 @@ open tracker bugs and Red Hat's data name, compared with NVD's range:
   Open · 1 image
     openssl-libs 1:3.5.9-1.fc44
       no Fedora fix yet, fixed upstream in 3.5.10
-      Fedora 44 updates: none fixes it yet; NVD: affected >= 3.5.0, < 3.5.10; Fedora 46 fixed it in openssl-4.0.4-1.fc46; Fedora bug 2578093 is open
-      No Fedora 44 update in testing names it either, so there is no date. As a guide, Fedora 44's last 4 openssl updates with CVE fixes came a median of 13 days after NVD published the CVEs.
+      No Fedora 44 update fixes it yet. NVD lists versions >= 3.5.0, < 3.5.10 as affected. Fedora 46 fixed it in openssl-4.0.4-1.fc46. Fedora bug 2578093 is open.
+      No fix is in testing yet. Fedora 44 usually fixes openssl CVEs 13 days after NVD publishes them (median of the last 4 updates).
 ```
 
 The last line says when to expect the fix
 ([matching.md](matching.md#when-the-fix-comes)). With one in testing it reads:
 
 ```
-      Fix in testing: sudo-1.9.17-11.p2.fc44 since 2026-12-16 (FEDORA-2026-0123456789, 1 of 3 votes). Expected in stable about 2026-12-18, as the last 4 updates of sudo spent a median of 2 days in testing; by 2026-12-31 at the latest, unless testers vote against it.
+      Fix in testing: sudo-1.9.17-11.p2.fc44 since 2026-12-16 (FEDORA-2026-0123456789, 1 of 3 votes). Expected in stable about 2026-12-18, and by 2026-12-31 at the latest, unless testers vote against it. Updates of sudo usually spend 2 days in testing (median of the last 4).
 ```
  Matches that `findings.Merge` or Grype's ignore rules
 set aside carry the rule's reason, such as an RPM that installs the
@@ -87,11 +87,11 @@ language package.
 ## What it cannot tell
 
 - A vulnerability newer than the data: an id in none of the sources is
-  reported as such, with the data's date ("it may be newer than the data,
-  or mistyped"). Run `vsec update` first.
+  reported as such, with the data's date ("It may be newer than the data,
+  or mistyped."). Run `vsec update` first.
 - A CVE whose records name no package yet, as when NVD is still analysing
   it: vsec says it is known but cannot tell.
-- A CVE that someone names for a Fedora RPM that no Fedora update fixes,
+- A CVE that a source lists for a Fedora RPM and that no Fedora update fixes,
   when NVD gives no range for the package's product, or only Red Hat's data
   names it and NVD published it before the Fedora updates vsec reads begin:
   the verdict is "cannot tell", and the result says so.
@@ -108,7 +108,7 @@ language package.
   and checked:
 
   ```
-    Third-party RPMs · 2 images · no distribution's data names them
+    Third-party RPMs · 2 images · not covered by any distribution's data
       nginx-custom 1.31.9-1.fc44 (no vendor, not Fedora Project)
         checked: luajit2 2.1-20261023, nginx 1.31.9, njs 1.0.2; its other files are not checked
         in proxy, web
@@ -135,7 +135,7 @@ On a terminal:
       Grype's copy of Fedora 44's data agrees
       in api, web, worker and 9 other images
 
-  What the data names
+  Packages listed in the data
     haxx curl (CPE)  NVD: >= 8.17.0, < 8.20.2
     curl             Alpine 3, Debian 12, 13, Fedora 44, 45, Red Hat 8, 9, 10, Ubuntu 22, 24
                      and 16 other packages

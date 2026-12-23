@@ -139,7 +139,7 @@ func Explain(keep func(ids []string) bool, places []string, list []findings.Find
 				a.Verdict = VerdictSetAside
 				a.Why = uniqueSorted(e.aside)
 				if len(a.Why) == 0 {
-					a.Why = []string{"in the record's range, but no matcher reported it"}
+					a.Why = []string{"listed as affected, but the scan did not report it"}
 				}
 			case slices.ContainsFunc(decide, func(r findings.Record) bool { return r.Undecided }):
 				// Fedora's data names fixes only, and NVD gives no versions:
@@ -270,14 +270,14 @@ func ExplainResult(e Explanation) (display.Mark, string) {
 	case counts[VerdictOpen] > 0:
 		return display.Warning, e.ID + " is open in " + where(counts[VerdictOpen]) + " of " + display.Count(n)
 	case counts[VerdictSetAside] > 0:
-		return display.Warning, e.ID + " is in the affected range in " + where(counts[VerdictSetAside]) + ", but a rule kept it out of the findings; see why above"
+		return display.Warning, e.ID + " is listed for a version in " + where(counts[VerdictSetAside]) + ", but vsec excluded it; see why above"
 	case counts[VerdictUndecided] > 0:
-		return display.Warning, "vsec cannot tell whether " + e.ID + " affects " + where(counts[VerdictUndecided]) + " of " + display.Count(n) +
-			": someone names it for a package they ship, but no data gives versions to compare; see why above"
+		return display.Warning, e.ID + " may affect " + where(counts[VerdictUndecided]) + " of " + display.Count(n) +
+			", but there is not enough data to confirm it; see why above"
 	case !e.Found:
-		return display.Warning, e.ID + " is in none of vsec's data of " + e.Data.UTC().Format("2006-01-02 15:04 UTC") + ": it may be newer than the data, or mistyped; vsec cannot tell"
+		return display.Warning, e.ID + " is not in the vulnerability data of " + e.Data.UTC().Format("2006-01-02 15:04 UTC") + ". It may be newer than the data, or mistyped."
 	case len(e.Answers) == 0 && len(e.Named) == 0:
-		return display.Warning, e.ID + " is known, but no record names a package or versions yet" + statusNote(e.Status) + "; vsec cannot tell"
+		return display.Warning, e.ID + " is known, but the data does not list the affected packages yet" + statusNote(e.Status)
 	}
 	var parts []string
 	// part counts places with a verb that agrees: "1 ships", "2 ship".
@@ -290,8 +290,8 @@ func ExplainResult(e Explanation) (display.Mark, string) {
 	}
 	part(counts[VerdictFixed], "ships a version outside the affected range", "ship a version outside the affected range")
 	part(counts[VerdictNotAffected]+counts[VerdictNotShipped]+counts[VerdictNotUsed],
-		"has it only where it does not count: not affected, not shipped or not used", "have it only where it does not count: not affected, not shipped or not used")
-	part(counts[VerdictNotNamed], "ships no package its records name", "ship no package its records name")
+		"contains it only as not affected, not shipped or not used", "contain it only as not affected, not shipped or not used")
+	part(counts[VerdictNotNamed], "does not contain an affected package", "do not contain an affected package")
 	text := e.ID + " affects none of " + where(n) + ": " + strings.Join(parts, ", ")
 	note, unsure := thirdPartyNote(e.ThirdParty, e.Header.Unit)
 	if note == "" {
@@ -479,11 +479,11 @@ func recordText(r findings.Record, check bool) string {
 	text := r.Source + ": "
 	switch {
 	case r.Note != "":
-		text += r.Note
+		text = r.Note // names its source itself
 	case r.Range != "":
 		text += "affected " + displayRange(r.Range)
 	default:
-		text += "names it"
+		text += "lists it, without versions"
 	}
 	if r.FixedIn != "" && r.Note == "" {
 		text += " · fixed in " + displayVersion(r.FixedIn)
@@ -506,8 +506,8 @@ func displayRange(r string) string {
 // verdictTitles name the sections of vsec explain's table.
 var verdictTitles = map[string]string{
 	VerdictOpen:        "Open",
-	VerdictSetAside:    "In the affected range, set aside by a rule",
-	VerdictUndecided:   "Cannot tell",
+	VerdictSetAside:    "Listed as affected, but excluded",
+	VerdictUndecided:   "Possibly affected",
 	VerdictNotAffected: "Not affected",
 	VerdictNotShipped:  "Not shipped",
 	VerdictNotUsed:     "Not used",
@@ -582,7 +582,7 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 		}
 	}
 	if len(e.Clear) > 0 && (len(e.Answers) > 0 || len(e.Named) > 0) {
-		b.WriteString("\n  " + p.paint(ansiBold, "No package its records name") + p.paint(ansiDim, " · "+placesText(len(e.Clear), e.Header.Unit)) + "\n")
+		b.WriteString("\n  " + p.paint(ansiBold, "Affected package not present") + p.paint(ansiDim, " · "+placesText(len(e.Clear), e.Header.Unit)) + "\n")
 		writeWrapped(&b, p, placeList(e.Clear, false, e.Header.Unit), width)
 	}
 	if groups := groupThirdParty(e.ThirdParty); len(groups) > 0 {
@@ -590,7 +590,7 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 		for _, t := range e.ThirdParty {
 			places[t.Location] = true
 		}
-		b.WriteString("\n  " + p.paint(ansiBold, "Third-party RPMs") + p.paint(ansiDim, " · "+placesText(len(places), e.Header.Unit)+" · no distribution's data names them") + "\n")
+		b.WriteString("\n  " + p.paint(ansiBold, "Third-party RPMs") + p.paint(ansiDim, " · "+placesText(len(places), e.Header.Unit)+" · not covered by any distribution's data") + "\n")
 		for i, g := range groups {
 			if i == maxRPMGroups {
 				var rest []string
@@ -607,7 +607,7 @@ func ExplainTerminal(w io.Writer, color bool, width int, e Explanation) error {
 		}
 	}
 	if lines := namedLines(e.Named); len(lines) > 0 {
-		b.WriteString("\n  " + p.paint(ansiBold, "What the data names") + "\n")
+		b.WriteString("\n  " + p.paint(ansiBold, "Packages listed in the data") + "\n")
 		nameW := 0
 		for _, l := range lines {
 			nameW = max(nameW, utf8.RuneCountInString(l[0]))
