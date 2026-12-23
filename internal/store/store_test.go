@@ -194,7 +194,7 @@ func TestRecordFindingsKeepsFirstSeen(t *testing.T) {
 				t.Errorf("first seen in step %v, want %v", first, tt.wantFirst)
 			}
 			reopened := map[string]int{}
-			rows, err := st.DB().QueryContext(ctx, `SELECT vuln_id, reopened_at FROM findings WHERE reopened_at IS NOT NULL`)
+			rows, err := st.local.QueryContext(ctx, `SELECT vuln_id, reopened_at FROM findings WHERE reopened_at IS NOT NULL`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -213,7 +213,7 @@ func TestRecordFindingsKeepsFirstSeen(t *testing.T) {
 				}
 			}
 			var n int
-			if err := st.DB().QueryRowContext(ctx, `SELECT count(*) FROM findings`).Scan(&n); err != nil {
+			if err := st.local.QueryRowContext(ctx, `SELECT count(*) FROM findings`).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			if n != tt.wantRows {

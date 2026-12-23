@@ -55,7 +55,7 @@ func (f *fakeBugzilla) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func TestTrackerSourceSync(t *testing.T) {
 	ctx := context.Background()
 	st := testStore(t)
-	db := st.DB()
+	db := st.DataDB()
 	fake := &fakeBugzilla{fail: 1}
 	for i := range 45 {
 		fake.bugs = append(fake.bugs, bugzillaBug{ID: 1000 + i, Component: []string{"openssl"},
@@ -77,7 +77,7 @@ func TestTrackerSourceSync(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO fedora_trackers(bug, component, cve, scope) VALUES (1, 'openssl', 'CVE-2025-99999', 'all')`); err != nil {
 		t.Fatal(err)
 	}
-	src := &TrackerSource{db: db, base: srv.URL, client: srv.Client(), now: func() time.Time { return now },
+	src := &TrackerSource{st: st, db: db, base: srv.URL, client: srv.Client(), now: func() time.Time { return now },
 		sleep: func(context.Context, time.Duration) error { return nil }}
 
 	res, err := src.Sync(ctx, &progressRecorder{})
@@ -130,4 +130,37 @@ func TestParseTracker(t *testing.T) {
 			t.Errorf("parseTracker(%q) = %q, want %q", c.summary, got, c.want)
 		}
 	}
+}
+
+// The components of a vulnerabilities.db copied from another machine keep
+// their trackers, those scans on this machine met are added, and until they
+// are, the trackers count as not read.
+func TestTrackerComponentsMerge(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	now := time.Now()
+	day := func(ago int) string { return now.AddDate(0, 0, -ago).UTC().Format(time.DateOnly) }
+	if _, err := st.DataDB().Exec(`INSERT INTO fedora_components(name, seen) VALUES ('openssl', ?), ('curl', ?), ('glibc', ?)`, day(1), day(170), day(200)); err != nil {
+		t.Fatal(err)
+	}
+	read := func(want bool) {
+		t.Helper()
+		if got, err := TrackersRead(ctx, st); err != nil || got != want {
+			t.Errorf("trackers read = %v, %v; want %v", got, err, want)
+		}
+	}
+	read(true)
+	if err := st.MetFedora(ctx, []string{"curl", "zlib"}, now); err != nil {
+		t.Fatal(err)
+	}
+	read(false)
+	src := &TrackerSource{st: st, db: st.DataDB(), now: func() time.Time { return now }}
+	got, err := src.components(ctx)
+	if want := []string{"curl", "openssl", "zlib"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("components %q, %v; want %q", got, err, want)
+	}
+	if got := storedRows(t, st.DataDB(), `SELECT seen FROM fedora_components WHERE name = 'curl'`); got[0] != day(0) {
+		t.Errorf("curl last met %q, want the newer day %q", got, day(0))
+	}
+	read(true)
 }

@@ -238,7 +238,7 @@ func testStore(t *testing.T) *store.Store {
 			t.Errorf("close store: %v", err)
 		}
 	})
-	if err := Migrate(ctx, st.DB()); err != nil {
+	if err := Migrate(ctx, st.DataDB()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return st

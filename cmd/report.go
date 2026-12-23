@@ -69,7 +69,11 @@ counts the open findings it left out. The HTML page keeps every row, filtered.`,
 			if err != nil {
 				return err
 			}
-			st, err := store.Open(ctx, dbPath)
+			st, err := store.OpenWith(ctx, dbPath, store.Options{Notify: func(line string) {
+				if _, err := fmt.Fprintln(os.Stderr, line); err != nil {
+					slog.Debug("write message", "error", err)
+				}
+			}})
 			if err != nil {
 				return err
 			}

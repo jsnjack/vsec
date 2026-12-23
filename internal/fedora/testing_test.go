@@ -174,7 +174,7 @@ func TestWaitOutlook(t *testing.T) {
 func TestUnfixedInTesting(t *testing.T) {
 	ctx := context.Background()
 	st := testStore(t)
-	db := st.DB()
+	db := st.DataDB()
 	stable := []bodhiUpdate{storedUpdate("FEDORA-46-1", "security", "high", "2026-11-02 01:00:00", "",
 		[]bodhiBuild{rpmBuild("openssl-4.0.4-1.fc46", 1)}, secBug("CVE-2026-10001 openssl: fixed upstream"))}
 	var past []bodhiUpdate
@@ -224,7 +224,7 @@ func TestUnfixedInTesting(t *testing.T) {
 		"CVE-2026-10006": {nvd("CVE-2026-10006", "openssl openssl", "< 3.5.5", "3.5.5")},
 	}}
 	one := 1
-	m := NewMatcher(db)
+	m := NewMatcher(st)
 	m.now = src.now
 	got, err := m.Unfixed(ctx, 44, []inventory.Package{pkg("openssl-libs", "3.5.9-1.fc44", "openssl-3.5.9-1.fc44.src.rpm", &one)}, "web", nil, up)
 	if err != nil {

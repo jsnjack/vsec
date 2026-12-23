@@ -79,7 +79,7 @@ func TestSourceTexts(t *testing.T) {
 }
 
 var (
-	notText = regexp.MustCompile(`^(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|WITH|REPLACE|FROM|WHERE|AND|ORDER|ON CONFLICT|BEGIN|VACUUM|TEXT|INTEGER)\b[^a-z]|^\(?SELECT\b`)
+	notText = regexp.MustCompile(`^(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|ATTACH|DETACH|WITH|REPLACE|FROM|WHERE|AND|ORDER|ON CONFLICT|BEGIN|VACUUM|TEXT|INTEGER)\b[^a-z]|^\(?SELECT\b`)
 	verb    = regexp.MustCompile(`%[-+# 0-9.*\[\]]*[a-zA-Z]`)
 )
 

@@ -90,7 +90,7 @@ func TestOpenAddsColumns(t *testing.T) {
 		}
 		for _, column := range []string{"fix_date", "severity_from", "reopened_at"} {
 			var n int
-			if err := st.DB().QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('findings') WHERE name = ?`, column).Scan(&n); err != nil {
+			if err := st.local.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('findings') WHERE name = ?`, column).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			if n != 1 {

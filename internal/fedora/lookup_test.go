@@ -11,8 +11,8 @@ import (
 // release, and an update that names no CVE by its own id.
 func TestFixes(t *testing.T) {
 	st := testStore(t)
-	seedMatcher(t, st.DB())
-	m := NewMatcher(st.DB())
+	seedMatcher(t, st.DataDB())
+	m := NewMatcher(st)
 	ctx := context.Background()
 	cases := []struct {
 		ids  []string
@@ -46,8 +46,8 @@ func TestFixes(t *testing.T) {
 // UpdateCVEs gives the CVEs an update names, and whether vsec knows it.
 func TestUpdateCVEs(t *testing.T) {
 	st := testStore(t)
-	seedMatcher(t, st.DB())
-	m := NewMatcher(st.DB())
+	seedMatcher(t, st.DataDB())
+	m := NewMatcher(st)
 	cases := []struct {
 		alias string
 		ids   []string

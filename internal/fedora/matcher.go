@@ -12,12 +12,14 @@ import (
 
 	"github.com/jsnjack/vsec/internal/findings"
 	"github.com/jsnjack/vsec/internal/inventory"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // Matcher matches installed RPMs against the Fedora advisory store. It loads a
 // release's builds once and reuses them for every image of a scan.
 type Matcher struct {
 	db      *sql.DB
+	store   *store.Store
 	mu      sync.Mutex
 	index   map[int]map[string][]fix
 	unfixed unfixedData // what Unfixed reads once
@@ -57,9 +59,9 @@ type MatchResult struct {
 	FixedInInstalled []Match
 }
 
-// NewMatcher returns a matcher reading the store in db.
-func NewMatcher(db *sql.DB) *Matcher {
-	return &Matcher{db: db, index: map[int]map[string][]fix{}, now: time.Now}
+// NewMatcher returns a matcher reading the Fedora data of st.
+func NewMatcher(st *store.Store) *Matcher {
+	return &Matcher{db: st.DataDB(), store: st, index: map[int]map[string][]fix{}, now: time.Now}
 }
 
 // HasData reports whether a first sync of release completed.

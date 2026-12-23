@@ -69,7 +69,7 @@ internal/releases/    Stable versions, for pre-release fixes.
 internal/ranges/      Whether a Python or npm version range allows a version.
 internal/findings/    Merges matcher output: alias graph, filters, deduplication, labels.
 internal/datasync/    `update`: runs every data source in parallel and records a snapshot.
-internal/store/       SQLite: inventories index, data snapshots, findings history, Fedora data.
+internal/store/       SQLite: vsec.db (inventories, history) and vulnerabilities.db (data).
 internal/report/      Terminal table, TSV, the HTML report and the Markdown CI summary.
 ```
 
@@ -234,6 +234,9 @@ vsec reads the logins `podman login` and `docker login` already saved.
   them, because their Go API is 0.x and an upgrade should touch one package.
 - vsec stores inventories, not images, so a rescan needs no registry. They are
   stored by digest: an image shared by releases is stored once.
+- `vsec.db` holds only what cannot be downloaded again, so `vulnerabilities.db`
+  can be copied or deleted ([data.md](docs/data.md)). Compare snapshots by
+  time, not id.
 - Findings are never stored as results, only SBOMs: every scan and every
   `diff` matches saved SBOMs against the newest data, and says for each place
   whether its SBOM came from the archive (with the date and key) or was taken
@@ -270,12 +273,10 @@ vsec reads the logins `podman login` and `docker login` already saved.
   `vsec report` uses them and rebuilds them only for releases saved before.
 - The rescan data key holds the version of every source and of the vsec that
   matches (`Snapshot.MatchedBy`), so an upgrade matches every inventory again.
-- `update` installs a Grype database into `grype/staging/` (Grype's
-  `curator.Update` deletes the installed one first), checks its
-  providers and a few probe lookups, then moves the installed one to
-  `grype/previous/6` and the new one into place; a failed check keeps the
-  installed one and fails `update`. `grype/update.lock` allows one at a time;
-  scans wait on `grype/open.lock`.
+- `update` checks a new Grype database in `grype/staging/` before switching to
+  it ([data.md](docs/data.md)): Grype's `curator.Update` deletes
+  the installed one first. `grype/update.lock` allows one at a time; scans wait
+  on `grype/open.lock`.
 - The `--trace` log is `~/.cache/vsec/vsec.log`, not the standards'
   `/tmp/vsec.log`: a fixed name in the shared /tmp let one user's log refuse
   every other user's `--trace`.

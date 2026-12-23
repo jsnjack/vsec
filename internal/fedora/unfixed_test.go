@@ -77,7 +77,7 @@ func redHat(id, fixed string) findings.Record {
 func TestUnfixed(t *testing.T) {
 	ctx := context.Background()
 	st := testStore(t)
-	db := st.DB()
+	db := st.DataDB()
 	one := 1
 	updates := map[int][]bodhiUpdate{
 		44: {storedUpdate("FEDORA-44-1", "security", "high", "2026-03-01 01:00:00", "",
@@ -131,7 +131,7 @@ func TestUnfixed(t *testing.T) {
 		pkg("openssl-devel", "3.5.9-1.fc44", "openssl-3.5.9-1.fc44.src.rpm", &one),
 	}
 	changelogs := map[string][]string{"openssl-libs": {"CVE-2026-10009"}}
-	got, err := NewMatcher(db).Unfixed(ctx, 44, pkgs, "web", changelogs, up)
+	got, err := NewMatcher(st).Unfixed(ctx, 44, pkgs, "web", changelogs, up)
 	if err != nil {
 		t.Fatal(err)
 	}

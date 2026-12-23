@@ -137,14 +137,15 @@ count when the package appears only in those files.
 | Default path | Contents |
 | --- | --- |
 | `~/.config/vsec/config.toml` | User settings, including `max_age` and `archive` |
-| `~/.local/share/vsec/vsec.db` | Releases, findings history and Fedora advisories |
+| `~/.local/share/vsec/vsec.db` | Releases, saved inventories and findings history; cannot be downloaded again |
+| `~/.local/share/vsec/vulnerabilities.db` | Fedora advisories and package releases; can be [copied to another machine](docs/data.md#copying-the-data-to-another-machine) |
 | `~/.local/share/vsec/archive/` | Saved inventories, including SBOMs and Go binary extracts |
 | `~/.cache/vsec/` | Downloaded databases, image layers, Git clones and HTML reports |
 
 On macOS the config and cache directories are `~/Library/Application Support/vsec/`
 and `~/Library/Caches/vsec/`. On Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`
 override their parent directories. Both platforms honor `XDG_DATA_HOME`.
-Keep the database and archive together on persistent storage in CI.
+Keep both databases and the archive together on persistent storage in CI.
 
 ## License
 

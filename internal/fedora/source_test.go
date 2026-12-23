@@ -84,11 +84,11 @@ func newTestSource(t *testing.T, fake *fakeBodhi) (*Source, func() int) {
 	t.Cleanup(srv.Close)
 	st := testStore(t)
 	pool, _ := testPool(srv, 4)
-	src := NewSource(st.DB(), pool, 44).(*Source)
+	src := NewSource(st.DataDB(), pool, 44).(*Source)
 	src.now = func() time.Time { return syncNow }
 	count := func() int {
 		var n int
-		if err := st.DB().QueryRow(`SELECT COUNT(*) FROM fedora_updates WHERE release = 44`).Scan(&n); err != nil {
+		if err := st.DataDB().QueryRow(`SELECT COUNT(*) FROM fedora_updates WHERE release = 44`).Scan(&n); err != nil {
 			t.Fatalf("count updates: %v", err)
 		}
 		return n

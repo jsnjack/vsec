@@ -36,7 +36,7 @@ func TestStableFixes(t *testing.T) {
 		{"python", "shop-lib", `["1.0","2.0.1"]`},
 		{"go", "example.com/mod", `["v1.0.0","v1.2.0"]`},
 	} {
-		if _, err := st.DB().ExecContext(ctx, `INSERT INTO package_releases VALUES (?, ?, ?, '2026-12-22T00:00:00Z')`, r[0], r[1], r[2]); err != nil {
+		if _, err := st.DataDB().ExecContext(ctx, `INSERT INTO package_releases VALUES (?, ?, ?, '2026-12-22T00:00:00Z')`, r[0], r[1], r[2]); err != nil {
 			t.Fatal(err)
 		}
 	}

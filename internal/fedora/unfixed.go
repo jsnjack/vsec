@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -61,7 +60,7 @@ type unfixedData struct {
 	cpes     map[string][]findings.Record       // id → NVD's application CPE records
 	cpeRead  map[string]bool
 	products map[string]map[string]bool // source package → the NVD products, "vendor product", its version is compared with
-	recorded map[string]bool            // components written to fedora_components by this process
+	recorded map[string]bool            // components this process recorded with store.MetFedora
 	// history is when the Fedora updates in the store begin: a fix pushed
 	// before it is in none of them.
 	history   time.Time
@@ -372,21 +371,8 @@ func (m *Matcher) recordComponents(ctx context.Context, names []string) error {
 	if len(fresh) == 0 {
 		return nil
 	}
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("record Fedora components: %w", err)
-	}
-	day := time.Now().UTC().Format(time.DateOnly)
-	for _, n := range fresh {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO fedora_components(name, seen) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET seen = excluded.seen`, n, day); err != nil {
-			if rbErr := tx.Rollback(); rbErr != nil {
-				slog.Debug("roll back Fedora components", "error", rbErr)
-			}
-			return fmt.Errorf("record Fedora component %s: %w", n, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("record Fedora components: %w", err)
+	if err := m.store.MetFedora(ctx, fresh, time.Now()); err != nil {
+		return err
 	}
 	for _, n := range fresh {
 		m.unfixed.recorded[n] = true

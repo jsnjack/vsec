@@ -215,8 +215,8 @@ func TestMatcher(t *testing.T) {
 		},
 	}
 	st := testStore(t)
-	seedMatcher(t, st.DB())
-	m := NewMatcher(st.DB())
+	seedMatcher(t, st.DataDB())
+	m := NewMatcher(st)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			res, err := m.MatchDetailed(context.Background(), 44, c.pkgs, "worker")
@@ -235,8 +235,8 @@ func TestMatcher(t *testing.T) {
 
 func TestMatchFindingFields(t *testing.T) {
 	st := testStore(t)
-	seedMatcher(t, st.DB())
-	m := NewMatcher(st.DB())
+	seedMatcher(t, st.DataDB())
+	m := NewMatcher(st)
 	got, err := m.Match(context.Background(), 44, []inventory.Package{pkg("zlib", "1.3.1-4.fc44", "zlib-1.3.1-4.fc44.src.rpm", nil)}, "gateway")
 	if err != nil {
 		t.Fatalf("Match: %v", err)
@@ -254,7 +254,7 @@ func TestMatchFindingFields(t *testing.T) {
 
 func TestHasData(t *testing.T) {
 	st := testStore(t)
-	m := NewMatcher(st.DB())
+	m := NewMatcher(st)
 	ctx := context.Background()
 	cases := []struct {
 		name    string
@@ -272,7 +272,7 @@ func TestHasData(t *testing.T) {
 				if through == "-" {
 					through = ""
 				}
-				if _, err := st.DB().Exec(`INSERT OR REPLACE INTO fedora_sync(release, synced_through, run_started, run_since) VALUES (44, ?, '2026-12-08T11:00:00Z', '')`, through); err != nil {
+				if _, err := st.DataDB().Exec(`INSERT OR REPLACE INTO fedora_sync(release, synced_through, run_started, run_since) VALUES (44, ?, '2026-12-08T11:00:00Z', '')`, through); err != nil {
 					t.Fatalf("seed sync state: %v", err)
 				}
 			}
@@ -308,7 +308,7 @@ func TestFixedElsewhere(t *testing.T) {
 			[]bodhiBuild{rpmBuild("nodejs22-22.23.4-5.fc45", 1)}, secBug("CVE-2026-9600 nodejs22: named here")),
 	}
 	for release, updates := range map[int][]bodhiUpdate{45: f45, 46: f46} {
-		tx, err := st.DB().BeginTx(ctx, nil)
+		tx, err := st.DataDB().BeginTx(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +325,7 @@ func TestFixedElsewhere(t *testing.T) {
 		pkg("nodejs22", "22.23.4-5.fc45", "nodejs22-22.23.4-5.fc45.src.rpm", &one),
 		{Ecosystem: inventory.NPM, Name: "pacote", Version: "19.0.2", RPM: "nodejs22-npm"},
 	}
-	got, err := NewMatcher(st.DB()).FixedElsewhere(ctx, 45, pkgs)
+	got, err := NewMatcher(st).FixedElsewhere(ctx, 45, pkgs)
 	if err != nil {
 		t.Fatal(err)
 	}

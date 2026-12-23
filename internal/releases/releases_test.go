@@ -124,7 +124,7 @@ func TestSync(t *testing.T) {
 		{"go", "example.com/Mod/v2", []string{"2.0.0-rc.1"}},
 	}
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
-	s := NewSource(st.DB(), URLs{NPM: srv.URL, PyPI: srv.URL, GoProxy: srv.URL}, func(context.Context) ([]Fix, error) { return fixes, nil })
+	s := NewSource(st.DataDB(), URLs{NPM: srv.URL, PyPI: srv.URL, GoProxy: srv.URL}, func(context.Context) ([]Fix, error) { return fixes, nil })
 	s.now, s.retryWait = func() time.Time { return now }, time.Millisecond
 	task := display.New(io.Discard).Task(s.ID(), s.Label())
 
@@ -146,7 +146,7 @@ func TestSync(t *testing.T) {
 		{"python", "gone", []string{}},
 		{"go", "example.com/Mod/v2", []string{"v2.0.0", "v2.1.0"}},
 	} {
-		if got, err := Stable(ctx, st.DB(), c.ecosystem, c.name); err != nil || !reflect.DeepEqual(got, c.want) {
+		if got, err := Stable(ctx, st.DataDB(), c.ecosystem, c.name); err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("Stable(%s %s) = %q, %v; want %q", c.ecosystem, c.name, got, err, c.want)
 		}
 	}
@@ -194,7 +194,7 @@ func serve(t *testing.T, h http.HandlerFunc, names ...string) (*Source, *store.S
 	for _, n := range names {
 		fixes = append(fixes, Fix{"npm", n, []string{"1.0.0-rc.1"}})
 	}
-	s := NewSource(st.DB(), URLs{NPM: srv.URL}, func(context.Context) ([]Fix, error) { return fixes, nil })
+	s := NewSource(st.DataDB(), URLs{NPM: srv.URL}, func(context.Context) ([]Fix, error) { return fixes, nil })
 	s.retryWait = time.Millisecond
 	now := time.Now()
 	s.now = func() time.Time { return now.Add(-settledAge - 24*time.Hour) }
@@ -237,7 +237,7 @@ func TestSyncKeepsVersionsOnRefusal(t *testing.T) {
 			if c.gone {
 				want = []string{}
 			}
-			if got, err := Stable(context.Background(), st.DB(), "npm", "widget"); err != nil || !slices.Equal(got, want) {
+			if got, err := Stable(context.Background(), st.DataDB(), "npm", "widget"); err != nil || !slices.Equal(got, want) {
 				t.Errorf("stored versions = %q, %v; want %q", got, err, want)
 			}
 			if n := int(asked.Load()); n != c.wantAsk {

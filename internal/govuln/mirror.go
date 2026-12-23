@@ -66,8 +66,11 @@ func NewMirror(dir, baseURL string) *Mirror {
 	}
 }
 
+// SourceID names the Go vulnerability database in logs and the snapshot.
+const SourceID = "govulndb"
+
 // ID names the source in logs and snapshots.
-func (m *Mirror) ID() string { return "govulndb" }
+func (m *Mirror) ID() string { return SourceID }
 
 // Label names the source on a terminal.
 func (m *Mirror) Label() string { return "Go vulnerability db" }
@@ -163,8 +166,24 @@ func result(modified time.Time, entries int, changed, first bool) datasync.Resul
 		Fields:   []any{"entries", entries, "modified", modified},
 		Changed:  changed,
 		DataTime: modified,
-		Version:  modified.UTC().Format(time.RFC3339),
+		Version:  versionOf(modified),
 	}
+}
+
+func versionOf(modified time.Time) string { return modified.UTC().Format(time.RFC3339) }
+
+// InstalledVersion returns the version Mirror gives the database installed in
+// dir, or "" when there is none that can be read.
+func InstalledVersion(dir string) string {
+	db, err := CurrentDB(dir)
+	if err == nil {
+		var info dbInfo
+		if err = readJSON(filepath.Join(db, "index", "db.json"), &info); err == nil {
+			return versionOf(info.Modified)
+		}
+	}
+	slog.Debug("no readable Go vulnerability database", "dir", dir, "error", err)
+	return ""
 }
 
 // download fetches vulndb.zip into a temporary file in the mirror directory.

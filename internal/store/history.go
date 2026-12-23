@@ -37,7 +37,7 @@ func (s *Store) SaveInventory(ctx context.Context, inv Inventory) error {
 	if err != nil {
 		return fmt.Errorf("encode refs: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO inventories(id, kind, product, commit_id, digest, refs, distro, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	if _, err := s.local.ExecContext(ctx, `INSERT OR IGNORE INTO inventories(id, kind, product, commit_id, digest, refs, distro, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		inv.ID, inv.Kind, inv.Product, inv.Commit, inv.Digest, string(refs), inv.Distro, inv.Path, formatTime(inv.Created)); err != nil {
 		return fmt.Errorf("save inventory %s: %w", inv.ID, err)
 	}
@@ -46,7 +46,7 @@ func (s *Store) SaveInventory(ctx context.Context, inv Inventory) error {
 
 // Inventories lists every saved inventory.
 func (s *Store) Inventories(ctx context.Context) ([]Inventory, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, product, commit_id, digest, refs, distro, path, created_at FROM inventories ORDER BY id`)
+	rows, err := s.local.QueryContext(ctx, `SELECT id, kind, product, commit_id, digest, refs, distro, path, created_at FROM inventories ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("list inventories: %w", err)
 	}
@@ -155,7 +155,7 @@ func (s *Store) SaveRelease(ctx context.Context, r Release) error {
 func (s *Store) Release(ctx context.Context, product, release string) (*Release, error) {
 	r := &Release{Product: product, Release: release, Inventories: map[string]string{}}
 	var scanned, policy string
-	err := s.db.QueryRowContext(ctx, `SELECT commit_id, scanned_at, policy FROM releases WHERE product = ? AND release = ?`, product, release).Scan(&r.Commit, &scanned, &policy)
+	err := s.local.QueryRowContext(ctx, `SELECT commit_id, scanned_at, policy FROM releases WHERE product = ? AND release = ?`, product, release).Scan(&r.Commit, &scanned, &policy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -168,7 +168,7 @@ func (s *Store) Release(ctx context.Context, product, release string) (*Release,
 	if r.Policy, err = decodePolicy(policy); err != nil {
 		return nil, fmt.Errorf("read release %s %s: %w", product, release, err)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT name, inventory_id FROM release_inventories WHERE product = ? AND release = ?`, product, release)
+	rows, err := s.local.QueryContext(ctx, `SELECT name, inventory_id FROM release_inventories WHERE product = ? AND release = ?`, product, release)
 	if err != nil {
 		return nil, fmt.Errorf("read release inventories: %w", err)
 	}
@@ -218,7 +218,7 @@ func (s *Store) ReleaseFindings(ctx context.Context, r *Release) ([]History, err
 // under, or "" when the history has none.
 func (s *Store) Location(ctx context.Context, inventoryID string) (string, error) {
 	var location string
-	err := s.db.QueryRowContext(ctx, `SELECT location FROM findings WHERE inventory_id = ? ORDER BY gone_at IS NULL DESC, last_seen DESC LIMIT 1`, inventoryID).Scan(&location)
+	err := s.local.QueryRowContext(ctx, `SELECT f.location FROM findings f JOIN snapshots s ON s.id = f.last_seen WHERE f.inventory_id = ? ORDER BY f.gone_at IS NULL DESC, s.time DESC LIMIT 1`, inventoryID).Scan(&location)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -230,7 +230,7 @@ func (s *Store) Location(ctx context.Context, inventoryID string) (string, error
 
 // Releases lists the saved releases of every product, oldest first.
 func (s *Store) Releases(ctx context.Context) ([]Release, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT product, release FROM releases ORDER BY product, scanned_at`)
+	rows, err := s.local.QueryContext(ctx, `SELECT product, release FROM releases ORDER BY product, scanned_at`)
 	if err != nil {
 		return nil, fmt.Errorf("list releases: %w", err)
 	}
@@ -310,18 +310,18 @@ func pkgVersion(ecosystem, name, version string) string {
 // it was marked gone keeps its first seen and records the snapshot it came
 // back in. Every finding gets the snapshot as last seen, and stored findings
 // no longer reported are marked gone. A snapshot older than one the
-// inventory's history holds is not recorded.
+// inventory's history holds is not recorded. Snapshots are compared by their
+// time: a data file copied from another machine can bring an older snapshot
+// that gets a higher id here.
 func (s *Store) RecordFindings(ctx context.Context, inventoryID string, snap *Snapshot, list []findings.Finding) (Change, error) {
 	var ch Change
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
-		var newest sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT max(id) FROM (SELECT snapshot_id AS id FROM matched WHERE inventory_id = ?
-			UNION ALL SELECT last_seen FROM findings WHERE inventory_id = ? UNION ALL SELECT gone_at FROM findings WHERE inventory_id = ?)`,
-			inventoryID, inventoryID, inventoryID).Scan(&newest); err != nil {
-			return fmt.Errorf("read newest match of %s: %w", inventoryID, err)
+		times, newest, err := historyTimes(ctx, tx, inventoryID)
+		if err != nil {
+			return err
 		}
-		if newest.Valid && newest.Int64 > snap.ID {
-			slog.Debug("findings not recorded: the history holds newer data", "inventory", inventoryID, "snapshot", snap.ID, "newest", newest.Int64)
+		if newest.After(snap.Time) {
+			slog.Debug("findings not recorded: the history holds newer data", "inventory", inventoryID, "snapshot", snap.Time, "newest", newest)
 			ch.Stale = true
 			return nil
 		}
@@ -368,9 +368,11 @@ func (s *Store) RecordFindings(ctx context.Context, inventoryID string, snap *Sn
 					}
 				}
 			}
-			first, open := snap.ID, false
+			first, firstTime, open := snap.ID, snap.Time, false
 			for _, r := range prior {
-				first = min(first, r.firstSeen)
+				if t := times[r.firstSeen]; t.Before(firstTime) {
+					first, firstTime = r.firstSeen, t
+				}
 				open = open || !r.gone
 			}
 			reopened := len(prior) > 0 && !open
@@ -406,6 +408,43 @@ func (s *Store) RecordFindings(ctx context.Context, inventoryID string, snap *Sn
 		return nil
 	})
 	return ch, err
+}
+
+// historyTimes returns the time of each snapshot in which findings of the
+// inventory were first seen, and the newest time its history holds.
+func historyTimes(ctx context.Context, tx *sql.Tx, inventoryID string) (first map[int64]time.Time, newest time.Time, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT s.id, s.time, u.first FROM snapshots s JOIN (
+			SELECT first_seen AS id, 1 AS first FROM findings WHERE inventory_id = ?1
+			UNION SELECT last_seen, 0 FROM findings WHERE inventory_id = ?1
+			UNION SELECT gone_at, 0 FROM findings WHERE inventory_id = ?1
+			UNION SELECT snapshot_id, 0 FROM matched WHERE inventory_id = ?1) u ON u.id = s.id`, inventoryID)
+	if err != nil {
+		return nil, newest, fmt.Errorf("read the snapshots of %s: %w", inventoryID, err)
+	}
+	defer closeRows(rows)
+	first = map[int64]time.Time{}
+	for rows.Next() {
+		var id int64
+		var raw string
+		var isFirst bool
+		if err := rows.Scan(&id, &raw, &isFirst); err != nil {
+			return nil, newest, fmt.Errorf("scan snapshot: %w", err)
+		}
+		t, err := parseTime(raw)
+		if err != nil {
+			return nil, newest, err
+		}
+		if isFirst {
+			first[id] = t
+		}
+		if t.After(newest) {
+			newest = t
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, newest, fmt.Errorf("read the snapshots of %s: %w", inventoryID, err)
+	}
+	return first, newest, nil
 }
 
 // storedFindings reads every finding of an inventory in the history, open or
@@ -448,7 +487,7 @@ func upsertFinding(ctx context.Context, tx *sql.Tx, inventoryID, key string, fir
 			data = excluded.data, reachability = excluded.reachability, shipped = excluded.shipped, kev = excluded.kev, epss = excluded.epss, paths = excluded.paths,
 			fix_date = excluded.fix_date, no_distro_fix = excluded.no_distro_fix, fixed_upstream = excluded.fixed_upstream,
 			fix_in_testing = excluded.fix_in_testing, fix_expected = excluded.fix_expected, fix_outlook = excluded.fix_outlook, last_seen = excluded.last_seen, gone_at = NULL,
-			first_seen = min(findings.first_seen, excluded.first_seen), reopened_at = coalesce(excluded.reopened_at, findings.reopened_at)`,
+			first_seen = excluded.first_seen, reopened_at = coalesce(excluded.reopened_at, findings.reopened_at)`,
 		inventoryID, key, f.Location, f.Ecosystem, f.Package, f.Version, f.SourcePackage, f.ID, aliases, int(f.Severity), f.SeverityFrom, f.FixedIn, f.FixState, f.Advisory,
 		matchers, f.Data, f.Reachability, f.Shipped, f.KEV, f.EPSS, paths, formatTime(f.FixDate), f.NoDistroFix, f.FixedUpstream, f.FixInTesting, formatTime(f.FixExpected), f.FixOutlook, first, last, reopenedAt)
 	if err != nil {
@@ -473,7 +512,7 @@ func saveDetails(ctx context.Context, tx *sql.Tx, list []findings.Finding) error
 	}
 	for _, id := range ids {
 		d := byID[id]
-		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO vulnerabilities(id, description, cvss, cvss_score, cvss_source, cwes, epss_percentile, kev_added, kev_due, ransomware, status, page)
+		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO vulnerability_details(id, description, cvss, cvss_score, cvss_source, cwes, epss_percentile, kev_added, kev_due, ransomware, status, page)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, d.Description, d.CVSS, d.CVSSScore, d.CVSSSource, jsonList(d.CWEs), d.EPSSPercentile, formatTime(d.KEVAdded), formatTime(d.KEVDue), d.Ransomware, d.Status, d.Page)
 		if err != nil {
@@ -496,7 +535,7 @@ func jsonList(s []string) string {
 
 // MatchedWith returns the data key each inventory was last matched with.
 func (s *Store) MatchedWith(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT inventory_id, data_key FROM matched`)
+	rows, err := s.local.QueryContext(ctx, `SELECT inventory_id, data_key FROM matched`)
 	if err != nil {
 		return nil, fmt.Errorf("read match state: %w", err)
 	}
@@ -532,11 +571,11 @@ func (s *Store) OpenFindings(ctx context.Context, inventoryIDs []string) ([]Hist
 	for i, id := range inventoryIDs {
 		args[i], marks[i] = id, "?"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT f.inventory_id, f.location, f.ecosystem, f.package, f.version, f.source_package, f.vuln_id, f.aliases, f.severity, f.severity_from, f.fixed_in, f.fix_state, f.advisory,
+	rows, err := s.local.QueryContext(ctx, `SELECT f.inventory_id, f.location, f.ecosystem, f.package, f.version, f.source_package, f.vuln_id, f.aliases, f.severity, f.severity_from, f.fixed_in, f.fix_state, f.advisory,
 			f.matchers, f.data, f.reachability, f.shipped, f.kev, f.epss, f.paths, f.fix_date, f.no_distro_fix, f.fixed_upstream, f.fix_in_testing, f.fix_expected, f.fix_outlook, f.first_seen, f.last_seen,
 			coalesce(v.description, ''), coalesce(v.cvss, ''), coalesce(v.cvss_score, 0), coalesce(v.cvss_source, ''), coalesce(v.cwes, '[]'),
 			coalesce(v.epss_percentile, 0), coalesce(v.kev_added, ''), coalesce(v.kev_due, ''), coalesce(v.ransomware, 0), coalesce(v.status, ''), coalesce(v.page, '')
-		FROM findings f LEFT JOIN vulnerabilities v ON v.id = f.vuln_id
+		FROM findings f LEFT JOIN vulnerability_details v ON v.id = f.vuln_id
 		WHERE f.gone_at IS NULL AND f.inventory_id IN (`+strings.Join(marks, ",")+`)`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read findings: %w", err)
@@ -587,7 +626,7 @@ func (s *Store) OldestMatch(ctx context.Context, inventoryIDs []string) (time.Ti
 	never := 0
 	for _, id := range inventoryIDs {
 		var raw string
-		err := s.db.QueryRowContext(ctx, `SELECT s.time FROM matched m JOIN snapshots s ON s.id = m.snapshot_id WHERE m.inventory_id = ?`, id).Scan(&raw)
+		err := s.local.QueryRowContext(ctx, `SELECT s.time FROM matched m JOIN snapshots s ON s.id = m.snapshot_id WHERE m.inventory_id = ?`, id).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			never++
 			continue

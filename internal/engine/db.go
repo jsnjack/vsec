@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -121,8 +122,11 @@ type DBSource struct {
 	Version string // vsec version, sent as the user agent
 }
 
+// DBSourceID names the Grype database in logs and the snapshot.
+const DBSourceID = "grype-db"
+
 // ID implements datasync.Source.
-func (s DBSource) ID() string { return "grype-db" }
+func (s DBSource) ID() string { return DBSourceID }
 
 // Label implements datasync.Source.
 func (s DBSource) Label() string { return "Grype database" }
@@ -167,10 +171,7 @@ func (s DBSource) sync(ctx context.Context, p datasync.Progress, client v6dist.C
 		return datasync.Result{}, datasync.WithFix(err, "report this; vsec needs every provider it lists")
 	}
 	defer closeLogged(db)
-	version := db.schema
-	if meta, err := v6.ReadImportMetadata(afero.NewOsFs(), filepath.Dir(dbFile(s.Dir))); err == nil && meta != nil {
-		version = meta.Digest
-	}
+	version := installedVersion(s.Dir, db.schema)
 	text := "build " + db.built.UTC().Format("2006-01-02 15:04") + " · unchanged"
 	if updated {
 		text = "build " + db.built.UTC().Format("2006-01-02 15:04") + " · installed"
@@ -185,6 +186,26 @@ func (s DBSource) sync(ctx context.Context, p datasync.Progress, client v6dist.C
 		DataTime: db.built,
 		Version:  version,
 	}, nil
+}
+
+// installedVersion returns the checksum of the database installed in dir, or
+// its schema version when Grype recorded none.
+func installedVersion(dir, schema string) string {
+	if meta, err := v6.ReadImportMetadata(afero.NewOsFs(), filepath.Dir(dbFile(dir))); err == nil && meta != nil {
+		return meta.Digest
+	}
+	return schema
+}
+
+// InstalledVersion returns the version DBSource gives the database installed
+// in dir, or "" when there is none that can be read.
+func InstalledVersion(dir string) string {
+	desc, err := v6.ReadDescription(dbFile(dir))
+	if err != nil || desc == nil {
+		slog.Debug("no readable Grype database", "dir", dir, "error", err)
+		return ""
+	}
+	return installedVersion(dir, desc.SchemaVersion.String())
 }
 
 func missingProviders(have []string) []string {

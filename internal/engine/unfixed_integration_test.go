@@ -28,7 +28,7 @@ func TestIntegrationUnfixed(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := fedora.Migrate(ctx, st.DB()); err != nil {
+	if err := fedora.Migrate(ctx, st.DataDB()); err != nil {
 		t.Fatal(err)
 	}
 	const id = "CVE-2026-107494"
@@ -37,7 +37,7 @@ func TestIntegrationUnfixed(t *testing.T) {
 		`INSERT INTO fedora_builds VALUES ('FEDORA-2026-a1', 'openssl-4.0.4-1.fc46', 'openssl', 1, '4.0.4', '1.fc46')`,
 		`INSERT INTO fedora_cves VALUES ('FEDORA-2026-a1', 'openssl-4.0.4-1.fc46', '` + id + `')`,
 	} {
-		if _, err := st.DB().Exec(q); err != nil {
+		if _, err := st.DataDB().Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -47,7 +47,7 @@ func TestIntegrationUnfixed(t *testing.T) {
 		open    bool
 	}{{"3.5.9-1.fc44", true}, {"3.5.10-1.fc44", false}} {
 		pkgs := []inventory.Package{{Ecosystem: inventory.RPM, Name: "openssl-libs", Version: c.version, Epoch: &one, SourceRPM: "openssl-" + c.version + ".src.rpm"}}
-		got, err := fedora.NewMatcher(st.DB()).Unfixed(ctx, 44, pkgs, "web", nil, db)
+		got, err := fedora.NewMatcher(st).Unfixed(ctx, 44, pkgs, "web", nil, db)
 		if err != nil {
 			t.Fatal(err)
 		}

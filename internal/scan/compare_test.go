@@ -67,7 +67,7 @@ func scanEnv(t *testing.T, vulns ...enginetest.Vuln) (*Env, *Data) {
 	if err := st.RecordSnapshot(ctx, snap); err != nil {
 		t.Fatal(err)
 	}
-	d := &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(st.DB()), store: st, missing: map[int]bool{}, govulns: make(chan struct{}, Workers)}
+	d := &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(st), store: st, missing: map[int]bool{}, govulns: make(chan struct{}, Workers)}
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Error(err)

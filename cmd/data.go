@@ -21,7 +21,7 @@ import (
 // its own display line, and records a snapshot: vsec update, and the update a
 // scan runs first when the data is old. The caller holds the update lock.
 func updateData(ctx context.Context, env *scan.Env, d *display.Display) (datasync.Summary, error) {
-	if err := fedora.Migrate(ctx, env.Store.DB()); err != nil {
+	if err := fedora.Migrate(ctx, env.Store.DataDB()); err != nil {
 		return datasync.Summary{}, err
 	}
 	pool := fedora.NewPool(fedora.DefaultURL, fedora.DefaultWorkers)
@@ -34,10 +34,10 @@ func updateData(ctx context.Context, env *scan.Env, d *display.Display) (datasyn
 		govuln.NewMirror(filepath.Join(env.CacheDir, "govulndb"), govuln.DefaultBaseURL),
 	}
 	for _, r := range fedoras {
-		sources = append(sources, fedora.NewSource(env.Store.DB(), pool, r))
+		sources = append(sources, fedora.NewSource(env.Store.DataDB(), pool, r))
 	}
-	sources = append(sources, fedora.NewTrackerSource(env.Store.DB(), fedora.BugzillaURL),
-		releases.NewSource(env.Store.DB(), releases.DefaultURLs, func(ctx context.Context) ([]releases.Fix, error) {
+	sources = append(sources, fedora.NewTrackerSource(env.Store, fedora.BugzillaURL),
+		releases.NewSource(env.Store.DataDB(), releases.DefaultURLs, func(ctx context.Context) ([]releases.Fix, error) {
 			return grypeFixes(ctx, env, grype.done)
 		}))
 	sum, err := datasync.Run(ctx, env.Store, sources, d, Version)
@@ -86,7 +86,7 @@ func lockData(ctx context.Context, waiting func()) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	return datasync.Lock(ctx, filepath.Join(dir, "update.lock"), waiting)
+	return store.Lock(ctx, filepath.Join(dir, store.UpdateLock), waiting)
 }
 
 // openData opens the newest vulnerability data for scan, diff, explain and

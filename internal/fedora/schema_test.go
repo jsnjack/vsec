@@ -71,7 +71,7 @@ func TestMigrateAttributesStoredUpdatesAgain(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
-			db := testStore(t).DB()
+			db := testStore(t).DataDB()
 			kept := rawUpdate(t, fakeUpdate("FEDORA-A", "security", "high", "2026-12-01 01:00:00", []string{"curl-8.18.0-9.fc44"}, "Fixes CVE-2026-1111"))
 			dropped := rawUpdate(t, fakeUpdate("FEDORA-C", "enhancement", "unspecified", "2026-12-01 01:00:00", []string{"zsh-5.9-20.fc44"}, "New upstream release"))
 			tx, err := db.BeginTx(ctx, nil)

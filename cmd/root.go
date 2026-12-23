@@ -246,13 +246,12 @@ func environment(ctx context.Context, d *display.Display) (env *scan.Env, closeA
 	if err != nil {
 		return nil, nil, err
 	}
-	st, err := store.Open(ctx, dbPath)
+	cache, err := store.CacheDir()
 	if err != nil {
 		return nil, nil, err
 	}
-	cache, err := store.CacheDir()
+	st, err := store.OpenWith(ctx, dbPath, store.Options{Notify: d.Println, Holds: scan.Holds(cache)})
 	if err != nil {
-		closeStore(st)
 		return nil, nil, err
 	}
 	cwd, err := os.Getwd()

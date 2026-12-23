@@ -83,7 +83,7 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := fedora.Migrate(ctx, env.Store.DB()); err != nil {
+	if err := fedora.Migrate(ctx, env.Store.DataDB()); err != nil {
 		return nil, fmt.Errorf("prepare Fedora store: %w", err)
 	}
 	godb, err := govuln.CurrentDB(filepath.Join(env.CacheDir, "govulndb"))
@@ -94,8 +94,26 @@ func OpenData(ctx context.Context, env *Env) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(env.Store.DB()), GoDB: godb, store: env.Store, missing: map[int]bool{}, stale: stale,
+	return &Data{Snapshot: snap, Grype: db, Fedora: fedora.NewMatcher(env.Store), GoDB: godb, store: env.Store, missing: map[int]bool{}, stale: stale,
 		govulns: make(chan struct{}, Workers)}, nil
+}
+
+// Holds is store.Options.Holds for the data under cacheDir: a
+// vulnerabilities.db from another machine describes the Grype and Go
+// databases of that machine, which this one may lack or have in another
+// version, and tracker bugs of the packages that machine scanned.
+func Holds(cacheDir string) func(context.Context, *store.Store, store.SourceState) (bool, error) {
+	return func(ctx context.Context, st *store.Store, src store.SourceState) (bool, error) {
+		switch src.Name {
+		case engine.DBSourceID:
+			return src.Version == engine.InstalledVersion(engine.DBDir(cacheDir)), nil
+		case govuln.SourceID:
+			return src.Version == govuln.InstalledVersion(filepath.Join(cacheDir, "govulndb")), nil
+		case fedora.TrackerSourceID:
+			return fedora.TrackersRead(ctx, st)
+		}
+		return true, nil
+	}
 }
 
 // Close closes the Grype database.
@@ -158,7 +176,7 @@ func CheckFresh(snap *store.Snapshot, maxAge time.Duration, now time.Time) (map[
 		if problem != "" {
 			stale = append(stale, src.Name+" ("+problem+")")
 		}
-		if src.Name == "grype-db" && !src.DataTime.IsZero() && now.Sub(src.DataTime) > engine.MaxDBAge {
+		if src.Name == engine.DBSourceID && !src.DataTime.IsZero() && now.Sub(src.DataTime) > engine.MaxDBAge {
 			stale = append(stale, fmt.Sprintf("grype-db (built %s ago)", now.Sub(src.DataTime).Round(time.Hour)))
 		}
 	}

@@ -57,7 +57,7 @@ func (d *Data) stableFixes(ctx context.Context, list []findings.Finding) error {
 // decides whether it does: an advisory can have a second range above the
 // pre-release.
 func (d *Data) lowestStable(ctx context.Context, f findings.Finding, pre []string) (string, error) {
-	versions, err := releases.Stable(ctx, d.store.DB(), f.Ecosystem, f.Package)
+	versions, err := releases.Stable(ctx, d.store.DataDB(), f.Ecosystem, f.Package)
 	if err != nil || len(versions) == 0 {
 		return "", err
 	}

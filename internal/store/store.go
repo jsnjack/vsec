@@ -1,6 +1,9 @@
-// Package store keeps vsec's local SQLite database: data snapshots, the index of
-// saved inventories and releases, and the findings history. Other packages, such as
-// the Fedora advisory store, add their own tables to the same database.
+// Package store keeps vsec's two SQLite databases, side by side in one
+// directory. vsec.db holds what only this machine knows: the index of saved
+// inventories and releases, the findings history and the snapshots it refers
+// to. vulnerabilities.db holds vulnerability data that can be downloaded again
+// and copied to another machine; other packages, such as the Fedora advisory
+// store, add their own tables to it.
 package store
 
 import (
@@ -21,13 +24,31 @@ import (
 	"github.com/glebarez/go-sqlite"
 )
 
-// Store is the open database.
+// DataFile is the vulnerability database's file name, beside vsec.db.
+const DataFile = "vulnerabilities.db"
+
+// Store is the two open databases.
 type Store struct {
-	db   *sql.DB
-	path string
+	local *sql.DB // vsec.db
+	data  *sql.DB // vulnerabilities.db
+	path  string  // of vsec.db
+	opts  Options
 }
 
-const schema = `
+// Options are what a command gives OpenWith.
+type Options struct {
+	// Notify gets a line to show when opening has to wait for another vsec or
+	// has moved an older store; nil shows nothing.
+	Notify func(line string)
+	// Holds reports whether this machine holds the data that a source's state
+	// describes, for a vulnerabilities.db copied from another machine: the
+	// Grype and Go databases are files of their own. nil means it does.
+	Holds func(ctx context.Context, st *Store, src SourceState) (bool, error)
+}
+
+// snapshotSchema is in both databases. Each numbers its own snapshots; one
+// snapshot is the same in both by its time and version.
+const snapshotSchema = `
 CREATE TABLE IF NOT EXISTS snapshots (
 	id      INTEGER PRIMARY KEY,
 	time    TEXT NOT NULL,
@@ -43,6 +64,19 @@ CREATE TABLE IF NOT EXISTS snapshot_sources (
 	error       TEXT NOT NULL,
 	PRIMARY KEY (snapshot_id, name)
 );
+`
+
+const dataSchema = `
+CREATE TABLE IF NOT EXISTS package_releases (
+	ecosystem  TEXT NOT NULL,
+	package    TEXT NOT NULL,
+	stable     TEXT NOT NULL,
+	checked_at TEXT NOT NULL,
+	PRIMARY KEY (ecosystem, package)
+);
+`
+
+const localSchema = `
 CREATE TABLE IF NOT EXISTS inventories (
 	id         TEXT PRIMARY KEY,
 	kind       TEXT NOT NULL,
@@ -104,7 +138,7 @@ CREATE TABLE IF NOT EXISTS findings (
 	PRIMARY KEY (inventory_id, key)
 );
 CREATE INDEX IF NOT EXISTS findings_vuln ON findings(vuln_id);
-CREATE TABLE IF NOT EXISTS vulnerabilities (
+CREATE TABLE IF NOT EXISTS vulnerability_details (
 	id              TEXT PRIMARY KEY,
 	description     TEXT NOT NULL,
 	cvss            TEXT NOT NULL,
@@ -126,12 +160,9 @@ CREATE TABLE IF NOT EXISTS matched (
 CREATE TABLE IF NOT EXISTS wanted_fedora (
 	release INTEGER PRIMARY KEY
 );
-CREATE TABLE IF NOT EXISTS package_releases (
-	ecosystem  TEXT NOT NULL,
-	package    TEXT NOT NULL,
-	stable     TEXT NOT NULL,
-	checked_at TEXT NOT NULL,
-	PRIMARY KEY (ecosystem, package)
+CREATE TABLE IF NOT EXISTS fedora_components (
+	name TEXT PRIMARY KEY,
+	seen TEXT NOT NULL
 );
 `
 
@@ -156,6 +187,10 @@ func DataDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "vsec"), nil
 }
 
+// UpdateLock is the lock file, beside the databases, that lets one vsec at a
+// time update the vulnerability data or split an older store.
+const UpdateLock = "update.lock"
+
 // CacheDir returns ~/.cache/vsec, honouring XDG_CACHE_HOME.
 func CacheDir() (string, error) {
 	dir, err := os.UserCacheDir()
@@ -165,44 +200,62 @@ func CacheDir() (string, error) {
 	return filepath.Join(dir, "vsec"), nil
 }
 
-// How long Open and every statement wait for another vsec that holds the
-// database, and how often Open tries again.
+// How long opening a database and every statement wait for another vsec that
+// holds it, and how often opening tries again.
 const (
 	busyTimeout = 30 * time.Second
 	busyPoll    = 50 * time.Millisecond
 )
 
-// Open opens or creates the database at path and brings its schema up to date.
-// When several vsecs create it at once, SQLite answers some of them "database
-// is locked" at once, whatever busy_timeout says, because switching a new
-// database to WAL does not wait for the others. Open tries again then.
+// Open opens or creates the store whose vsec.db is at path, as OpenWith does
+// without options.
 func Open(ctx context.Context, path string) (*Store, error) {
-	deadline := time.Now().Add(busyTimeout)
-	for {
-		st, err := open(ctx, path)
-		if !isBusy(err) || time.Now().After(deadline) {
-			return st, err
-		}
-		slog.Log(ctx, diagnostics.TraceLevel, "store is busy; opening it again", "path", path, "error", err)
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(busyPoll):
-		}
-	}
+	return OpenWith(ctx, path, Options{})
 }
 
-// isBusy reports whether err is SQLite's SQLITE_BUSY, extended codes included.
-func isBusy(err error) bool {
-	const sqliteBusy = 5
-	var e *sqlite.Error
-	return errors.As(err, &e) && e.Code()&0xff == sqliteBusy
-}
-
-func open(ctx context.Context, path string) (*Store, error) {
+// OpenWith opens or creates vsec.db at path and vulnerabilities.db beside it,
+// and brings their schemas up to date. A vsec.db from before the two were
+// separate is split first (split).
+func OpenWith(ctx context.Context, path string, opts Options) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create store directory: %w", err)
 	}
+	st := &Store{path: path, opts: opts}
+	var err error
+	if st.local, err = openFile(path); err != nil {
+		return nil, err
+	}
+	if st.data, err = openFile(st.dataPath()); err != nil {
+		return nil, errors.Join(err, st.local.Close())
+	}
+	if err := st.prepare(ctx); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	return st, nil
+}
+
+func (s *Store) prepare(ctx context.Context) error {
+	if err := retryBusy(ctx, func() error {
+		_, err := s.data.ExecContext(ctx, snapshotSchema+dataSchema)
+		return err
+	}); err != nil {
+		return fmt.Errorf("create schema in %s: %w", s.dataPath(), err)
+	}
+	if err := s.split(ctx); err != nil {
+		return err
+	}
+	if err := retryBusy(ctx, func() error {
+		if _, err := s.local.ExecContext(ctx, snapshotSchema+localSchema); err != nil {
+			return err
+		}
+		return s.addColumns(ctx)
+	}); err != nil {
+		return fmt.Errorf("update schema in %s: %w", s.path, err)
+	}
+	return nil
+}
+
+func openFile(path string) (*sql.DB, error) {
 	q := url.Values{}
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeout.Milliseconds()))
 	q.Add("_pragma", "journal_mode(WAL)")
@@ -213,16 +266,34 @@ func open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		closeErr := db.Close()
-		return nil, errors.Join(fmt.Errorf("create store schema in %s: %w", path, err), closeErr)
+	return db, nil
+}
+
+// retryBusy runs fn again while another vsec holds the database, for up to
+// busyTimeout. When several vsecs create a database at once, SQLite answers
+// some of them "database is locked" at once, whatever busy_timeout says,
+// because switching a new database to WAL does not wait for the others.
+func retryBusy(ctx context.Context, fn func() error) error {
+	deadline := time.Now().Add(busyTimeout)
+	for {
+		err := fn()
+		if !isBusy(err) || time.Now().After(deadline) {
+			return err
+		}
+		slog.Log(ctx, diagnostics.TraceLevel, "store is busy; trying again", "error", err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(busyPoll):
+		}
 	}
-	st := &Store{db: db, path: path}
-	if err := st.addColumns(ctx); err != nil {
-		closeErr := db.Close()
-		return nil, errors.Join(fmt.Errorf("update store schema in %s: %w", path, err), closeErr)
-	}
-	return st, nil
+}
+
+// isBusy reports whether err is SQLite's SQLITE_BUSY, extended codes included.
+func isBusy(err error) bool {
+	const sqliteBusy = 5
+	var e *sqlite.Error
+	return errors.As(err, &e) && e.Code()&0xff == sqliteBusy
 }
 
 // addedColumns are columns added to tables after their first release. A store
@@ -236,7 +307,7 @@ var addedColumns = []struct{ table, column, definition string }{
 	{"findings", "fix_in_testing", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "fix_expected", "TEXT NOT NULL DEFAULT ''"},
 	{"findings", "fix_outlook", "TEXT NOT NULL DEFAULT ''"},
-	{"vulnerabilities", "page", "TEXT NOT NULL DEFAULT ''"},
+	{"vulnerability_details", "page", "TEXT NOT NULL DEFAULT ''"},
 	{"releases", "policy", "TEXT NOT NULL DEFAULT ''"},
 }
 
@@ -260,23 +331,32 @@ func (s *Store) addColumns(ctx context.Context) error {
 	})
 }
 
-// DB returns the database for packages that keep their own tables in it.
-func (s *Store) DB() *sql.DB { return s.db }
+// DataDB returns the vulnerability database, for packages that keep their own
+// tables in it.
+func (s *Store) DataDB() *sql.DB { return s.data }
 
-// Path returns the database file.
-func (s *Store) Path() string { return s.path }
+func (s *Store) dataPath() string { return filepath.Join(filepath.Dir(s.path), DataFile) }
 
-// Close closes the database.
+// Close closes both databases.
 func (s *Store) Close() error {
-	if err := s.db.Close(); err != nil {
+	if err := errors.Join(s.data.Close(), s.local.Close()); err != nil {
 		return fmt.Errorf("close store: %w", err)
 	}
 	return nil
 }
 
-// Tx runs fn in one transaction and commits it when fn returns nil.
+// Tx runs fn in one transaction of vsec.db and commits it when fn returns nil.
 func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	return inTx(ctx, s.local, fn)
+}
+
+// beginner is a *sql.DB or a *sql.Conn.
+type beginner interface {
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
+func inTx(ctx context.Context, db beginner, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}

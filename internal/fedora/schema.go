@@ -115,7 +115,7 @@ const attributionVersion = 1
 // attributionKey is attributionVersion's key in fedora_meta.
 const attributionKey = "attribution"
 
-// Migrate creates the Fedora advisory store's tables in the shared database:
+// Migrate creates the Fedora advisory store's tables in vulnerabilities.db:
 //
 //   - fedora_updates: one row per kept Bodhi update, with its raw JSON;
 //   - fedora_builds: the builds of each update;
@@ -136,7 +136,8 @@ const attributionKey = "attribution"
 //     per build and CVE it names, replaced by every sync. They fix nothing for
 //     a user of the release, so they stay out of fedora_updates;
 //   - fedora_components: the source packages that scans of Fedora RPMs met,
-//     with the day they were last met: the components TrackerSource reads.
+//     with the day they were last met: the components TrackerSource reads. It
+//     adds those of vsec.db, where scans record them (store.MetFedora).
 //
 // Version 0.3 kept the pages of a run in fedora_sync_pages and their count in
 // fedora_sync.run_pages; a run it left is resumed from its start.

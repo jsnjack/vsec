@@ -124,8 +124,9 @@ maintainers close it when an update fixes the CVE. `vsec update` reads the
 open trackers (`fedora.TrackerSource`) into `fedora_trackers`:
 
 - Only of the components scans met: each scan records the source packages
-  of its Fedora RPMs in `fedora_components`, and `update` forgets those no
-  scan met for 180 days. All of Fedora has 10,460 open trackers, the oldest
+  of its Fedora RPMs in `fedora_components` of `vsec.db`. `update` adds them
+  to the table of the same name in `vulnerabilities.db`, reads the trackers of
+  every component there, and forgets those no scan met for 180 days. All of Fedora has 10,460 open trackers, the oldest
   from 2016. A component a scan meets for the first time has no trackers
   until the next `update`.
 - Bugzilla answers an anonymous search with 20 bugs at most, in REST and in
@@ -231,27 +232,93 @@ needs no network.
 
 ## The local store
 
-One SQLite file (`~/.local/share/vsec/vsec.db` by default). Downloaded data
-that can be fetched again (Grype database, Go database mirror) lives under
+Two SQLite files in `~/.local/share/vsec/`:
+
+- `vsec.db` holds what only this machine knows: the saved inventories, the
+  releases and the findings history. It cannot be downloaded again. Back it up
+  with the archive.
+- `vulnerabilities.db` holds data that `vsec update` downloads: the Fedora
+  advisory store and the package releases. Deleting it loses no history; the
+  next update downloads it again, which takes as long as the
+  [first Fedora sync](update.md#the-first-fedora-sync).
+
+The Grype database and the Go database mirror are files of their own under
 `~/.cache/vsec/`.
 
-| Table | Content |
+| Table of `vsec.db` | Content |
 |---|---|
-| `snapshots` | id, time, Grype database build time and checksum, Go database time, Bodhi sync time, vsec version |
 | `inventories` | id, kind (image or source), image digest and the references it was fetched by, or product and commit; Fedora release, archive paths and SHA-256 of each file, tool versions, time taken |
 | `releases` | product, release tag, commit, time of the scan, the priority settings the scan used ([config.md](config.md#priority)), and per image name the image inventory; the source inventory |
 | `findings` | inventory, ecosystem, package, version, locations, vulnerability id and aliases, severity, fixed version and the date it was released, for an RPM no Fedora update fixes yet who names it and the upstream fix, matcher(s), data source label, reachability, shipped flag, KEV, EPSS, first-seen snapshot, last-seen snapshot, the snapshot it was marked gone in and the one it last came back in ([matching.md](matching.md#findings-history)) |
-| `vulnerabilities` | per vulnerability id: description, CVSS vector, score and source, CWEs, EPSS percentile, KEV dates and ransomware use, CVE record state ([matching.md](matching.md#vulnerability-details)) |
-| `fedora_updates`, `fedora_builds` | Fedora advisory store (above) |
+| `vulnerability_details` | per vulnerability id: description, CVSS vector, score and source, CWEs, EPSS percentile, KEV dates and ransomware use, CVE record state ([matching.md](matching.md#vulnerability-details)) |
+| `wanted_fedora`, `fedora_components` | The Fedora releases without data and the source packages that scans met, for the next `update` to read |
+| `snapshots`, `snapshot_sources` | Every snapshot the history can refer to |
+
+| Table of `vulnerabilities.db` | Content |
+|---|---|
+| `fedora_updates`, `fedora_builds`, `fedora_cves` | Fedora advisory store (above) |
 | `fedora_testing` | Updates on their way to stable, by build and CVE, with when they entered testing, whether they are queued for stable, the days and votes that push them |
+| `fedora_trackers`, `fedora_components` | Open CVE trackers, by bug, component and CVE, with the releases they cover; the components they were read for |
 | `package_releases` | The stable versions of the packages whose advisories name a pre-release as the fix, and when the index was asked |
-| `fedora_trackers`, `fedora_components` | Open CVE trackers, by bug, component and CVE, with the releases they cover; the components scans met and when |
+| `snapshots`, `snapshot_sources` | The updates of this file: time, vsec version, and per source the version and time of its data and its last successful check |
 
 Opening a store adds the columns a newer vsec needs to its tables
 (`store.addedColumns`); `CREATE TABLE IF NOT EXISTS` alone would leave an older
 store without them. Findings saved before a column existed get its value at
 the next rescan with new data.
 
-The store can be rebuilt from the archive and the data sources, except for the
-history of what was known when. Back it up with the archive. Where both live is
-still an open decision.
+### Snapshots in two files
+
+Each file numbers its snapshots itself, because a `vulnerabilities.db` from
+another machine brings numbers this machine's history already uses. A snapshot
+is the same in both files when its time, stored to the nanosecond, and its vsec
+version are. `Snapshot.ID` is always the number in `vsec.db`, where SQLite
+checks the findings' references. The history compares snapshots by time, never
+by number: copied data can be older than the snapshot recorded before it.
+
+`update` writes its snapshot to `vsec.db` first. So a newest snapshot of
+`vulnerabilities.db` that `vsec.db` lacks was made on another machine, and
+`Store.LatestSnapshot` adopts it: it adds it to `vsec.db`, and marks as never
+updated each source whose data did not come with the file (`scan.Holds`): the
+Grype or Go database when this machine has none or another version, and the
+tracker bugs when this machine scanned Fedora packages that the other did not.
+The next scan then runs an update first.
+
+### Copying the data to another machine
+
+A new machine needs no first Fedora sync when it starts from another one's
+`vulnerabilities.db`:
+
+1. Make sure no vsec runs on either machine.
+2. On the new machine, delete `vulnerabilities.db`, `vulnerabilities.db-wal`
+   and `vulnerabilities.db-shm` in `~/.local/share/vsec/`, if they exist.
+3. Copy `~/.local/share/vsec/vulnerabilities.db` there from the other machine.
+   If a `vulnerabilities.db-wal` lies beside it there, a vsec was killed: run
+   `vsec update` there first, which writes that file into the database.
+4. Run `vsec update` on the new machine. It downloads the Grype and Go
+   databases and only what changed in the rest.
+
+The new machine keeps its own `vsec.db`, or gets an empty one. The file names
+the Fedora packages that the other machine scanned, but no product, image or
+finding.
+
+### Stores from before the split
+
+Up to v0.15.10, `vsec.db` held everything. The first command of a newer vsec
+moves the vulnerability data to `vulnerabilities.db` (`Store.split`): it copies
+the data in one transaction, flushes it to disk, and only then removes it from
+`vsec.db` in another. Stopped at any point, the next command finishes the
+move. The history is not copied or changed. The move waits for a vsec that is
+updating, and a `vulnerabilities.db` that already holds data keeps it.
+
+An older vsec refuses the moved store with an error that ends in "a newer vsec
+changed this file; upgrade this vsec". Without that, it would find no Fedora
+data and mark every finding of it as gone. The error comes from a view called
+`vulnerabilities`, a table that older versions read when they open the store.
+To go back to an older version, remove it, and run `vsec update` before
+anything else:
+
+```
+sqlite3 ~/.local/share/vsec/vsec.db 'DROP VIEW vulnerabilities; ALTER TABLE vulnerability_details RENAME TO vulnerabilities;'
+vsec update
+```

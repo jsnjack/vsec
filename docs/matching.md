@@ -344,8 +344,8 @@ Each finding also has the date its fix was released: Bodhi's push date for
 the Fedora matcher, and for Grype's matches the date Grype records for the
 fixed version.
 
-The store keeps the details once per vulnerability id, in the `vulnerabilities`
-table, as the newest data gave them ([data.md](data.md#the-local-store)).
+The store keeps the details once per vulnerability id, in the
+`vulnerability_details` table, as the newest data gave them ([data.md](data.md#the-local-store)).
 
 ## Risk
 

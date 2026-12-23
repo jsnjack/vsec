@@ -21,6 +21,7 @@ import (
 
 	"github.com/jsnjack/vsec/internal/datasync"
 	"github.com/jsnjack/vsec/internal/display"
+	"github.com/jsnjack/vsec/internal/store"
 )
 
 // BugzillaURL is Red Hat Bugzilla, where Red Hat files a tracker bug for
@@ -58,7 +59,8 @@ var trackerScope = regexp.MustCompile(`\[fedora-(all|\d+)\]\s*$`)
 // fixes only, so these are the only record that Fedora has not fixed a CVE
 // yet. Matcher.Unfixed counts a tracker as one source of three.
 type TrackerSource struct {
-	db     *sql.DB
+	st     *store.Store
+	db     *sql.DB // of st, with the trackers
 	base   string
 	client *http.Client
 	now    func() time.Time
@@ -67,12 +69,15 @@ type TrackerSource struct {
 
 // NewTrackerSource returns the source of Fedora's tracker bugs in the
 // Bugzilla at base.
-func NewTrackerSource(db *sql.DB, base string) datasync.Source {
-	return &TrackerSource{db: db, base: strings.TrimSuffix(base, "/"), client: &http.Client{Timeout: requestTimeout}, now: time.Now, sleep: sleepContext}
+func NewTrackerSource(st *store.Store, base string) datasync.Source {
+	return &TrackerSource{st: st, db: st.DataDB(), base: strings.TrimSuffix(base, "/"), client: &http.Client{Timeout: requestTimeout}, now: time.Now, sleep: sleepContext}
 }
 
+// TrackerSourceID names the tracker bugs in logs and the snapshot.
+const TrackerSourceID = "fedora-trackers"
+
 // ID names the source in logs and the snapshot.
-func (s *TrackerSource) ID() string { return "fedora-trackers" }
+func (s *TrackerSource) ID() string { return TrackerSourceID }
 
 // Label names the source on a terminal.
 func (s *TrackerSource) Label() string { return "Fedora tracker bugs" }
@@ -121,12 +126,17 @@ func (s *TrackerSource) Sync(ctx context.Context, p datasync.Progress) (datasync
 	}, nil
 }
 
-// components lists the components scans met within componentAge, and forgets
-// older ones.
+// components lists the components scans met within componentAge, on this
+// machine or on the one a copied vulnerabilities.db came from. It adds this
+// machine's to the list of vulnerabilities.db and forgets older ones there.
 func (s *TrackerSource) components(ctx context.Context) ([]string, error) {
-	cutoff := s.now().Add(-componentAge).UTC().Format(time.DateOnly)
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM fedora_components WHERE seen < ?`, cutoff); err != nil {
-		return nil, fmt.Errorf("forget old Fedora components: %w", err)
+	cutoff := s.now().Add(-componentAge)
+	met, err := s.st.FedoraComponents(ctx, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.merge(ctx, met, cutoff); err != nil {
+		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT name FROM fedora_components ORDER BY name`)
 	if err != nil {
@@ -142,6 +152,55 @@ func (s *TrackerSource) components(ctx context.Context) ([]string, error) {
 		out = append(out, name)
 	}
 	return out, rows.Err()
+}
+
+func (s *TrackerSource) merge(ctx context.Context, met map[string]string, cutoff time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin Fedora component transaction: %w", err)
+	}
+	defer rollBack(tx)
+	for name, seen := range met {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fedora_components(name, seen) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET seen = max(seen, excluded.seen)`, name, seen); err != nil {
+			return fmt.Errorf("add Fedora component %s: %w", name, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM fedora_components WHERE seen < ?`, cutoff.UTC().Format(time.DateOnly)); err != nil {
+		return fmt.Errorf("forget old Fedora components: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit Fedora components: %w", err)
+	}
+	return nil
+}
+
+func rollBack(tx *sql.Tx) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		slog.Debug("roll back Fedora tracker transaction", "error", err)
+	}
+}
+
+// TrackersRead reports whether the trackers of st were read for every
+// component that scans on this machine met. Those of a vulnerabilities.db
+// copied from another machine may not be.
+func TrackersRead(ctx context.Context, st *store.Store) (bool, error) {
+	if err := Migrate(ctx, st.DataDB()); err != nil {
+		return false, err
+	}
+	met, err := st.FedoraComponents(ctx, time.Now().Add(-componentAge))
+	if err != nil {
+		return false, err
+	}
+	for name := range met {
+		var n int
+		if err := st.DataDB().QueryRowContext(ctx, `SELECT count(*) FROM fedora_components WHERE name = ?`, name).Scan(&n); err != nil {
+			return false, fmt.Errorf("find Fedora component %s: %w", name, err)
+		}
+		if n == 0 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // fetchAll runs the searches of batches, trackerWorkers at a time.
@@ -316,11 +375,7 @@ func (s *TrackerSource) store(ctx context.Context, components []string, found []
 	if err != nil {
 		return fmt.Errorf("begin tracker transaction: %w", err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-			slog.Debug("roll back tracker transaction", "error", err)
-		}
-	}()
+	defer rollBack(tx)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM fedora_trackers`); err != nil {
 		return fmt.Errorf("clear Fedora trackers: %w", err)
 	}

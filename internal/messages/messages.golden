@@ -904,6 +904,10 @@ NVD does not list the affected versions of … yet.
 This copy is inside the RPM ….
 %s The newest version with a distribution's fix is %s: %s.
 
+--- internal/store/split.go
+Waiting for another vsec that is updating or moving the vulnerability data
+Moved the vulnerability data from … to …; the findings history stays where it was
+
 --- internal/target/target.go
 a path (., ~/Downloads/sbom.json), a repository at a tag, branch or commit (github.com/org/repo@v1.4.2), an image (registry.example.com/project/app:v1.4.2), every image with a tag ('registry.example.com/project/*:v1.4.2') or a local image (podman:NAME, docker:NAME)
 %s: the prefix %s is no longer needed; give the path, repository or image as it is

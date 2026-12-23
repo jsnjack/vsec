@@ -1,4 +1,4 @@
-package datasync
+package store
 
 import (
 	"context"
