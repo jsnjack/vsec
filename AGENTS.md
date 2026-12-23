@@ -395,8 +395,8 @@ vsec reads the logins `podman login` and `docker login` already saved.
 - Grype's `curator.Status()` hashes the whole 3.6 GB database on every call.
   Scans open it with `v6.NewReader` and `v6.ReadDescription` instead; only
   `update` runs the installer, which verifies the checksum once.
-- The first Fedora sync reads a release's whole history: about 10 minutes for
-  the four default releases ([docs/update.md](docs/update.md#the-first-fedora-sync)).
+- The first Fedora sync reads a release's whole history
+  ([docs/update.md](docs/update.md#the-first-fedora-sync)).
   Keep the store on a persistent disk in CI.
 - Bodhi's `pushed_before` drops updates without `date_pushed` (11 of 36,509 in
   Fedora 43); do not use it to freeze a query.

@@ -41,7 +41,7 @@ Directory and repository scans need Git. Checking Go source also requires
 the `go` command and access to the module's dependencies.
 
 The first scan downloads vulnerability data. Allow several gigabytes of disk
-space and about 10 minutes for the [initial update](docs/update.md#sources).
+space for the [initial update](docs/update.md#sources).
 By default, `scan`, `diff`, `explain` and `rescan` refresh data older than four hours.
 
 ## Scan and investigate

@@ -136,7 +136,7 @@ where a side has no such package.
 ## wakeci job
 
 The store and the archive must persist between runs: the first Fedora sync
-takes about 10 minutes ([update.md](update.md#display-without-a-terminal)), and
+is slow ([update.md](update.md#display-without-a-terminal)), and
 `rescan` needs the saved inventories. Point `XDG_DATA_HOME` and
 `XDG_CACHE_HOME` at persistent directories, or set `archive` in the user
 config ([config.md](config.md)).

@@ -60,7 +60,7 @@ whole as JSON.
 Measured on 2026-12-08: Fedora 45 in 2 min 42 s with 85 requests, against about
 20 minutes for every page as JSON. The result differed from the full read in one
 update: a Rawhide-era update from June that names its CVEs only in a bug title,
-which the feed cannot show. Expect about 10 minutes for Fedora 43 to 46.
+which the feed cannot show.
 
 ### Updates in testing
 
@@ -76,7 +76,7 @@ one: "39 with CVE fixes in testing", `testing=39`.
 `scan`, `diff`, `explain` and `rescan` match against the newest data, so they
 first update it as `vsec update` does when:
 
-- there is no data yet; the first Fedora sync then takes about 10 minutes;
+- there is no data yet;
 - the last update was more than `max_age` ago (default 4 hours;
   [config.md](config.md));
 - the last update failed for a source that a scan refuses when it is older
@@ -212,9 +212,8 @@ result=ok sources=6 changed=4 failed=0 warnings=0 duration=13s snapshot=2026-12-
 ```
 
 The first sync of a Fedora release reads its whole Bodhi history
-([above](#the-first-fedora-sync)): about 10 minutes for Fedora 43 to 46. Run it
-once on the machine or CI workspace that keeps the store; later runs fetch one
-page per release.
+([above](#the-first-fedora-sync)). Run it once on the machine or CI workspace
+that keeps the store; later runs fetch one page per release.
 
 ## Code
 
